@@ -32,7 +32,7 @@ test('peatones: cinco tipos con tres pasos, de frente o de espaldas, y ropa de c
   for (const type of Object.keys(WALKERS)) {
     for (const S of [1, 2, 4]) {
       for (let dir = 0; dir < 4; dir++) {
-        for (let frame = 0; frame < 3; frame++) assert.ok(renderWalker({ type, dir, frame, S }).canvas.opaqueCount() > 0, `${type} ${dir} ${frame} S${S}`);
+        for (let frame = 0; frame < 6; frame++) assert.ok(renderWalker({ type, dir, frame, S }).canvas.opaqueCount() > 0, `${type} ${dir} ${frame} S${S}`);
       }
     }
     assert.ok(!same(renderWalker({ type, dir: 0, frame: 0, S: 2 }), renderWalker({ type, dir: 0, frame: 1, S: 2 })), `${type}: paso`);
@@ -76,7 +76,26 @@ test('tráfico: cada agente lleva tipo, sentido, paso y posición en casillas', 
     assert.ok([0, 2].includes(a.dir), 'carretera recta a lo largo de x');
     assert.ok(a.py > 6 && a.py < 8, 'dentro del tramo');
   }
-  for (const a of cars) assert.ok(Math.abs(a.py - 7) > 0.2 && Math.abs(a.py - 7) < 0.45, 'coche en su carril');
-  for (const a of walkers) assert.ok(Math.abs(a.py - 7) > 0.7, 'peatón en la acera');
-  for (const a of walkers) assert.ok([0, 1, 2].includes(a.frame));
+  const straight = (a) => a.t > 0.35 && a.t < 0.65; // fuera de las curvas
+  for (const a of cars.filter(straight)) assert.ok(Math.abs(a.py - 7) > 0.2 && Math.abs(a.py - 7) < 0.45, 'coche en su carril');
+  for (const a of walkers.filter(straight)) assert.ok(Math.abs(a.py - 7) > 0.7, 'peatón en la acera');
+  for (const a of walkers) assert.ok(a.frame >= 0 && a.frame < 6);
+});
+
+test('tráfico: en cruces y finales de calle nadie da saltos', () => {
+  const grid = new Grid(16);
+  grid.isUnlocked = () => true;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { grid.getTile(x, y).terrain = 'grass'; grid.getTile(x, y).locked = false; }
+  for (let x = 0; x < 16; x += 2) grid.placeBuilding(x, 6, 'road', 0, null, {});
+  for (let y = 0; y < 14; y += 2) if (y !== 6) grid.placeBuilding(6, y, 'road', 0, null, {});
+  const traffic = new Traffic();
+  const last = new Map();
+  for (let i = 0; i < 1500; i++) {
+    traffic.update(grid, 1 / 30, 200);
+    for (const a of traffic.agents) {
+      const p = last.get(a);
+      if (p) assert.ok(Math.hypot(a.px - p[0], a.py - p[1]) < 0.2, 'salto de ' + a.kind);
+      last.set(a, [a.px, a.py]);
+    }
+  }
 });

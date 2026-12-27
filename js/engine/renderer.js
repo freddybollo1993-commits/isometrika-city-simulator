@@ -11,7 +11,7 @@ import { IsoMath } from './iso.js';
 import { drawThreatsCanvas } from './threat-markers.js';
 import { Preferences } from '../game/preferences.js';
 import { DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
-import { waterGlints } from './pixel/terrain-art.js';
+import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, puffColor, fireLift, FLAME } from './pixel/effects-art.js';
@@ -107,9 +107,8 @@ export class Renderer {
     const y1 = (this.canvas.height / this.dpr - camera.y) / z;
     for (const t of this.waterTiles) {
       if (t.x < x0 || t.x > x1 || t.y < y0 || t.y > y1) continue;
-      const wave = Math.sin(this.animationTick * 1.2 + t.gx * 1.7 + t.gy * 2.3);
-      if (wave > 0.55) ctx.drawImage(this.glints[0], t.x, t.y);
-      else if (wave < -0.55) ctx.drawImage(this.glints[1], t.x, t.y);
+      const f = glintFrame(this.animationTick, t.gx, t.gy);
+      if (f >= 0) ctx.drawImage(this.glints[f], t.x, t.y);
     }
   }
 
@@ -134,7 +133,9 @@ export class Renderer {
   }
 
   render(grid, camera, hoverTile, ghostState, disasters, dayProgress = 0) {
-    this.animationTick += 0.05;
+    const tickNow = performance.now(); // la animación va por tiempo real, no por fotogramas
+    this.animationTick += Math.min(0.1, (tickNow - (this._tickAt || tickNow)) / 1000) * 3;
+    this._tickAt = tickNow;
     this.currentDayProgress = dayProgress;
     const sim = window.gameInstance ? window.gameInstance.simulation : null;
     this.season = seasonState(sim ? sim.day : 0, dayProgress);

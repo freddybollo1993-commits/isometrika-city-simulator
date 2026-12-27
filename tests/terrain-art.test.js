@@ -74,7 +74,7 @@ test('terreno: datos compactos desde la cuadrícula y destellos dentro de la cas
   assert.deepEqual([...d.locked], [0, 1, 0, 0]);
   assert.equal(d.variation[0], 2);
   const g = waterGlints();
-  assert.equal(g.frames.length, 2);
+  assert.equal(g.frames.length, 4);
   for (const f of g.frames) {
     let lit = 0;
     for (let y = 0; y < g.h; y++) {
@@ -84,7 +84,7 @@ test('terreno: datos compactos desde la cuadrícula y destellos dentro de la cas
         assert.ok(Math.abs(x - 16) / 16 + Math.abs(y - 9) / 8 < 0.75, 'destello lejos del borde');
       }
     }
-    assert.ok(lit >= 6);
+    assert.ok(lit >= 3);
   }
 });
 

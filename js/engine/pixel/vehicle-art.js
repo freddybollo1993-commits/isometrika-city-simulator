@@ -246,15 +246,19 @@ const PANTS = ['#1e293b', '#334155', '#1e3a8a', '#44403c'];
 const COAT = ['#14532d', '#1e3a8a', '#7f1d1d', '#3f3f46', '#78350f'];
 const SCARF = ['#ef4444', '#f59e0b', '#22c55e', '#e11d48'];
 
+/** Fotogramas del ciclo de marcha y avance del pie cercano en cada uno (el lejano va al revés). */
+export const WALK_FRAMES = 6;
+const STRIDE = [2, 1, 0, -2, -1, 0];
+
 /**
- * Peatón de tipo `type` (man, woman, child, elder, dog) en el sentido `dir`, paso `frame` (0–2).
+ * Peatón de tipo `type` (man, woman, child, elder, dog) en el sentido `dir`, paso `frame` (0–5).
  * `style`: 0 normal, 1 de invierno (abrigo, bufanda y gorro), 2 con paraguas.
  */
 export function renderWalker(o) {
   const S = o.S || 1;
   const type = WALKERS[o.type] ? o.type : 'man';
   const seed = o.seed || 0;
-  const frame = (o.frame || 0) % 3;
+  const frame = (o.frame || 0) % WALK_FRAMES;
   const style = o.style || 0;
   const front = o.dir === 0 || o.dir === 1; // de frente al bajar por la pantalla
   const mirror = o.dir === 1 || o.dir === 2; // mirando a la izquierda
@@ -279,22 +283,29 @@ export function renderWalker(o) {
   const legH = Math.round(5 * k);
   const bodyH = Math.round(5 * k);
   const lean = type === 'elder' ? 1 : 0; // la persona mayor camina algo encorvada
-  // piernas según el paso
-  const legs = frame === 0 ? [[-1, 0, legH], [0, 0, legH]] : frame === 1 ? [[-2, 0, 3], [1, 0, 3], [-1, 3, legH - 3], [0, 3, legH - 3]] : [[-1, 1, legH - 1], [1, 0, 3], [0, 3, legH - 3]];
-  for (const [x, y, h] of legs) rect(x, y, 1, h, pants);
-  if (frame === 0) { put(-1, 0, shoe); put(0, 0, shoe); } else if (frame === 1) { put(-2, 0, shoe); put(1, 0, shoe); } else { put(-1, 1, shoe); put(1, 0, shoe); }
+  // piernas según el paso: apoyo, cruce (el cuerpo sube) y apoyo con la otra pierna
+  const stride = STRIDE[frame];
+  const bob = stride === 0 ? 1 : 0;
+  const leg = (hip, off, lift, c) => {
+    for (let y = lift; y < legH + bob; y++) put(hip + (y < lift + 2 ? off : y < 4 ? Math.trunc(off / 2) : 0), y, c);
+    put(hip + off, lift, shoe);
+  };
+  leg(0, -stride, frame === 2 ? 1 : 0, shade(pants, 0.7)); // pierna lejana
+  leg(-1, stride, frame === 5 ? 1 : 0, pants);
   // tronco y brazos (con abrigo largo en invierno)
-  const y0 = legH;
+  const y0 = legH + bob;
   const coat = style === 1 && !child ? 2 : 0;
   const tw = child ? 3 : 4;
   const tx = child ? -2 : -2;
   rect(tx + lean, y0 - coat, tw, bodyH + coat, top);
   rect(tx + lean + tw - 1, y0 - coat, 1, bodyH + coat, shade(top, 0.82)); // lado en sombra
-  const swing = frame === 0 ? 0 : 1;
-  rect(tx + lean - 1, y0 + 1 - (frame === 1 ? swing : 0), 1, bodyH - 1, shade(top, 0.9));
-  rect(tx + lean + tw, y0 + 1 - (frame === 2 ? swing : 0), 1, bodyH - 1, shade(top, 0.75));
-  put(tx + lean - 1, y0 - (frame === 1 ? swing : 0), skin);
-  put(tx + lean + tw, y0 - (frame === 2 ? swing : 0), skin);
+  // los brazos se balancean al contrario que las piernas
+  const back = stride < 0 ? 1 : 0;
+  const fwd = stride > 0 ? 1 : 0;
+  rect(tx + lean - 1, y0 + 1 + back, 1, bodyH - 1, shade(top, 0.9));
+  rect(tx + lean + tw, y0 + 1 + fwd, 1, bodyH - 1, shade(top, 0.75));
+  put(tx + lean - 1 - back, y0 + back, skin);
+  put(tx + lean + tw + fwd, y0 + fwd, skin);
   // cabeza: de frente se ve la cara; de espaldas, el pelo
   const hy = y0 + bodyH;
   const hx = (child ? -2 : -2) + lean + (child ? 0 : 0);
@@ -316,7 +327,7 @@ export function renderWalker(o) {
   if (type === 'elder') { rect(tx + tw + 2, 0, 1, y0 + 2, hex('#78350f')); }
   if (type === 'dog') {
     const dog = hex('#b07a45');
-    const df = frame === 1 ? 1 : 0;
+    const df = frame % 2;
     rect(4, 2, 5, 2, dog);
     rect(8, 3, 2, 2, dog);
     put(9, 4, hex('#7c4f27'));

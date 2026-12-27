@@ -219,27 +219,37 @@ export function paintTerrain(d, look, seed = 0) {
 }
 
 /**
- * Destellos sueltos sobre el agua (dos fotogramas que alternan para dar vida al río sin repintar
- * el terreno). Devuelve dos búferes RGBA de una casilla (vértice superior en x = 16, y = 1).
+ * Destellos del agua en 4 fotogramas: cada reflejo nace como un punto, se alarga, avanza con la
+ * corriente y se apaga. Son los mismos puntos en todos, así se ven moverse en vez de parpadear.
  */
 export function waterGlints(seed = 0) {
   const w = 32;
   const h = 18;
-  const frames = [];
-  for (let f = 0; f < 2; f++) {
+  const points = [];
+  for (let k = 0; k < 60 && points.length < 3; k++) {
+    const x = 6 + Math.floor(hash01(k, 0, seed + 15) * 20);
+    const y = 3 + Math.floor(hash01(k, 3, seed + 15) * 12);
+    if (Math.abs(x - 16) / 16 + Math.abs(y - 9) / 8 > 0.6) continue; // lejos del borde de la casilla (la orilla)
+    points.push([x, y]);
+  }
+  // [desplazamiento, semilargo, opacidad] de cada fotograma
+  const frames = [[-1, 0, 170], [0, 1, 230], [1, 2, 210], [2, 0, 120]].map(([shift, half, alpha]) => {
     const data = new Uint8ClampedArray(w * h * 4);
-    let placed = 0;
-    for (let k = 0; k < 60 && placed < 3; k++) {
-      const x = 4 + Math.floor(hash01(k, f, seed + 15) * 24);
-      const y = 3 + Math.floor(hash01(k, f + 3, seed + 15) * 12);
-      if (Math.abs(x - 16) / 16 + Math.abs(y - 9) / 8 > 0.6) continue; // lejos del borde de la casilla (la orilla)
-      placed++;
-      for (const [dx, a] of [[0, 230], [1, 150], [-1, 150]]) {
-        const o = (y * w + x + dx) * 4;
-        data[o] = 255; data[o + 1] = 255; data[o + 2] = 255; data[o + 3] = a;
+    for (const [x, y] of points) {
+      for (let dx = -half; dx <= half; dx++) {
+        const o = (y * w + x + shift + dx) * 4;
+        data[o] = 255; data[o + 1] = 255; data[o + 2] = 255;
+        data[o + 3] = dx === 0 ? alpha : Math.round(alpha * 0.6);
       }
     }
-    frames.push(data);
-  }
+    return data;
+  });
   return { w, h, frames };
+}
+
+/** Fotograma del destello de una casilla (−1: sin brillo). La onda recorre el río en diagonal. */
+export function glintFrame(tick, gx, gy) {
+  const p = tick * 0.3 - (gx + gy) * 0.11 + ((gx * 7 + gy * 13) % 5) * 0.2;
+  const phase = p - Math.floor(p);
+  return phase < 0.6 ? Math.floor(phase / 0.15) : -1;
 }

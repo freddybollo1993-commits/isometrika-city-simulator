@@ -14,7 +14,7 @@
 import { Application, Container, Sprite, Texture, Graphics, Batcher } from '../vendor/pixi.min.mjs';
 import { CONFIG, variantAt } from '../game/config.js';
 import { PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
-import { waterGlints } from './pixel/terrain-art.js';
+import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from './pixel/effects-art.js';
@@ -1082,7 +1082,9 @@ export class PixiRenderer {
       throw new Error(`${this.engineLabel()}: la GPU se perdió y no se recuperó`);
     }
     this.frame++;
-    this.animationTick += 0.05;
+    const tickNow = performance.now(); // la animación va por tiempo real, no por fotogramas
+    this.animationTick += Math.min(0.1, (tickNow - (this._tickAt || tickNow)) / 1000) * 3;
+    this._tickAt = tickNow;
     this.bakedThisFrame = 0;
     this.bakeDeadline = performance.now() + BAKE_MS;
     this._watchPerformance(performance.now());
@@ -1112,9 +1114,9 @@ export class PixiRenderer {
 
     if (this.waterLayer.visible) {
       for (const s of this.waterSprites) {
-        const wave = Math.sin(this.animationTick * 1.2 + s.gx * 1.7 + s.gy * 2.3);
-        s.visible = wave > 0.55 || wave < -0.55;
-        if (s.visible) s.texture = wave > 0 ? this.glints[0] : this.glints[1];
+        const f = glintFrame(this.animationTick, s.gx, s.gy);
+        s.visible = f >= 0;
+        if (s.visible) s.texture = this.glints[f];
       }
     }
 
