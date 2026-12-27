@@ -993,6 +993,26 @@ export const CONFIG = {
       active: true,
       costPerTick: 25,
     },
+    biosafety: {
+      id: 'biosafety',
+      icon: '🧫',
+      short: 'Menos fugas del Instituto',
+      effects: [['−70% riesgo de fuga', 'up']],
+      name: 'Protocolo de Bioseguridad',
+      description: 'Contención, auditorías y personal de guardia en el Instituto de Ciencias. Reduce un 70 % el riesgo de que escape una criatura.',
+      active: false,
+      costPerTick: 30,
+    },
+    wildlifePatrol: {
+      id: 'wildlifePatrol',
+      icon: '🦌',
+      short: 'Frontera vigilada',
+      effects: [['−65% fauna salvaje', 'up'], ['−50% criaturas del río', 'up']],
+      name: 'Patrullas de Fauna',
+      description: 'Vallas y guardas en el borde del terreno y en la ribera. Reduce la llegada de fauna salvaje y de criaturas del río.',
+      active: false,
+      costPerTick: 22,
+    },
   },
 
   // SISTEMA MACROECONÓMICO DUAL (El Estado vs. La Empresa Privada)
@@ -1024,6 +1044,26 @@ export const CONFIG = {
     PUBLIC_STAFFED_UPKEEP_FACTOR: 0.35, // Fracción del mantenimiento nominal que pagan los edificios públicos con personal
     REGIONAL_VISITOR_SHARE: 0.55, // Parte de la capacidad comercial no usada por vecinos que llenan visitantes de fuera
     MAX_DAILY_PRICE_ADJUSTMENT: 0.03, // Tope diario del ajuste de precios sobre el ahorro disponible de los hogares
+    // Frenos de las ciudades grandes (sin ellos el dinero se acumula sin límite a partir del día ~180)
+    BRAKES: {
+      // Mercado regional que se satura: cada venta extra a la región (visitantes, tecnología,
+      // manufactura, alimentos) por encima de MARKET_FREE al día vale menos: extra = S · ln(1 + exceso / S)
+      MARKET_FREE: 1200,
+      MARKET_SATURATION: 1500,
+      // La Empresa reparte dividendos a inversores de fuera con lo que supere su reserva
+      CORPORATE_RESERVE_DAYS: 15, // reserva: días de gastos que conserva
+      CORPORATE_MIN_RESERVE: 20000, // por encima del capital inicial: la fundación no reparte nada
+      DIVIDEND_SHARE: 0.08, // parte del exceso que reparte cada día
+      // Fondo de compensación regional: el municipio que atesora sin invertir aporta parte del
+      // exceso a la región (invertir en la ciudad es la forma de evitarlo)
+      STATE_RESERVE_DAYS: 45, // días de gasto público que se pueden guardar sin aportar
+      STATE_MIN_RESERVE: 25000, // por encima de la tesorería inicial
+      REGIONAL_LEVY_SHARE: 0.05, // parte del exceso que se aporta cada día
+      // Administrar una ciudad grande cuesta más por habitante (coordinación, oficinas, sistemas)
+      URBAN_ADMIN_FROM_POP: 150, // por debajo no hay sobrecoste
+      URBAN_ADMIN_PER_CAPITA: 3, // $ por habitante por encima del umbral, a precios de hoy
+      URBAN_ADMIN_EXPONENT: 0.5, // crece más rápido que la población
+    },
     // Insumos que las empresas compran fuera de la ciudad, como fracción de sus ventas
     INPUT_COSTS: {
       massGoods: 0.47, // Materias primas de la manufactura masiva

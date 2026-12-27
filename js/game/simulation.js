@@ -14,6 +14,7 @@ import { difficultyOf } from './difficulty.js';
 import { MaintenanceSystem, wearFactor } from './maintenance.js';
 import { DemandSystem, SERVICE_DEMANDS } from './demands.js';
 import { MissionSystem } from './missions.js';
+import { ThreatSystem } from './threats.js';
 import { levelDataOf } from './config.js';
 
 export class Simulation {
@@ -70,6 +71,7 @@ export class Simulation {
     this.maintenance = new MaintenanceSystem(this);
     this.demands = new DemandSystem(this);
     this.missions = new MissionSystem(this);
+    this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
   }
 
   /** Parámetros del nivel de dificultad elegido al fundar la ciudad. */
@@ -118,7 +120,7 @@ export class Simulation {
 
         const level = b.level || 1;
         const levelData = levelDataOf(b, def, level);
-        const isSuspended = !!(b.suspended || b.closed || b.construction);
+        const isSuspended = !!(b.suspended || b.closed || b.construction || b.ruined || b.lockdown);
         const opEff = isSuspended ? 0 : this.getBuildingEfficiency(tile, def, isPioneerPhase);
 
         // Punto 1: Ocupación Real Proporcional (Gastos modulados al personal e inquilinos reales)
@@ -151,7 +153,7 @@ export class Simulation {
             totalWaterSupply += (levelData.waterSupply || 0) * opEff;
           }
         } else if (def.category === 'residential') {
-          if (!b.closed && !b.construction) totalHousing += (levelData.capacity || 0);
+          if (!b.closed && !b.construction && !b.ruined) totalHousing += (levelData.capacity || 0);
         } else if (def.category === 'commercial') {
           if (!isSuspended) commercialJobs += (levelData.jobs || 0);
         } else if (def.category === 'farm') {
@@ -189,7 +191,7 @@ export class Simulation {
     const b = tile.building;
 
     // Si el edificio está suspendido / modo ahorro o clausurado, eficiencia = 0
-    if (b.suspended || b.closed || b.construction) {
+    if (b.suspended || b.closed || b.construction || b.ruined || b.lockdown) {
       b.operationalEfficiency = 0;
       return 0;
     }
@@ -613,7 +615,7 @@ export class Simulation {
         const level = b.level || 1;
         const levelData = levelDataOf(b, def, level);
         const healthFactor = Math.max(0.1, (100 - (tile.damage || 0)) / 100) * wearFactor(b);
-        const isSuspended = !!(b.suspended || b.closed || b.construction);
+        const isSuspended = !!(b.suspended || b.closed || b.construction || b.ruined || b.lockdown);
         const opEff = isSuspended ? 0 : this.getBuildingEfficiency(tile, def, isPioneerPhase);
 
         if (tile.damage > 20) damagedCount++;
@@ -686,7 +688,7 @@ export class Simulation {
         }
 
         // VIVIENDAS (una clausurada no aloja a nadie)
-        if (def.category === 'residential' && !b.closed && !b.construction) {
+        if (def.category === 'residential' && !b.closed && !b.construction && !b.ruined) {
           const cap = (levelData.capacity || def.capacity || 4);
           totalHousing += cap;
           const taxRate = (levelData.tax || def.taxPerCapita || 2.2);
@@ -962,6 +964,9 @@ export class Simulation {
       }
     }
 
+    const threatPenalty = this.threats.happinessPenalty();
+    if (threatPenalty > 0) addHappiness('🚨', 'Criaturas en la ciudad', -threatPenalty);
+
     if (damagedCount > 0) {
       addHappiness('🏚️', 'Edificios dañados', -Math.min(30, damagedCount * 2.5));
     }
@@ -1123,6 +1128,9 @@ export class Simulation {
       camera
     );
 
+    // 10. AMENAZAS: criaturas del Instituto, de las zonas sin población o del río
+    this.events.push(...this.threats.update(this.day));
+
     // Cierre contable del día
     const householdsTotal = this.citizens.getTotalSavings();
     this.economy.ledger.closeDay(this.day, householdsTotal);
@@ -1242,6 +1250,7 @@ export class Simulation {
       maintenance: this.maintenance.serialize(),
       demands: this.demands.serialize(),
       missions: this.missions.serialize(),
+      threats: this.threats.serialize(),
     };
   }
 
@@ -1274,6 +1283,7 @@ export class Simulation {
     this.maintenance.deserialize(data.maintenance);
     this.demands.deserialize(data.demands);
     this.missions.deserialize(data.missions);
+    this.threats.deserialize(data.threats);
     this.season = Calendar.seasonForDay(this.day);
     this.citizens.priceIndex = this.region.priceIndex;
     this.citizens.wageIndex = this.region.wageIndex;

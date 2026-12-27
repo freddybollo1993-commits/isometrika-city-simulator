@@ -125,7 +125,7 @@ export class CitizenManager {
         const def = CONFIG.BUILDINGS[tile.building.id];
         if (!def || def.category !== 'residential') continue;
         // Una vivienda clausurada queda vacía: sus vecinos se marchan
-        if (tile.building.closed || tile.building.construction) continue;
+        if (tile.building.closed || tile.building.construction || tile.building.ruined) continue;
 
         const bldgKey = `bldg_${gx}_${gy}`;
         currentResKeys.add(bldgKey);
@@ -287,7 +287,7 @@ export class CitizenManager {
         if (!def) continue;
 
         // Si el edificio está en modo ahorro / suspendido, no genera puestos de trabajo
-        if (tile.building.suspended || tile.building.closed || tile.building.construction) {
+        if (tile.building.suspended || tile.building.closed || tile.building.construction || tile.building.ruined || tile.building.lockdown) {
           tile.building.assignedWorkers = 0;
           continue;
         }
@@ -476,29 +476,38 @@ export class CitizenManager {
     let publicEmployed = 0;
     let privateEmployed = 0;
 
+    // Rendimiento (ciudades grandes): el impuesto estimado de cada vacante se calcula una vez y las
+    // vacantes que se llenan salen de la lista abierta (conservando su orden, así el resultado no cambia)
+    const SCALE = CONFIG.MAP.SCALE;
+    for (const vac of allVacancies) vac.estTax = Math.round(vac.salary * taxRate * 10) / 10;
+    const openVacancies = allVacancies.filter((v) => v.filled < v.capacity);
+
     for (const citizen of citizensList) {
       const home = this.residentialBuildings.get(citizen.homeBuildingId);
       const homeX = home ? home.x : 0;
       const homeY = home ? home.y : 0;
       const rent = (home ? home.getRent() : 6) * this.priceIndex;
       const food = 5 * this.priceIndex; // Gasto en comida (5/día a precios de fundación)
+      const fixedCosts = rent + food;
+      const edu = citizen.educationLevel;
+      let transportFactor = -1; // se consulta una sola vez por vecino y solo si hace falta
 
       let bestJob = null;
+      let bestIdx = -1;
       let bestScore = -Infinity;
 
-      for (const vac of allVacancies) {
-        if (vac.filled >= vac.capacity) continue;
-        if (citizen.educationLevel < vac.requiredEdu) continue;
+      for (let i = 0; i < openVacancies.length; i++) {
+        const vac = openVacancies[i];
+        if (edu < vac.requiredEdu) continue;
 
-        const distance = (Math.abs(homeX - vac.gx) + Math.abs(homeY - vac.gy)) / CONFIG.MAP.SCALE; // casillas antiguas
+        const distance = (Math.abs(homeX - vac.gx) + Math.abs(homeY - vac.gy)) / SCALE; // casillas antiguas
         let transCost = 0;
         if (distance > 7) {
-          const transportFactor = grid.getTransportEfficiencyAt(homeX, homeY);
+          if (transportFactor < 0) transportFactor = grid.getTransportEfficiencyAt(homeX, homeY);
           transCost = Math.round((distance - 7) * 1.2 * transportFactor * 10) / 10;
         }
 
-        const estTax = Math.round(vac.salary * taxRate * 10) / 10;
-        const projectedRemaining = vac.salary - (rent + food + transCost + estTax);
+        const projectedRemaining = vac.salary - (fixedCosts + transCost + vac.estTax);
 
         // Si el remanente es positivo, alta prioridad; bonificación por cercanía física
         const score = (projectedRemaining >= 0 ? 1000 + projectedRemaining * 25 : projectedRemaining * 60) - (distance * 0.7);
@@ -506,10 +515,12 @@ export class CitizenManager {
         if (score > bestScore) {
           bestScore = score;
           bestJob = vac;
+          bestIdx = i;
         }
       }
 
       if (bestJob) {
+        if (bestJob.filled + 1 >= bestJob.capacity) openVacancies.splice(bestIdx, 1);
         bestJob.filled++;
         bestJob.workersEdu.push(citizen.educationLevel);
         citizen.currentJob = {
@@ -963,19 +974,18 @@ export class CitizenManager {
   }
 
   serialize() {
+    // Todos los vecinos, en formato compacto [id, vivienda, estudios, ahorros, felicidad, días en paro]:
+    // guardar solo una parte borraba al resto (y sus ahorros) al recargar la partida
     const serializedCitizens = [];
-    // Serializar hasta 300 ciudadanos individuales para rendimiento óptimo
-    let idx = 0;
     for (const c of this.citizens.values()) {
-      if (idx > 300) break;
-      serializedCitizens.push({
-        id: c.id,
-        homeId: c.homeBuildingId,
-        edu: c.educationLevel,
-        savings: Math.round(c.savings),
-        happiness: Math.round(c.happiness),
-      });
-      idx++;
+      serializedCitizens.push([
+        c.id,
+        c.homeBuildingId,
+        c.educationLevel,
+        Math.round(c.savings * 100) / 100,
+        Math.round(c.happiness),
+        c.daysUnemployed || 0,
+      ]);
     }
 
     const serializedHousing = [];
@@ -1016,11 +1026,21 @@ export class CitizenManager {
 
     if (data.citizens && Array.isArray(data.citizens)) {
       this.citizens.clear();
-      data.citizens.forEach((c) => {
+      for (const h of this.residentialBuildings.values()) h.residents.length = 0;
+      data.citizens.forEach((raw) => {
+        // Formato compacto actual o el antiguo de objetos
+        const c = Array.isArray(raw)
+          ? { id: raw[0], homeId: raw[1], edu: raw[2], savings: raw[3], happiness: raw[4], daysUnemployed: raw[5] }
+          : raw;
         const citizen = new Citizen(c.id, c.homeId, c.edu);
-        citizen.savings = c.savings || 100;
-        citizen.happiness = c.happiness || 65;
+        // Un vecino sin ahorros sigue sin ahorros (antes recibía 100 al cargar)
+        citizen.savings = typeof c.savings === 'number' ? c.savings : 100;
+        citizen.happiness = typeof c.happiness === 'number' ? c.happiness : 65;
+        citizen.daysUnemployed = c.daysUnemployed || 0;
         this.citizens.set(citizen.id, citizen);
+        // Cada vivienda recupera a sus inquilinos (antes quedaban vacías y se llenaban con recién llegados)
+        const home = this.residentialBuildings.get(c.homeId);
+        if (home) home.residents.push(citizen.id);
       });
     }
   }

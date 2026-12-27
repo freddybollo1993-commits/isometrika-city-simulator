@@ -21,6 +21,7 @@ import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from '
 import { Preferences } from '../game/preferences.js';
 import { recordError, markGpuFailed, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
 import { IsoMath } from './iso.js';
+import { drawThreatsPixi } from './threat-markers.js';
 import { Renderer } from './renderer.js';
 import { computeFades, gatherOcclusion, occlusionEnabled, FADE } from './occlusion.js';
 
@@ -792,6 +793,8 @@ export class PixiRenderer {
       g.rect(r.x, r.y, r.w, r.h).fill({ color: 0x334155 });
       if (p > 0) g.rect(r.x, r.y, r.w * p, r.h).fill({ color: 0xf59e0b });
     }
+    // Criaturas y zonas contaminadas o en cuarentena (marcas provisionales hasta tener su arte)
+    if (game && game.simulation && game.simulation.threats) drawThreatsPixi(g, game.simulation.threats, this.animationTick);
 
     // Inundación: agua turbia con ondas y restos flotando
     const flooded = this.dynamicTiles.flooded;

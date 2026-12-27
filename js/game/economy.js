@@ -238,6 +238,16 @@ export class EconomySystem {
     const L = this.ledger;
     const eco = CONFIG.ECONOMY || {};
     const report = citizenReport || {};
+    const brakes = eco.BRAKES || {};
+    // Mercado regional finito: rendimientos decrecientes de cada canal de venta al Exterior
+    // (hasta FREE las ventas valen su precio entero; por encima, ingreso extra = S · ln(1 + exceso / S))
+    const S = brakes.MARKET_SATURATION || 0;
+    const FREE = brakes.MARKET_FREE || 0;
+    const saturate = (v) => {
+      if (!(v > 0)) return 0;
+      if (!(S > 0) || v <= FREE) return v;
+      return FREE + S * Math.log1p((v - FREE) / S);
+    };
 
     // 1. Fluctuación del mercado exterior (los precios regionales siguen al ciclo, no a la inflación local)
     const cycleIndustrial = cycle ? cycle.industrialDemand : 1;
@@ -259,7 +269,7 @@ export class EconomySystem {
     if (population > 0 && foodSupply > population) {
       exportFoodVol = Math.floor((foodSupply - population) * 0.90);
       const effectiveFoodPrice = Math.round(this.marketPrices.food * Math.max(1.0, agroExportMultiplier) * 100) / 100;
-      exportFoodRev = L.transfer('external', 'corporate', exportFoodVol * effectiveFoodPrice, 'Exportación de alimentos');
+      exportFoodRev = L.transfer('external', 'corporate', saturate(exportFoodVol * effectiveFoodPrice), 'Exportación de alimentos');
     } else if (population > foodSupply) {
       // Los comercios reponen con importaciones lo que las granjas locales no cubren
       importFoodVol = population - foodSupply;
@@ -280,7 +290,7 @@ export class EconomySystem {
     // el resto se vende al mercado regional
     const massIndustrySales = Math.round((corpMassRevenue * 1.3 + exportMassRev) * productionEfficiency * cycleIndustrial);
     const techIndustrySales = L.transfer('external', 'corporate',
-      Math.round((corpTechRevenue * 1.4 + exportTechRev) * productionEfficiency * cycleIndustrial), 'Ventas tecnológicas al mercado regional');
+      Math.round(saturate((corpTechRevenue * 1.4 + exportTechRev) * productionEfficiency * cycleIndustrial)), 'Ventas tecnológicas al mercado regional');
     const totalIndustrialSales = massIndustrySales + techIndustrySales;
 
     // =========================================================================
@@ -291,7 +301,7 @@ export class EconomySystem {
     const unusedCapacity = Math.max(0, totalCommercialRevenue - residentPurchases);
     const visitorShare = eco.REGIONAL_VISITOR_SHARE !== undefined ? eco.REGIONAL_VISITOR_SHARE : 0.55;
     const visitorSales = L.transfer('external', 'corporate',
-      Math.round(unusedCapacity * visitorShare * effectiveCommMultiplier * cycleVisitors * tourism), 'Compras de visitantes regionales');
+      Math.round(saturate(unusedCapacity * visitorShare * effectiveCommMultiplier * cycleVisitors * tourism)), 'Compras de visitantes regionales');
     let commercialSales = residentPurchases + visitorSales;
 
     const citizenRents = report.totalCitizenRents || 0;
@@ -359,7 +369,7 @@ export class EconomySystem {
     const supplierExports = L.transfer('external', 'corporate', market.items.materials.exported * exportMult, 'Exportación de materias primas')
       + L.transfer('external', 'corporate', market.items.components.exported * exportMult, 'Exportación de componentes');
     // Las fábricas venden a la región solo lo que no compraron los comercios de la ciudad
-    L.transfer('external', 'corporate', market.items.goods.exported, 'Ventas de manufactura al mercado regional');
+    L.transfer('external', 'corporate', saturate(market.items.goods.exported), 'Ventas de manufactura al mercado regional');
 
     // Insumos operativos menores comprados a proveedores externos
     const grossBeforeSupplies = citizenRents + commercialSales + totalIndustrialSales + farmSales + maintenanceRev;
@@ -388,6 +398,14 @@ export class EconomySystem {
       : 0;
 
     const policyCosts = L.transfer('state', 'external', policyExpenses, 'Programas y políticas municipales');
+
+    // Sobrecoste de administrar una ciudad grande: crece más rápido que la población
+    const adminFrom = brakes.URBAN_ADMIN_FROM_POP || 0;
+    const urbanAdmin = brakes.URBAN_ADMIN_PER_CAPITA && population > adminFrom
+      ? L.transfer('state', 'external',
+        brakes.URBAN_ADMIN_PER_CAPITA * (population - adminFrom) * Math.pow(population / Math.max(1, adminFrom), brakes.URBAN_ADMIN_EXPONENT || 0) * priceIndex,
+        'Administración de una ciudad grande')
+      : 0;
 
     // Intereses por sobregiro (0,25 % diario con tope) cobrados por la banca externa
     const stateOverdraftInterest = this.stateFunds < 0
@@ -441,6 +459,24 @@ export class EconomySystem {
     }
 
     // =========================================================================
+    // PARTE G bis: DIVIDENDOS (la Empresa no atesora sin límite: reparte lo que supera su reserva)
+    // =========================================================================
+    const dailyObligations = payrollCost + operatingCosts + taxesPaidToState;
+    const corporateReserve = Math.max(brakes.CORPORATE_MIN_RESERVE || 0, (brakes.CORPORATE_RESERVE_DAYS || 0) * dailyObligations);
+    const dividends = brakes.DIVIDEND_SHARE && this.corporateFunds > corporateReserve
+      ? L.transfer('corporate', 'external', (this.corporateFunds - corporateReserve) * brakes.DIVIDEND_SHARE, 'Dividendos a inversores de fuera')
+      : 0;
+    this.corporateReserve = Math.round(corporateReserve);
+
+    // Fondo de compensación regional: aporta una parte de lo que la tesorería guarda por encima de su reserva
+    const publicDailyCosts = publicUpkeep + (report.totalPublicWages || 0) + policyCosts + urbanAdmin;
+    const stateReserve = Math.max(brakes.STATE_MIN_RESERVE || 0, (brakes.STATE_RESERVE_DAYS || 0) * publicDailyCosts);
+    const regionalLevy = brakes.REGIONAL_LEVY_SHARE && this.stateFunds > stateReserve
+      ? L.transfer('state', 'external', (this.stateFunds - stateReserve) * brakes.REGIONAL_LEVY_SHARE, 'Aportación al fondo de compensación regional')
+      : 0;
+    this.stateReserve = Math.round(stateReserve);
+
+    // =========================================================================
     // PARTE H: RESULTADOS (calculados con los saldos reales del libro)
     // =========================================================================
     const residentialTax = report.totalCitizenTaxes || 0;
@@ -451,8 +487,9 @@ export class EconomySystem {
 
     const stateTotalIncome = Math.round(residentialTax + municipalPropertyFee + commercialTax + industrialTax
       + publicUtilityDividends + utilityTariffs + pioneerSupport + publicHousingRent);
-    const stateTotalExpenses = Math.round(publicUpkeep + publicPayroll + policyCosts + stateOverdraftInterest);
-    const stateNetCashflow = Math.round(this.stateFunds - stateStartFunds);
+    const stateTotalExpenses = Math.round(publicUpkeep + publicPayroll + policyCosts + urbanAdmin + stateOverdraftInterest);
+    // El saldo del día no cuenta la aportación regional como déficit (solo sale del exceso)
+    const stateNetCashflow = Math.round(this.stateFunds - stateStartFunds + regionalLevy);
 
     if (stateNetCashflow < 0) {
       this.consecutivePublicDeficitDays++;
@@ -492,16 +529,20 @@ export class EconomySystem {
         buildingUpkeep,
         serviceUpkeep: publicUpkeep,
         policyCosts: Math.round(policyCosts),
+        urbanAdmin: Math.round(urbanAdmin),
         importsCost: 0,
         overdraftInterest: stateOverdraftInterest,
         total: stateTotalExpenses,
       },
+      regionalLevy: Math.round(regionalLevy),
+      reserve: this.stateReserve,
       netCashflow: stateNetCashflow,
     };
     this.breakdown = this.stateBreakdown;
 
     const totalPrivateExpenses = Math.round(payrollCost + operatingCosts + taxesPaidToState + corporateInterest);
-    const corporateNetProfit = Math.round(this.corporateFunds - corpStartFunds);
+    // Beneficio del día antes de repartir dividendos (repartir no es perder dinero)
+    const corporateNetProfit = Math.round(this.corporateFunds - corpStartFunds + dividends);
 
     if (corporateNetProfit < 0) {
       this.consecutivePrivateLossDays++;
@@ -542,6 +583,8 @@ export class EconomySystem {
         overdraftInterest: corporateInterest,
         total: totalPrivateExpenses,
       },
+      dividends: Math.round(dividends),
+      reserve: this.corporateReserve,
       netProfit: corporateNetProfit,
       margin: marginPct,
       staffingScale: Math.round(staffingScale * 100),

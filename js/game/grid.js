@@ -20,7 +20,7 @@ export function constructionDays(def, building = null) {
 
 /** Edificio que no funciona hoy: en modo ahorro, clausurado o todavía en obras. */
 export function isInactive(b) {
-  return !!(b && (b.suspended || b.closed || b.construction));
+  return !!(b && (b.suspended || b.closed || b.construction || b.ruined || b.lockdown));
 }
 
 export class Grid {
@@ -374,8 +374,20 @@ export class Grid {
    * Encuentra el local de venta de comida más cercano a una vivienda (Punto 3)
    */
   findNearestFoodVenue(gx, gy) {
+    // Caché por día e índice de edificios: cada vecino de una misma vivienda pregunta lo mismo
+    this._buildIndex();
+    const day = this.simulation ? this.simulation.day : 0;
+    if (this._foodCacheDay !== day || this._foodCacheRoots !== this._roots) {
+      this._foodCache = new Map();
+      this._foodCacheDay = day;
+      this._foodCacheRoots = this._roots;
+    }
+    const key = gy * this.size + gx;
+    if (this._foodCache.has(key)) return this._foodCache.get(key);
     const best = this._nearestOf(['commercial_stall', 'commercial_store', 'commercial_market', 'commercial_super', 'commercial_gastronomy', 'farm_organic'], gx, gy);
-    return best ? { gx: best.gx, gy: best.gy, building: best.building, tile: best.tile, distance: best.dist, id: best.building.id } : null;
+    const out = best ? { gx: best.gx, gy: best.gy, building: best.building, tile: best.tile, distance: best.dist, id: best.building.id } : null;
+    this._foodCache.set(key, out);
+    return out;
   }
 
   /**
@@ -660,6 +672,16 @@ export class Grid {
     requiredPop = Math.round(requiredPop * densityMult);
 
     if (currentPop < requiredPop) {
+      // Excepción por paro: con un 25 % o más de paro, los negocios privados que dan empleo se pueden
+      // abrir aunque falte densidad. Sin esto la ciudad quedaba atascada (sin empleo no llega gente
+      // y sin gente no se permiten negocios), sobre todo en Difícil.
+      const def = CONFIG.BUILDINGS[buildingId];
+      const jobs = def ? (def.jobs || (def.levels && def.levels[1] && def.levels[1].jobs) || 0) : 0;
+      const sim = this.simulation;
+      const privateEmployer = def && ['commercial', 'industrial', 'industry', 'farm'].includes(def.category);
+      if (privateEmployer && jobs > 0 && sim && currentPop > 0 && (sim.unemploymentRate || 0) >= 25) {
+        return { allowed: true, jobRelief: true };
+      }
       return {
         allowed: false,
         requiredPop,

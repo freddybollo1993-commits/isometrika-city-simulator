@@ -8,6 +8,7 @@
 import { CONFIG, variantAt, buildingHeight, designOf } from '../game/config.js';
 import { computeFades, gatherOcclusion, occlusionEnabled, FADE } from './occlusion.js';
 import { IsoMath } from './iso.js';
+import { drawThreatsCanvas } from './threat-markers.js';
 import { Preferences } from '../game/preferences.js';
 import { DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { waterGlints } from './pixel/terrain-art.js';
@@ -285,6 +286,10 @@ export class Renderer {
 
     // 4. Partículas
     this.updateAndRenderParticles(ctx);
+
+    // 4 bis. Criaturas y zonas contaminadas o en cuarentena (marcas provisionales)
+    const threatSim = window.gameInstance && window.gameInstance.simulation;
+    if (threatSim && threatSim.threats) drawThreatsCanvas(ctx, threatSim.threats, performance.now() / 1000);
 
     ctx.restore();
 

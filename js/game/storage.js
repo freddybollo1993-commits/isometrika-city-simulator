@@ -81,6 +81,8 @@ export class StorageManager {
       }
       this.grid.deserialize(data.grid);
       this.research.deserialize(data.research);
+      // Derrumbes y cuarentenas se recalculan sobre el mapa ya cargado
+      if (this.simulation && this.simulation.threats) this.simulation.threats._refreshFlags();
 
       // Restaurar estado económico y sincronizar tesorería
       const ecoInstance = this.economy || (this.simulation && this.simulation.economy);

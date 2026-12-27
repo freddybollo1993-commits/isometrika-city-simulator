@@ -19,6 +19,7 @@ import { Preferences } from './preferences.js';
 import { DIFFICULTIES } from './difficulty.js';
 import { InspectionHub } from './inspection-hub.js';
 import { MissionsHub } from './missions-hub.js';
+import { ThreatPanel } from './threat-panel.js';
 
 export const BUILDING_ICONS = {
   road: '🛣️',
@@ -70,6 +71,7 @@ export class UIManager {
     this.cacheDOMElements();
     this.bindEvents();
     this.financeHud = new FinanceHUD(game, this);
+    this.threatPanel = new ThreatPanel(game, this);
     this.managementHub = new ManagementHub(game, this);
     this.financeHub = new FinanceHub(game, this);
     this.cityHub = new CityHub(game, this);
@@ -954,12 +956,29 @@ export class UIManager {
 
     // Banner de advertencia de desastre o servicios
     this.updateDisasterBanner(sim.disasters, sim);
+    if (this.threatPanel) this.threatPanel.refresh();
   }
 
   updateDisasterBanner(disasters, sim) {
     if (!this.elAlertBanner) return;
+    // Las criaturas tienen prioridad: la alerta abre el plan de acción (el tiempo sigue corriendo)
+    const threats = sim && sim.threats ? sim.threats.active : [];
+    this.elAlertBanner.onclick = threats.length ? () => this.threatPanel.open() : null;
+    this.elAlertBanner.classList.toggle('clickable', threats.length > 0);
 
-    if (disasters && disasters.warning) {
+    if (threats.length) {
+      const t = threats[0];
+      const more = threats.length > 1 ? ` y ${threats.length - 1} más` : '';
+      const state = t.health > 0 ? `${t.daysFree} d libre${t.quarantine ? ' · en cuarentena' : ''}` : 'neutralizada: falta limpiar';
+      this.elAlertBanner.className = 'alert-banner danger active clickable';
+      this.elAlertBanner.innerHTML = `
+        <span class="alert-icon">🚨</span>
+        <div class="alert-content">
+          <strong>¡${t.icon} ${t.name.toUpperCase()}${more}!</strong>
+          <span>${state} · Toca para actuar</span>
+        </div>
+      `;
+    } else if (disasters && disasters.warning) {
       this.elAlertBanner.className = 'alert-banner warning active';
       this.elAlertBanner.innerHTML = `
         <span class="alert-icon">⚠️</span>
