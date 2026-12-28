@@ -18,13 +18,16 @@ export class StorageManager {
     this.lastSavedAt = null;
     this.timer = null;
     this.onSaveCallback = null;
+    this.onFailCallback = null;
+    this.failedSaves = 0; // guardados seguidos que no se pudieron escribir
   }
 
   /**
    * Inicia el ciclo recurrente de autoguardado
    */
-  startAutosave(intervalMs = CONFIG.SIMULATION.AUTOSAVE_INTERVAL_MS, onSave = null) {
+  startAutosave(intervalMs = CONFIG.SIMULATION.AUTOSAVE_INTERVAL_MS, onSave = null, onFail = null) {
     this.onSaveCallback = onSave;
+    this.onFailCallback = onFail;
     if (this.timer) clearInterval(this.timer);
 
     this.timer = setInterval(() => {
@@ -32,27 +35,32 @@ export class StorageManager {
     }, intervalMs);
   }
 
+  /** La partida actual en texto, tal como se guarda y se exporta. */
+  snapshot() {
+    const ecoInstance = this.economy || (this.simulation && this.simulation.economy);
+    const economyData = ecoInstance && typeof ecoInstance.serialize === 'function' ? ecoInstance.serialize() : null;
+
+    return JSON.stringify({
+      version: 2,
+      timestamp: Date.now(),
+      simulation: this.simulation && typeof this.simulation.serialize === 'function'
+        ? this.simulation.serialize()
+        : {},
+      grid: this.grid.serialize(),
+      research: this.research.serialize(),
+      economy: economyData,
+    });
+  }
+
   /**
-   * Guarda el estado de la partida en LocalStorage
+   * Guarda el estado de la partida en LocalStorage. Si no se puede (almacenamiento lleno o
+   * bloqueado), la partida anterior se conserva y se avisa al jugador.
    */
   save() {
     try {
-      const ecoInstance = this.economy || (this.simulation && this.simulation.economy);
-      const economyData = ecoInstance && typeof ecoInstance.serialize === 'function' ? ecoInstance.serialize() : null;
-
-      const saveData = {
-        version: 2,
-        timestamp: Date.now(),
-        simulation: this.simulation && typeof this.simulation.serialize === 'function'
-          ? this.simulation.serialize()
-          : {},
-        grid: this.grid.serialize(),
-        research: this.research.serialize(),
-        economy: economyData,
-      };
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+      localStorage.setItem(STORAGE_KEY, this.snapshot());
       this.lastSavedAt = new Date();
+      this.failedSaves = 0;
 
       if (this.onSaveCallback) {
         this.onSaveCallback(this.lastSavedAt);
@@ -60,6 +68,8 @@ export class StorageManager {
       return true;
     } catch (e) {
       console.error('Error al guardar partida en LocalStorage:', e);
+      this.failedSaves++;
+      if (this.onFailCallback) this.onFailCallback(this.failedSaves);
       return false;
     }
   }
@@ -81,6 +91,14 @@ export class StorageManager {
       }
       this.grid.deserialize(data.grid);
       this.research.deserialize(data.research);
+      // Los inquilinos se guardan con los vecinos: cada vivienda del mapa recupera su lista
+      const citizens = this.simulation && this.simulation.citizens;
+      if (citizens) {
+        for (const home of citizens.residentialBuildings.values()) {
+          const building = this.grid.tiles[home.y]?.[home.x]?.building;
+          if (building) building.residents = home.residents;
+        }
+      }
       // Derrumbes y cuarentenas se recalculan sobre el mapa ya cargado
       if (this.simulation && this.simulation.threats) this.simulation.threats._refreshFlags();
 
@@ -192,9 +210,9 @@ export class StorageManager {
    * Exporta la partida actual como un archivo descargable JSON
    */
   exportToFile() {
+    // Se exporta lo que hay en pantalla aunque el almacenamiento esté lleno
     this.save();
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    const raw = this.snapshot();
 
     const blob = new Blob([raw], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

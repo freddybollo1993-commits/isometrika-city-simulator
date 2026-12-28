@@ -226,9 +226,15 @@ export class SettingsHub {
     this._reloadWithoutFallback();
   }
 
+  /** Guarda antes de recargar; si no se puede, deja decidir si se pierde lo no guardado. */
+  _saveBeforeReload() {
+    return this.game.storage.save()
+      || window.confirm('No se pudo guardar la partida. Si recargas se perderán los últimos cambios. ¿Recargar igualmente?');
+  }
+
   _reloadWithoutFallback() {
     try { sessionStorage.removeItem('isometrica_gpu_error'); } catch (err) { /* nada */ }
-    this.game.storage.save();
+    if (!this._saveBeforeReload()) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('canvas2d');
     window.location.replace(url.toString());
@@ -262,7 +268,7 @@ export class SettingsHub {
       this._reloadWithoutFallback();
       return;
     } else if (action === 'reload') {
-      game.storage.save();
+      if (!this._saveBeforeReload()) return;
       window.location.reload();
       return;
     } else if (action === 'detail') {
@@ -292,9 +298,8 @@ export class SettingsHub {
       game.camera.centerOnGrid();
       ui.showToast('🎯 Vista centrada en la ciudad');
     } else if (action === 'save') {
-      game.storage.save();
-      ui.showSaveIndicator();
-      ui.showToast('💾 Partida guardada');
+      // Si falla, el propio guardado avisa
+      if (game.storage.save()) ui.showToast('💾 Partida guardada');
     } else if (action === 'export') {
       game.storage.exportToFile();
       ui.showToast('📤 Ciudad exportada');

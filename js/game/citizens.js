@@ -482,6 +482,11 @@ export class CitizenManager {
     for (const vac of allVacancies) vac.estTax = Math.round(vac.salary * taxRate * 10) / 10;
     const openVacancies = allVacancies.filter((v) => v.filled < v.capacity);
 
+    // Quienes comparten casa y estudios puntúan igual las vacantes: mientras la elegida tenga sitio,
+    // sigue siendo la mejor para ellos (las demás solo pueden llenarse)
+    const choices = new Map(); // nivel de estudios → vacante, para la casa en curso
+    let choicesHome = null;
+
     for (const citizen of citizensList) {
       const home = this.residentialBuildings.get(citizen.homeBuildingId);
       const homeX = home ? home.x : 0;
@@ -492,11 +497,16 @@ export class CitizenManager {
       const edu = citizen.educationLevel;
       let transportFactor = -1; // se consulta una sola vez por vecino y solo si hace falta
 
-      let bestJob = null;
-      let bestIdx = -1;
+      if (citizen.homeBuildingId !== choicesHome) {
+        choicesHome = citizen.homeBuildingId;
+        choices.clear();
+      }
+      const known = choices.get(edu);
+      let bestJob = known && known.filled < known.capacity ? known : null;
       let bestScore = -Infinity;
 
-      for (let i = 0; i < openVacancies.length; i++) {
+      for (let i = 0; !bestJob || bestScore > -Infinity; i++) {
+        if (i >= openVacancies.length) break;
         const vac = openVacancies[i];
         if (edu < vac.requiredEdu) continue;
 
@@ -515,12 +525,12 @@ export class CitizenManager {
         if (score > bestScore) {
           bestScore = score;
           bestJob = vac;
-          bestIdx = i;
         }
       }
+      choices.set(edu, bestJob);
 
       if (bestJob) {
-        if (bestJob.filled + 1 >= bestJob.capacity) openVacancies.splice(bestIdx, 1);
+        if (bestJob.filled + 1 >= bestJob.capacity) openVacancies.splice(openVacancies.indexOf(bestJob), 1);
         bestJob.filled++;
         bestJob.workersEdu.push(citizen.educationLevel);
         citizen.currentJob = {
@@ -690,6 +700,12 @@ export class CitizenManager {
 
     const eduCounts = { noStudies: 0, basic: 0, superior: 0 };
     const residentialMap = this.residentialBuildings;
+    const looked = new Map(); // id → edificio consultado hoy (lo comparten muchos vecinos)
+    const buildingOf = (id) => {
+      let found = looked.get(id);
+      if (found === undefined) looked.set(id, (found = grid.getBuilding(id)));
+      return found;
+    };
 
     // =========================================================================
     // PASO 1: CALCULAR COSTOS DE DESPLAZAMIENTO Y FRICCIÓN ESPACIAL
@@ -705,8 +721,8 @@ export class CitizenManager {
         return;
       }
 
-      const workplace = grid.getBuilding(citizen.currentJob.employerId);
-      const home = grid.getBuilding(citizen.homeBuildingId);
+      const workplace = buildingOf(citizen.currentJob.employerId);
+      const home = buildingOf(citizen.homeBuildingId);
 
       if (workplace && home) {
         // Distancia Manhattan con 7 casillas peatonales gratuitas (caminables)
@@ -733,7 +749,7 @@ export class CitizenManager {
     this.citizens.forEach((citizen) => {
       const salary = citizen.currentJob ? citizen.currentJob.salary : 0;
       const resBuilding = residentialMap.get(citizen.homeBuildingId);
-      const building = grid.getBuilding(citizen.homeBuildingId);
+      const building = buildingOf(citizen.homeBuildingId);
       const baseRent = resBuilding
         ? resBuilding.getRent()
         : (building && typeof building.getRent === 'function' ? building.getRent() : 6);

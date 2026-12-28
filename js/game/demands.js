@@ -77,6 +77,7 @@ export class DemandSystem {
     this.status = []; // última evaluación, para la interfaz
     this.happiness = {}; // demandId → puntos de felicidad que aporta hoy
     this.overdueCount = 0;
+    this._reach = {}; // demandId → edificios al alcance de cada vivienda (no se guarda)
   }
 
   /** Población a partir de la cual los vecinos exigen un servicio (antes en Difícil). */
@@ -130,20 +131,33 @@ export class DemandSystem {
     for (const [id, list] of Object.entries(providers)) {
       covered[id] = 0;
       if (!list.length) continue;
+      // Qué edificios alcanzan a cada vivienda solo cambia al construir, mejorar o cerrar: se recuerda
+      const layout = list.map((p) => `${p.cx},${p.cy},${p.radius}`).join(';');
+      let reach = this._reach[id];
+      if (!reach || reach.layout !== layout) reach = this._reach[id] = { layout, homes: new Map() };
       for (const h of homes) {
-        const inRange = list
-          .map((p) => ({ p, dist: Math.max(Math.abs(p.cx - h.cx), Math.abs(p.cy - h.cy)) }))
-          .filter((x) => x.dist <= x.p.radius)
-          .sort((a, b) => a.dist - b.dist);
-        if (!inRange.length) continue;
+        const key = h.cy * 4096 + h.cx;
+        let near = reach.homes.get(key);
+        if (!near) {
+          const found = [];
+          for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            const dist = Math.max(Math.abs(p.cx - h.cx), Math.abs(p.cy - h.cy));
+            if (dist <= p.radius) found.push({ i, dist });
+          }
+          found.sort((a, b) => a.dist - b.dist);
+          reach.homes.set(key, (near = found.map((x) => x.i)));
+        }
+        if (!near.length) continue;
         let left = h.n;
-        for (const { p } of inRange) {
+        for (const i of near) {
+          const p = list[i];
           const take = Math.min(left, Math.max(0, p.cap - p.served));
           p.served += take;
           left -= take;
           if (!left) break;
         }
-        inRange[0].p.served += left;
+        list[near[0]].served += left;
         covered[id] += h.n;
       }
     }

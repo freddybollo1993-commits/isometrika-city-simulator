@@ -23,6 +23,10 @@ export function isInactive(b) {
   return !!(b && (b.suspended || b.closed || b.construction || b.ruined || b.lockdown));
 }
 
+// Mapas de distancia: distancia × RANKS + posición de la fuente
+const RANKS = 65536;
+const NO_SOURCE = Number.MAX_SAFE_INTEGER;
+
 export class Grid {
   constructor(size = CONFIG.CANVAS.GRID_SIZE) {
     this.size = size;
@@ -181,26 +185,21 @@ export class Grid {
   }
 
   _transportEfficiency(gx, gy) {
-    let minDist = 999;
-    const S = CONFIG.MAP.SCALE;
-
-    // Buscar la carretera más cercana en un radio de hasta 6 casillas antiguas
-    const scanRadius = 6 * S;
-    for (let dy = -scanRadius; dy <= scanRadius; dy++) {
-      for (let dx = -scanRadius; dx <= scanRadius; dx++) {
-        const tx = gx + dx;
-        const ty = gy + dy;
-        const t = this.getTile(tx, ty);
-        if (t && t.building && t.building.id === 'road') {
-          const d = Math.ceil((Math.abs(dx) + Math.abs(dy)) / S); // en casillas antiguas
-          if (d < minDist) {
-            minDist = d;
-            if (minDist <= 1) break;
-          }
+    // Carretera más cercana en casillas antiguas (a partir de 6 la fricción ya es la máxima)
+    this._buildIndex();
+    if (!this._roadField || this._roadFieldRoots !== this._roots) {
+      const roads = [];
+      for (let y = 0; y < this.size; y++) {
+        for (let x = 0; x < this.size; x++) {
+          if (this.tiles[y][x].building?.id === 'road') roads.push({ gx: x, gy: y });
         }
       }
-      if (minDist <= 1) break;
+      // Todas valen igual: solo importa la distancia
+      this._roadField = this._distanceField(roads);
+      this._roadFieldRoots = this._roots;
     }
+    const cell = this._roadField[gy * this.size + gx];
+    const minDist = cell === NO_SOURCE || cell === undefined ? 999 : Math.ceil(Math.floor(cell / RANKS) / CONFIG.MAP.SCALE);
 
     // 0 o 1 celda de distancia: alta eficiencia (0.55)
     let factor = 0.55;
@@ -374,20 +373,54 @@ export class Grid {
    * Encuentra el local de venta de comida más cercano a una vivienda (Punto 3)
    */
   findNearestFoodVenue(gx, gy) {
-    // Caché por día e índice de edificios: cada vecino de una misma vivienda pregunta lo mismo
+    // Un mapa de «local más cercano» por día (y por cambio de edificios) sirve a todas las viviendas
     this._buildIndex();
     const day = this.simulation ? this.simulation.day : 0;
-    if (this._foodCacheDay !== day || this._foodCacheRoots !== this._roots) {
-      this._foodCache = new Map();
-      this._foodCacheDay = day;
-      this._foodCacheRoots = this._roots;
+    if (!this._foodField || this._foodFieldDay !== day || this._foodFieldRoots !== this._roots) {
+      const sources = [];
+      for (const id of ['commercial_stall', 'commercial_store', 'commercial_market', 'commercial_super', 'commercial_gastronomy', 'farm_organic']) {
+        for (const { gx: x, gy: y } of this.rootsOf(id)) {
+          const tile = this.tiles[y][x];
+          if (!isInactive(tile.building)) sources.push({ gx: x, gy: y, tile });
+        }
+      }
+      this._foodSources = sources;
+      this._foodField = this._distanceField(sources);
+      this._foodFieldDay = day;
+      this._foodFieldRoots = this._roots;
     }
-    const key = gy * this.size + gx;
-    if (this._foodCache.has(key)) return this._foodCache.get(key);
-    const best = this._nearestOf(['commercial_stall', 'commercial_store', 'commercial_market', 'commercial_super', 'commercial_gastronomy', 'farm_organic'], gx, gy);
-    const out = best ? { gx: best.gx, gy: best.gy, building: best.building, tile: best.tile, distance: best.dist, id: best.building.id } : null;
-    this._foodCache.set(key, out);
-    return out;
+    const cell = this._foodField[gy * this.size + gx];
+    if (cell === NO_SOURCE) return null;
+    const src = this._foodSources[cell % RANKS];
+    return { gx: src.gx, gy: src.gy, building: src.tile.building, tile: src.tile, distance: Math.floor(cell / RANKS), id: src.tile.building.id };
+  }
+
+  /**
+   * Para cada casilla, la fuente más cercana en distancia Manhattan (a igualdad gana la primera de la
+   * lista), codificada como distancia × RANKS + posición en la lista. Dos pasadas sobre el mapa.
+   */
+  _distanceField(sources) {
+    const n = this.size;
+    const field = new Float64Array(n * n).fill(NO_SOURCE);
+    sources.forEach((s, i) => {
+      const k = s.gy * n + s.gx;
+      if (i < field[k]) field[k] = i;
+    });
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const k = y * n + x;
+        if (x > 0 && field[k - 1] + RANKS < field[k]) field[k] = field[k - 1] + RANKS;
+        if (y > 0 && field[k - n] + RANKS < field[k]) field[k] = field[k - n] + RANKS;
+      }
+    }
+    for (let y = n - 1; y >= 0; y--) {
+      for (let x = n - 1; x >= 0; x--) {
+        const k = y * n + x;
+        if (x < n - 1 && field[k + 1] + RANKS < field[k]) field[k] = field[k + 1] + RANKS;
+        if (y < n - 1 && field[k + n] + RANKS < field[k]) field[k] = field[k + n] + RANKS;
+      }
+    }
+    return field;
   }
 
   /**
@@ -960,21 +993,37 @@ export class Grid {
     }
   }
 
+  /** Casilla secundaria que se puede reconstruir a partir de su edificio raíz (no hace falta guardarla). */
+  _isPlainChild(gx, gy, b) {
+    if (!b.isChild || Object.keys(b).length !== 4) return false;
+    const root = this.getTile(b.rootGx, b.rootGy)?.building;
+    if (!root || !root.isRoot || root.id !== b.id) return false;
+    const { w, h } = this._footprint(root);
+    return gx >= b.rootGx && gx < b.rootGx + w && gy >= b.rootGy && gy < b.rootGy + h;
+  }
+
+  _footprint(b) {
+    const size = b.size || CONFIG.BUILDINGS[b.id]?.size || 1;
+    return { w: b.w || size, h: b.h || size };
+  }
+
   serialize() {
     const serializedTiles = [];
     for (let gy = 0; gy < this.size; gy++) {
       for (let gx = 0; gx < this.size; gx++) {
         const t = this.tiles[gy][gx];
-        if (t.building || t.flooded || t.onFire || t.damage > 0) {
-          serializedTiles.push({
-            gx,
-            gy,
-            building: t.building,
-            flooded: t.flooded,
-            onFire: t.onFire,
-            damage: t.damage,
-          });
+        const marked = t.flooded || t.onFire || t.damage > 0;
+        if (!marked && (!t.building || this._isPlainChild(gx, gy, t.building))) continue;
+        const item = { gx, gy };
+        if (t.building) {
+          // Lo que se recalcula al cargar o en el primer día no se guarda
+          const { residents, supplyChainStatus, serviceLoad, ...building } = t.building;
+          item.building = building;
         }
+        if (t.flooded) item.flooded = t.flooded;
+        if (t.onFire) item.onFire = t.onFire;
+        if (t.damage) item.damage = t.damage;
+        serializedTiles.push(item);
       }
     }
     return {
@@ -996,11 +1045,24 @@ export class Grid {
     data.tiles.forEach((item) => {
       const tile = this.getTile(item.gx, item.gy);
       if (tile) {
-        tile.building = item.building;
-        tile.flooded = item.flooded;
-        tile.onFire = item.onFire;
-        tile.damage = item.damage;
+        tile.building = item.building || null;
+        tile.flooded = item.flooded || false;
+        tile.onFire = item.onFire || false;
+        tile.damage = item.damage || 0;
         if (tile.building) tile.deco = null;
+      }
+    });
+    // Casillas secundarias de los edificios grandes (las partidas antiguas ya las traen)
+    data.tiles.forEach(({ gx, gy, building }) => {
+      if (!building || !building.isRoot) return;
+      const { w, h } = this._footprint(building);
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const tile = this.getTile(gx + dx, gy + dy);
+          if (!tile || tile.building) continue;
+          tile.building = { id: building.id, rootGx: gx, rootGy: gy, isChild: true };
+          tile.deco = null;
+        }
       }
     });
     // Conexiones de las carreteras para dibujarlas y para el tráfico

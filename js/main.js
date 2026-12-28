@@ -113,6 +113,15 @@ export class Game {
     // Iniciar ciclo de autoguardado en LocalStorage
     this.storage.startAutosave(CONFIG.SIMULATION.AUTOSAVE_INTERVAL_MS, () => {
       this.ui.showSaveIndicator();
+    }, (failures) => {
+      // Avisa al primer fallo y luego de vez en cuando, mientras siga sin guardar
+      if (failures % 10 === 1) {
+        this.ui.showToast('⚠️ No se pudo guardar la partida. Libera espacio y exporta una copia en Configuración.');
+      }
+    });
+    // En el móvil la aplicación puede cerrarse sin previo aviso: se guarda al salir de ella
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.storage.save();
     });
 
     // Centrar la cámara en la ciudad
