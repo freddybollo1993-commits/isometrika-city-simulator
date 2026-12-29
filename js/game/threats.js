@@ -4,7 +4,7 @@
  * Origen:
  *  - 'lab'   Fuga del Instituto de Ciencias: cuanto mayor su nivel, más grave la criatura.
  *  - 'wild'  Fauna salvaje que entra por el borde del terreno comprado (zonas sin población).
- *  - 'water' Criatura que sale del río hacia las casas de la ribera.
+ *  - 'sea'   Criatura que sale del mar hacia las casas de la costa.
  *
  * Mientras una amenaza sigue libre, cada día:
  *  - avanza hacia los edificios (o, si es una plaga, contamina las casillas vecinas),
@@ -25,7 +25,7 @@ export const THREAT_RULES = {
   MAX_ACTIVE: 2,
   LAB_BASE: 0.006, // probabilidad diaria por Instituto de nivel 1 (× nivel²)
   WILD_BASE: 0.004, // probabilidad diaria de fauna en el borde (crece con la población)
-  WATER_BASE: 0.003, // probabilidad diaria de una criatura del río (si hay ribera habitada)
+  SEA_BASE: 0.003, // probabilidad diaria de una criatura marina (si hay costa habitada)
   MAX_DAILY_CHANCE: 0.04,
   GROW_EVERY_DAYS: 6, // una amenaza libre crece un tamaño cada estos días (máx. 3)
   DAMAGE_BASE: 4, // daño diario por tamaño
@@ -58,7 +58,7 @@ export const THREAT_TYPES = {
   mutant: { id: 'mutant', icon: '🧪', name: 'Mutante', origin: 'lab', nature: 'química', team: 'chem', behavior: 'roam' },
   colossus: { id: 'colossus', icon: '🤖', name: 'Coloso fuera de control', origin: 'lab', nature: 'blindada', team: 'armed', behavior: 'roam' },
   beast: { id: 'beast', icon: '🐻', name: 'Fauna salvaje', origin: 'wild', nature: 'animal', team: 'armed', behavior: 'roam' },
-  river: { id: 'river', icon: '🐊', name: 'Criatura del río', origin: 'water', nature: 'biológica', team: 'bio', behavior: 'roam' },
+  sea: { id: 'sea', icon: '🦑', name: 'Criatura marina', origin: 'sea', nature: 'biológica', team: 'bio', behavior: 'roam' },
 };
 
 const SIZE_NAMES = ['', 'pequeña', 'mediana', 'grande'];
@@ -126,7 +126,7 @@ export class ThreatSystem {
 
   _originText(t) {
     if (t.origin === 'lab') return 'se ha escapado del Instituto de Ciencias';
-    if (t.origin === 'water') return 'ha salido del río';
+    if (t.origin === 'sea') return 'ha salido del mar';
     return 'ha entrado desde las zonas sin población';
   }
 
@@ -151,12 +151,12 @@ export class ThreatSystem {
     }
     let wild = R.WILD_BASE * (1 + (sim.population || 0) / 150);
     if (this._policyOn('wildlifePatrol')) wild *= 0.35;
-    let water = this._riversideBuildings() > 0 ? R.WATER_BASE * (1 + (sim.population || 0) / 300) : 0;
-    if (this._policyOn('wildlifePatrol')) water *= 0.5;
+    let sea = this._coastalBuildings() > 0 ? R.SEA_BASE * (1 + (sim.population || 0) / 300) : 0;
+    if (this._policyOn('wildlifePatrol')) sea *= 0.5;
     return {
       labs,
       wild: Math.min(R.MAX_DAILY_CHANCE, wild * mult),
-      water: Math.min(R.MAX_DAILY_CHANCE, water * mult),
+      sea: Math.min(R.MAX_DAILY_CHANCE, sea * mult),
     };
   }
 
@@ -169,9 +169,9 @@ export class ThreatSystem {
       const p = this._edgeTile();
       if (p) return this._spawn('beast', 'wild', p.gx + 0.5, p.gy + 0.5, (this.sim.population > 300 && Math.random() < 0.3) ? 2 : 1, day);
     }
-    if (Math.random() < r.water) {
-      const p = this._riverTile();
-      if (p) return this._spawn('river', 'water', p.gx + 0.5, p.gy + 0.5, Math.random() < 0.3 ? 2 : 1, day);
+    if (Math.random() < r.sea) {
+      const p = this._coastTile();
+      if (p) return this._spawn('sea', 'sea', p.gx + 0.5, p.gy + 0.5, Math.random() < 0.3 ? 2 : 1, day);
     }
     return null;
   }
@@ -222,25 +222,25 @@ export class ThreatSystem {
     return null;
   }
 
-  _riversideBuildings() {
+  _coastalBuildings() {
     const g = this.grid;
     let n = 0;
     for (let gy = 0; gy < g.size; gy++) {
       for (let gx = 0; gx < g.size; gx++) {
         const b = g.tiles[gy][gx].building;
-        if (b && b.isRoot && b.id !== 'road' && g.riverDistance(gx, gy) > 0 && g.riverDistance(gx, gy) <= 2) n++;
+        if (b && b.isRoot && b.id !== 'road' && g.coastDistance(gx, gy) > 0 && g.coastDistance(gx, gy) <= 3) n++;
       }
     }
     return n;
   }
 
-  _riverTile() {
+  _coastTile() {
     const g = this.grid;
     const options = [];
     for (let gy = 0; gy < g.size; gy++) {
       for (let gx = 0; gx < g.size; gx++) {
         const b = g.tiles[gy][gx].building;
-        if (b && b.isRoot && b.id !== 'road' && g.riverDistance(gx, gy) > 0 && g.riverDistance(gx, gy) <= 2) options.push({ gx, gy });
+        if (b && b.isRoot && b.id !== 'road' && g.coastDistance(gx, gy) > 0 && g.coastDistance(gx, gy) <= 3) options.push({ gx, gy });
       }
     }
     if (!options.length) return null;

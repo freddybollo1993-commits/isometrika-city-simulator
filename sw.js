@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261228-1732';
+const BUILD = '20261228-2029';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',

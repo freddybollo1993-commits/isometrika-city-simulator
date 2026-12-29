@@ -20,7 +20,7 @@ export const SEASONS = [
     constructionCost: 1.0,
     disasterWeights: { earthquake: 1, flood: 3, heatwave: 0.5 },
     grassTint: null,
-    summary: 'Siembra y lluvias: más riesgo de inundaciones.',
+    summary: 'Siembra y temporales: más riesgo de marejadas.',
   },
   {
     id: 'summer',

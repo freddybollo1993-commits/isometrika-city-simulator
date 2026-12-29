@@ -26,7 +26,7 @@ function spawnNearTown(sim, grid, center, type = 'beast', size = 1) {
 const tickSafely = (sim) => {
   // Solo la criatura de la prueba: sin apariciones nuevas
   const risks = sim.threats.risks;
-  sim.threats.risks = () => ({ labs: [], wild: 0, water: 0 });
+  sim.threats.risks = () => ({ labs: [], wild: 0, sea: 0 });
   sim.tick(stillCamera);
   sim.threats.risks = risks;
 };
@@ -175,7 +175,7 @@ test('el riesgo de fuga sube con el nivel del Instituto y baja con la biosegurid
 
 test('las amenazas no aparecen durante la fundación', () => {
   const { sim } = createCity({ seed: 2, threats: true });
-  sim.threats.risks = () => ({ labs: [], wild: 1, water: 1 });
+  sim.threats.risks = () => ({ labs: [], wild: 1, sea: 1 });
   runDays(sim, THREAT_RULES.GRACE_DAYS - 2);
   assert.equal(sim.threats.active.length, 0);
 });

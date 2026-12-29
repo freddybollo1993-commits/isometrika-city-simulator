@@ -1128,7 +1128,7 @@ export class Simulation {
       camera
     );
 
-    // 10. AMENAZAS: criaturas del Instituto, de las zonas sin población o del río
+    // 10. AMENAZAS: criaturas del Instituto, de las zonas sin población o del mar
     this.events.push(...this.threats.update(this.day));
 
     // Cierre contable del día

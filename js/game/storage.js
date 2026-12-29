@@ -129,10 +129,10 @@ export class StorageManager {
 
   /**
    * Las ciudades guardadas con la escala anterior (casillas grandes, mapa de 28) no se pueden
-   * cargar en el mapa actual: hay que fundar una nueva.
+   * cargar en el mapa actual, y las del mapa con río tampoco: hay que fundar una nueva.
    */
   static isCurrentScale(data) {
-    return !!(data && data.grid && data.grid.size === CONFIG.CANVAS.GRID_SIZE);
+    return !!(data && data.grid && data.grid.size === CONFIG.CANVAS.GRID_SIZE && data.grid.coast);
   }
 
   /** Hay una partida guardada de una versión anterior que ya no se puede cargar. */
@@ -236,6 +236,7 @@ export class StorageManager {
         if (!data || !data.simulation || !data.grid) {
           throw new Error('Formato de partida inválido');
         }
+        if (!StorageManager.isCurrentScale(data)) throw new Error('Partida de una versión anterior');
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
         this.load();
         if (onSuccess) onSuccess();

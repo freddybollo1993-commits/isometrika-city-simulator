@@ -51,14 +51,14 @@ test('terreno: el agua es agua en el centro y las esquinas de la orilla se redon
   assert.ok(r > b + 30, 'la arena es arena');
 });
 
-test('terreno: cambia con las estaciones, se hiela en invierno y apaga lo no comprado', () => {
+test('terreno: cambia con las estaciones, el agua no se hiela y apaga lo no comprado', () => {
   const d = map();
   const summer = paintTerrain(d, SUMMER);
   const autumn = paintTerrain(d, AUTUMN);
   const winter = paintTerrain(d, WINTER);
   assert.ok(!same(summer.data, autumn.data), 'otoño');
   assert.ok(!same(summer.data, winter.data), 'invierno');
-  assert.ok(!isWater(pixel(winter, 4.5, 4.5)), 'el estanque está helado');
+  assert.ok(isWater(pixel(winter, 4.5, 4.5)), 'el mar no se hiela en invierno');
   const locked = new Uint8Array(81);
   for (let i = 0; i < 9; i++) locked[i * 9 + 8] = 1;
   const dark = paintTerrain(map(9, { locked }), SUMMER);
@@ -98,7 +98,6 @@ test('terreno: el horneador repinta solo si cambia la estación, la expansión o
   assert.equal(shown.length, 1);
   baker.update(grid, WINTER);
   assert.equal(shown.length, 2);
-  assert.equal(shown[1].frozen, true);
   grid.mapLevel = 1;
   baker.update(grid, WINTER);
   assert.equal(shown.length, 3);

@@ -8,7 +8,7 @@ import { FullscreenHub, money } from './fullscreen-hub.js';
 
 const DISASTER_INFO = {
   earthquake: { icon: '🌋', name: 'Terremoto' },
-  flood: { icon: '🌊', name: 'Inundación' },
+  flood: { icon: '🌊', name: 'Marejada' },
   heatwave: { icon: '🔥', name: 'Ola de calor' },
 };
 

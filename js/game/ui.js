@@ -1070,7 +1070,7 @@ export class UIManager {
     } else {
       this.elBtnMenuContinue.classList.add('disabled');
       this.elTitleContinueDetails.textContent = this.game.storage.hasLegacySave()
-        ? 'Tu ciudad es del mapa anterior: funda una nueva con la nueva escala'
+        ? 'Tu ciudad es del mapa anterior: funda una nueva en la costa'
         : 'Sin partida guardada previa';
     }
   }

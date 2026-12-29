@@ -19,7 +19,7 @@ export function terrainLookKey(look) {
 }
 
 export class TerrainBaker {
-  /** @param {(r: { img: {w:number,h:number,data:Uint8ClampedArray,originX:number}, d: object, frozen: boolean }) => void} onReady */
+  /** @param {(r: { img: {w:number,h:number,data:Uint8ClampedArray,originX:number}, d: object }) => void} onReady */
   constructor(onReady) {
     this.onReady = onReady;
     this.grid = null;
@@ -38,20 +38,19 @@ export class TerrainBaker {
       this._dropWorker();
     }
     const d = terrainData(grid);
-    const frozen = (look.snow || 0) > 0.55;
     if (fresh || !this._worker()) {
       this.asked = null;
-      this._show(grid, key, paintTerrain(d, look), d, frozen);
+      this._show(grid, key, paintTerrain(d, look), d);
       return;
     }
-    this.asked = { key, grid, d, frozen, t: performance.now() };
+    this.asked = { key, grid, d, t: performance.now() };
     this.worker.postMessage({ id: 0, kind: 'terrain', params: { d, look } });
   }
 
-  _show(grid, key, img, d, frozen) {
+  _show(grid, key, img, d) {
     this.grid = grid;
     this.key = key;
-    this.onReady({ img, d, frozen });
+    this.onReady({ img, d });
   }
 
   _worker() {
@@ -78,7 +77,7 @@ export class TerrainBaker {
     }
     if (job.grid !== this.grid) return; // llegó tarde: ya hay otra cuadrícula
     const t = msg.terrain;
-    this._show(job.grid, job.key, { w: t.w, h: t.h, originX: t.originX, data: new Uint8ClampedArray(t.buf) }, job.d, job.frozen);
+    this._show(job.grid, job.key, { w: t.w, h: t.h, originX: t.originX, data: new Uint8ClampedArray(t.buf) }, job.d);
   }
 
   _dropWorker() {

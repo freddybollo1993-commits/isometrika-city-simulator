@@ -3,8 +3,8 @@
  *
  * Pinta el suelo de todo el mapa píxel a píxel (sin rejilla marcada): césped con su estación (matas,
  * florecillas en primavera, hojas caídas en otoño, nieve en invierno), arena con ondas y conchas,
- * orilla irregular entre césped y arena, agua más clara junto a la orilla y más oscura en el centro
- * con espuma donde toca tierra (helada en invierno) y el terreno sin comprar apagado.
+ * orilla irregular entre césped y arena, mar más claro junto a la orilla y más oscuro mar adentro
+ * con espuma donde rompe (no se hiela) y el terreno sin comprar apagado.
  *
  * Es lógica pura: recibe los tipos de cada casilla en arrays planos (aptos para enviarse a un
  * trabajador) y devuelve un búfer RGBA del tamaño del mapa en coordenadas de mundo (la casilla 0,0
@@ -51,7 +51,6 @@ export function paintTerrain(d, look, seed = 0) {
   const t = look.phase !== undefined ? look.phase : 0.35;
   const snow = look.snow || 0;
   const tint = look.tint || 0;
-  const frozen = snow > 0.55;
   const spring = t > 0.06 && t < 0.42;
   const lawn = look.lawn || [127, 192, 130];
   const types = d.types;
@@ -84,10 +83,8 @@ export function paintTerrain(d, look, seed = 0) {
   const [sr, sg, sb] = rgb('#e8d8b0');
   const [sdr, sdg, sdb] = rgb('#d6c196');
   const SH = rgb('#7cc3e0');
-  const DP = rgb('#3f78aa');
+  const DP = rgb('#2f659c');
   const [fr, fg, fb] = rgb('#eef6fb');
-  const [ir, ig, ib] = rgb('#dbeafe');
-  const [idr, idg, idb] = rgb('#bcd3e8');
   const [wr, wg, wb] = rgb('#f4f8fb');
   const [whr, whg, whb] = rgb('#dde7f0');
   const [lr, lg, lb] = lawn;
@@ -102,7 +99,7 @@ export function paintTerrain(d, look, seed = 0) {
   // Orillas: en vez de seguir el borde de cada casilla (en escalera), el tipo de cada píxel sale de
   // dos campos continuos interpolados entre los centros de las casillas: la profundidad del agua
   // (0 en tierra) y «no es césped». Los bordes rectos quedan en el borde de la casilla y las
-  // esquinas se redondean, así el río y sus playas dibujan curvas.
+  // esquinas se redondean, así la costa y sus playas dibujan curvas.
   const N9d = new Float32Array(9);
   const N9s = new Float32Array(9);
 
@@ -162,21 +159,16 @@ export function paintTerrain(d, look, seed = 0) {
           let g;
           let b;
           if (ty === 2) {
-            if (frozen) {
-              const crack = hash01(Math.floor(u * 6 + v * 2), Math.floor(v * 6 - u * 2), seed + 12) < 0.08 && h < 0.5;
-              r = crack ? idr : ir; g = crack ? idg : ig; b = crack ? idb : ib;
-              if (shore < 0.1 + nz * 0.08) { r = wr; g = wg; b = wb; }
-            } else {
-              const k = Math.min(1, shore / 1.6);
-              r = SH[0] + (DP[0] - SH[0]) * k; g = SH[1] + (DP[1] - SH[1]) * k; b = SH[2] + (DP[2] - SH[2]) * k;
-              if (shore < 0.04 + nz * 0.05 || h < 0.004) { r = fr; g = fg; b = fb; } // espuma, destellos fijos y ondas cortas
-              else if (shore < 0.09 + nz * 0.05 && h < 0.4) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; }
-              else if (py % 5 === 0 && rnd(px >> 2, py, 3) < 0.16 - k * 0.06) { r += (fr - r) * 0.25; g += (fg - g) * 0.25; b += (fb - b) * 0.25; }
-            }
+            const k = Math.min(1, shore / 3.5);
+            r = SH[0] + (DP[0] - SH[0]) * k; g = SH[1] + (DP[1] - SH[1]) * k; b = SH[2] + (DP[2] - SH[2]) * k;
+            if (shore < 0.07 + nz * 0.08 || h < 0.004) { r = fr; g = fg; b = fb; } // rompiente, destellos fijos y ondas cortas
+            else if (shore < 0.16 + nz * 0.08 && h < 0.4) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; }
+            else if (Math.abs(shore - 0.55 - (nz - 0.5) * 0.3) < 0.05 && h < 0.7) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; } // segunda ola
+            else if (py % 5 === 0 && rnd(px >> 2, py, 3) < 0.16 - k * 0.06) { r += (fr - r) * 0.25; g += (fg - g) * 0.25; b += (fb - b) * 0.25; }
           } else if (ty === 1) {
             const ripple = Math.sin((u * 1.3 + v * 0.7) * 14 + nz * 5) > 0.82;
             r = ripple ? sdr : sr; g = ripple ? sdg : sg; b = ripple ? sdb : sb;
-            if (shore > -0.06 && !frozen) { r += (SH[0] - r) * 0.18; g += (SH[1] - g) * 0.18; b += (SH[2] - b) * 0.18; } // arena mojada
+            if (shore > -0.06) { r += (SH[0] - r) * 0.18; g += (SH[1] - g) * 0.18; b += (SH[2] - b) * 0.18; } // arena mojada
             if (h < 0.0025) { r = 245; g = 208; b = 197; } // conchas
             else if (h > 0.985) { r += (255 - r) * 0.25; g += (255 - g) * 0.25; b += (255 - b) * 0.25; }
             if (snow > 0.05 && rnd(px >> 1, py >> 1, 1) < snow * 0.95) {
@@ -247,7 +239,7 @@ export function waterGlints(seed = 0) {
   return { w, h, frames };
 }
 
-/** Fotograma del destello de una casilla (−1: sin brillo). La onda recorre el río en diagonal. */
+/** Fotograma del destello de una casilla (−1: sin brillo). La onda recorre el mar en diagonal. */
 export function glintFrame(tick, gx, gy) {
   const p = tick * 0.3 - (gx + gy) * 0.11 + ((gx * 7 + gy * 13) % 5) * 0.2;
   const phase = p - Math.floor(p);

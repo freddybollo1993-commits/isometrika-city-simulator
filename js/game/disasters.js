@@ -90,10 +90,10 @@ export class DisasterSystem {
     } else if (chosenType === 'flood') {
       disasterData = {
         type: 'flood',
-        name: 'Inundación por Desborde Fluvial',
+        name: 'Marejada',
         duration: 16,
         remainingTicks: 16,
-        description: 'Crecida repentina del río anega los distritos aledaños.',
+        description: 'El mar sube de golpe y anega los distritos de la costa.',
       };
     } else {
       const temp = Math.floor(40 + Math.random() * 9);
@@ -177,14 +177,14 @@ export class DisasterSystem {
       const hasSmartLevees = researchManager.isUnlocked('smart_levees');
       const maxDist = hasSmartLevees ? 1 : 2;
 
-      // Inundar celdas ribereñas
+      // Inundar la franja costera
       for (let gy = 0; gy < grid.size; gy++) {
         for (let gx = 0; gx < grid.size; gx++) {
           const tile = grid.tiles[gy][gx];
-          // Proximidad al río (en casillas antiguas, igual que maxDist)
-          const dist = grid.riverDistance(gx, gy);
+          // Proximidad al mar (en casillas antiguas, igual que maxDist)
+          const dist = grid.coastDistance(gx, gy);
 
-          // Si hay dique de contención fluvial, no se inunda
+          // Si hay muro marino, no se inunda
           if (tile && tile.building && tile.building.id === 'service_barrier') {
             continue;
           }

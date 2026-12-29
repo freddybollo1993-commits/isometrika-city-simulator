@@ -255,7 +255,7 @@ export class PixiRenderer {
   // Terreno en pixel art (terrain-baker.js): franjas de textura y destellos sobre el agua
   // ---------------------------------------------------------------------------
 
-  _showTerrain({ img, d, frozen }) {
+  _showTerrain({ img, d }) {
     this.terrainLayer.removeChildren().forEach((c) => c.destroy({ texture: true, textureSource: true }));
     // franjas de ≤ 2048 px: algunas GPU de móvil no toleran subir una textura mayor
     const full = new ImageData(img.data, img.w, img.h);
@@ -276,10 +276,10 @@ export class PixiRenderer {
       this.terrainTextures.push(t);
     }
 
-    // Destellos sobre el agua (el río helado no brilla)
+    // Destellos sobre el agua (también en invierno)
     this.waterLayer.removeChildren().forEach((c) => c.destroy());
     this.waterSprites = [];
-    this.waterLayer.visible = !frozen;
+    this.waterLayer.visible = true;
     const n = d.size;
     for (let i = 0; i < n * n; i++) {
       if (d.types[i] !== 2) continue;

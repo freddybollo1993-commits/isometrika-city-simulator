@@ -63,7 +63,7 @@ export const CONFIG = {
     utility_power_solar: { minPop: 0, popPerUnit: 25 }, // 1ª libre en la fundación (Fondo Pionero), luego 1 c/25 hab
     utility_power_plant: { minPop: 55, popPerUnit: 70 }, // Gran central eléctrica (drenaje $130/d, requiere 55 hab + demanda fabril)
     utility_water_tower: { minPop: 0, popPerUnit: 25 }, // 1ª libre en la fundación, luego 1 c/25 hab
-    utility_water_plant: { minPop: 45, popPerUnit: 60 }, // Planta potabilizadora ribereña (1 a 2 técnicos)
+    utility_water_plant: { minPop: 45, popPerUnit: 60 }, // Planta potabilizadora (1 a 2 técnicos)
 
     // Tránsito y Servicios Públicos (Calibrados según consumo fiscal del sector privado)
     transit_bus_terminal: { minPop: 20, popPerUnit: 35 }, // Drenaje $37/d: 1 chófer ($22) + $15 upkeep
@@ -779,7 +779,7 @@ export const CONFIG = {
     },
     service_barrier: {
       id: 'service_barrier',
-      name: 'Dique de Contención Fluvial',
+      name: 'Muro Marino',
       category: 'service',
       height: 16,
       cost: 700,
@@ -790,8 +790,8 @@ export const CONFIG = {
         2: { cost: 1200, upkeep: 22, defense: 2, jobs: 0, power: 0, water: 0 },
         3: { cost: 2000, upkeep: 36, defense: 4, jobs: 0, hydroPower: 35, power: 0, water: 0 },
       },
-      maxBonus: 'Compuertas Geotécnicas: Genera hidroelectricidad limpia (+35 MW) y blinda 4 celdas ribereñas.',
-      description: 'Muralla geotécnica que previene inundaciones del río.',
+      maxBonus: 'Compuertas Geotécnicas: Genera hidroelectricidad limpia (+35 MW) y blinda 4 celdas de costa.',
+      description: 'Muralla geotécnica que protege la costa de las marejadas.',
       colorTop: '#94a3b8',
       colorLeft: '#64748b',
       colorRight: '#475569',
@@ -906,10 +906,10 @@ export const CONFIG = {
     },
     {
       id: 'smart_levees',
-      name: 'Diques Inteligentes de Inundación',
+      name: 'Muros Inteligentes contra Marejadas',
       category: 'disaster',
       costRP: 130,
-      description: 'Sistemas automáticos de bombeo y compuertas. Reduce la expansión de inundaciones en 50%.',
+      description: 'Sistemas automáticos de bombeo y compuertas. Reduce el avance de las marejadas en un 50%.',
       icon: '🌊',
       unlocked: false,
     },
@@ -1007,9 +1007,9 @@ export const CONFIG = {
       id: 'wildlifePatrol',
       icon: '🦌',
       short: 'Frontera vigilada',
-      effects: [['−65% fauna salvaje', 'up'], ['−50% criaturas del río', 'up']],
+      effects: [['−65% fauna salvaje', 'up'], ['−50% criaturas marinas', 'up']],
       name: 'Patrullas de Fauna',
-      description: 'Vallas y guardas en el borde del terreno y en la ribera. Reduce la llegada de fauna salvaje y de criaturas del río.',
+      description: 'Vallas y guardas en el borde del terreno y en la costa. Reduce la llegada de fauna salvaje y de criaturas marinas.',
       active: false,
       costPerTick: 22,
     },

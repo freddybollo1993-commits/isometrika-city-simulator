@@ -1,7 +1,7 @@
 /**
  * GESTIÓN DE LA CUADRÍCULA Y MAPA URBANO (V2.0)
  * Soporta dimensiones modulares estandarizadas (1x1 y 2x2), rotación en 4 direcciones,
- * esquema de 3 niveles con mejoras, río serpenteante y salud estructural.
+ * esquema de 3 niveles con mejoras, costa con ensenadas y salud estructural.
  */
 
 import { CONFIG, variantAt, setWorldSeed, getWorldSeed } from './config.js';
@@ -40,33 +40,34 @@ export class Grid {
     this.refreshLocks();
   }
 
-  /**
-   * Genera el terreno inicial con un río serpenteante y vegetación
-   */
-  /** Fila central del río en la columna gx (su curva escala con el mapa). */
-  riverCenterAt(gx) {
+  /** Primera fila de mar en la columna gx: la costa corre por el sur del mapa, con ensenadas. */
+  shoreRow(gx) {
     const S = CONFIG.MAP.SCALE;
-    return this.size * 0.45 + Math.sin((gx / S) * 0.35) * 2.8 * S;
+    return Math.round(this.size * 0.71 + Math.sin((gx / S) * 0.25) * 1.5 * S);
   }
 
-  /** Distancia al río en casillas antiguas (0 = agua, 1 = orilla de arena). */
-  riverDistance(gx, gy) {
-    return Math.floor(Math.abs(gy - this.riverCenterAt(gx)) / CONFIG.MAP.SCALE);
+  /** Distancia al mar en casillas antiguas (0 = agua, 1 = playa). */
+  coastDistance(gx, gy) {
+    const inland = this.shoreRow(gx) - gy; // filas de tierra hasta el agua
+    return inland <= 0 ? 0 : Math.ceil(inland / CONFIG.MAP.SCALE);
   }
 
+  /**
+   * Genera el terreno inicial: tierra, playa, mar y vegetación
+   */
   initTerrain() {
     this.tiles = [];
     for (let gy = 0; gy < this.size; gy++) {
       this.tiles[gy] = [];
       for (let gx = 0; gx < this.size; gx++) {
-        const distToRiver = this.riverDistance(gx, gy);
+        const distToSea = this.coastDistance(gx, gy);
 
         let terrain = 'grass';
         let variation = (gx * 7 + gy * 13) % 3;
 
-        if (distToRiver === 0) {
+        if (distToSea === 0) {
           terrain = 'water';
-        } else if (distToRiver === 1) {
+        } else if (distToSea === 1) {
           terrain = 'sand';
         }
 
@@ -636,10 +637,10 @@ export class Grid {
           return { allowed: false, reason: 'Las carreteras se alinean a su rejilla de 2×2' };
         }
 
-        // Si es agua: solo el Dique o Carretera (como puente) son permitidos
+        // Si es agua: solo el Muro Marino o Carretera (como puente) son permitidos
         if (tile.terrain === 'water') {
           if (buildingId !== 'road' && buildingId !== 'service_barrier') {
-            return { allowed: false, reason: 'No puedes edificar sobre agua sin un dique o puente' };
+            return { allowed: false, reason: 'No puedes edificar sobre agua sin un muro marino o puente' };
           }
         }
 
@@ -1028,6 +1029,7 @@ export class Grid {
     }
     return {
       size: this.size,
+      coast: true, // mapa con mar (las partidas con río ya no se cargan)
       mapLevel: this.mapLevel || 0,
       worldSeed: this.worldSeed || 0,
       tiles: serializedTiles,

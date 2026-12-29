@@ -10,7 +10,7 @@
  * Torre de agua: depósito elevado, caseta de bombas, tuberías y valla.
  *   0 depósito sobre patas · 1 torre hongo moderna · 2 torre clásica de ladrillo con tejado cónico.
  * Potabilizadora: balsas circulares de decantación con puente giratorio, filtros, edificio de control,
- *   tuberías y toma del río al fondo.
+ *   tuberías y toma de agua al fondo.
  *   0 balsas circulares · 1 compacta con depósitos cubiertos y cubierta verde · 2 filtros UV y placas.
  *
  * Variación de todas: 3 diseños × 4 lotes × 3 niveles, con noche (balizas, salas encendidas, vapor),
@@ -496,10 +496,10 @@ export function renderWaterPlant(o) {
   const { kit, ck, pk, body } = c;
   const { at, snowAt, fl, box, prop, lightPool } = kit;
   const frozen = c.look.snow > 0.55;
-  // río al fondo y explanada de hierba con caminos
+  // toma de agua al fondo y explanada de hierba con caminos
   c.ground.floor(0, 4, 0, 4, 0, (u, v, z, x, y) => {
     const f = ck.fOf(u, v);
-    if (f < 0.4) return water(c, frozen, f < 0.2 ? '#3f78aa' : '#4a86b8')(u, v, z, x, y);
+    if (f < 0.4) return water(c, false, f < 0.2 ? '#3f78aa' : '#4a86b8')(u, v, z, x, y);
     if (f < 0.48) return snowAt(x, y, 0.8) ? SNOW.light : hex('#8a7a55');
     return kit.lawnShade(u, v, z, x, y);
   });
@@ -560,7 +560,7 @@ export function renderWaterPlant(o) {
     prop(3.3, 2.95, () => ck.block(uv));
     for (const l of [0.45, 0.75]) prop(3.6, l, () => tank(c, 3.6, l, 0, 0.12, 10, ramp('#f8fafc'), 'dome'));
   }
-  // tubería de la toma del río al edificio
+  // tubería de la toma al edificio
   prop(0.55, 1.9, () => {
     const a = at(0.3, 1.95, 1.5);
     const b = at(0.6, 1.95, 1.5);

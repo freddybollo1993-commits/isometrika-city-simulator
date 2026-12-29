@@ -69,7 +69,7 @@ export function build(sim, grid, gx, gy, id, rotation = 0) {
 
 /**
  * Construye en la primera casilla libre recorriendo anillos desde el centro del pueblo
- * (un poco al sur de su calle principal, lejos del río).
+ * (un poco al sur de su calle principal, lejos del mar).
  */
 export function buildNearCenter(sim, grid, c, id) {
   if (!sim.canAffordBuilding(CONFIG.BUILDINGS[id]).allowed) return false;
@@ -89,10 +89,11 @@ export function buildNearCenter(sim, grid, c, id) {
 export function emptyArea(grid, w, h) {
   const c = grid.town.center;
   const oy = grid.town.roadRow + 12;
-  for (let r = 0; r <= 30; r++) {
+  for (let r = 0; r <= 40; r++) {
     for (let gy = oy - r; gy <= oy + r; gy++) {
       for (let gx = c - r; gx <= c + r; gx++) {
-        if (Math.max(Math.abs(gx - c), Math.abs(gy - oy)) !== r) continue;
+        if (Math.max(Math.abs(gx - c), Math.abs(gy - oy)) !== r) continue; // esquina alineada con la rejilla de carreteras
+        if (gx % 2 || gy % 2) continue;
         let ok = true;
         for (let y = gy; y < gy + h && ok; y++) {
           for (let x = gx; x < gx + w && ok; x++) {

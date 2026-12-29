@@ -1,15 +1,15 @@
 /**
- * INFRAESTRUCTURA DE PROTECCIÓN EN PIXEL ART: radar sísmico (2×2) y dique de contención (2×2).
+ * INFRAESTRUCTURA DE PROTECCIÓN EN PIXEL ART: radar sísmico (2×2) y muro marino (2×2).
  *
  * Radar: recinto vallado con caseta de operaciones, antena parabólica, mástiles de celosía con luces
  * rojas, sensor sismográfico y placas solares. Diseños: 0 estación de antenas, 1 observatorio
  * sísmico con cúpula del sensor, 2 estación en lo alto de una colina rocosa.
  *
- * Dique: el agua del río queda detrás (lado del fondo de la parcela) y el talud seco hacia la calle.
+ * Muro marino: el mar queda delante (+v, el sur del mapa) y el talud seco al fondo, hacia la ciudad.
  * Diseños: 0 muro de hormigón con pasarela y compuerta, 1 gran compuerta entre dos pilas,
  * 2 dique verde de tierra con carril bici. En el nivel 3, más alto y con estación de bombeo.
  *
- * Variación de los dos: 3 diseños × 4 lotes × 3 niveles, con noche, nieve, río helado y estados.
+ * Variación de los dos: 3 diseños × 4 lotes × 3 niveles, con noche, nieve y estados.
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
@@ -174,7 +174,7 @@ export function renderRadar(o) {
 }
 
 // ---------------------------------------------------------------------------
-// Dique de contención
+// Muro marino
 // ---------------------------------------------------------------------------
 
 export function renderDike(o) {
@@ -186,13 +186,12 @@ export function renderDike(o) {
   const tier3 = level >= 3;
   const kind = (o.kind || 0) % 3;
   const lot = (o.lot || 0) % 4;
-  const frozen = c.look.snow > 0.55;
   const waterF = kind === 2 ? 0.45 : 0.55;
-  // río detrás y talud de hierba delante
+  // mar delante y talud de hierba detrás (las cotas «f» se miden desde el borde del mar)
+  const m = (f) => 2 - f;
   c.ground.floor(0, 2, 0, 2, 0, (u, v, z, x, y) => {
-    const f = ck.fOf(u, v);
+    const f = m(ck.fOf(u, v));
     if (f < waterF) {
-      if (frozen) return hash01(x >> 1, y, c.seed + 52) < 0.06 ? hex('#bfd7ea') : hex('#dbeafe');
       return hash01(x >> 1, y, c.seed + 50) < 0.06 ? hex('#a7cdee') : f < 0.25 ? hex('#3f78aa') : hex('#4a86b8');
     }
     return kit.lawnShade(u, v, z, x, y);
@@ -204,30 +203,30 @@ export function renderDike(o) {
     // dique verde: talud de tierra con carril bici arriba
     const crest = [0.85, 1.15];
     const toe = [waterF, 1.75];
-    prop(1.0, 1.0, () => {
+    prop(m(1.0), 1.0, () => {
       const grass = (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : kit.lawnShade(u, v, z, x, y));
-      body.surface([sv(toe[0], 0, 0), sv(toe[0], 2, 0), sv(crest[0], 2, wallH), sv(crest[0], 0, wallH)], (u, v, z, x, y) => shade(grass(u, v, z, x, y), 0.9));
-      body.surface([sv(crest[0], 0, wallH), sv(crest[0], 2, wallH), sv(crest[1], 2, wallH), sv(crest[1], 0, wallH)], (u, v, z, x, y) => {
-        const f = ck.fOf(u, v);
+      body.surface([sv(m(toe[0]), 0, 0), sv(m(toe[0]), 2, 0), sv(m(crest[0]), 2, wallH), sv(m(crest[0]), 0, wallH)], (u, v, z, x, y) => shade(grass(u, v, z, x, y), 0.9));
+      body.surface([sv(m(crest[0]), 0, wallH), sv(m(crest[0]), 2, wallH), sv(m(crest[1]), 2, wallH), sv(m(crest[1]), 0, wallH)], (u, v, z, x, y) => {
+        const f = m(ck.fOf(u, v));
         if (snowAt(x, y, 0.8)) return SNOW.light;
         if (Math.abs(f - (crest[0] + crest[1]) / 2) < 0.015 && (ck.lOf(u, v) * 4) % 1 < 0.5) return WHITE.light;
         return f > crest[0] + 0.03 && f < crest[1] - 0.03 ? ramp('#4b5563').mid : hex('#a8a29e');
       });
-      body.surface([sv(crest[1], 0, wallH), sv(crest[1], 2, wallH), sv(toe[1], 2, 0), sv(toe[1], 0, 0)], grass);
-      body.surface([sv(toe[0], 2, 0), sv(crest[0], 2, wallH), sv(crest[1], 2, wallH), sv(toe[1], 2, 0)], (u, v, z, x, y) => (z > wallH - 1 ? hex('#6b4f33') : hash01(x >> 1, y >> 1, c.seed + 14) < 0.3 ? hex('#8a6a48') : hex('#7a5c3e')));
+      body.surface([sv(m(crest[1]), 0, wallH), sv(m(crest[1]), 2, wallH), sv(m(toe[1]), 2, 0), sv(m(toe[1]), 0, 0)], grass);
+      body.surface([sv(m(toe[0]), 2, 0), sv(m(crest[0]), 2, wallH), sv(m(crest[1]), 2, wallH), sv(m(toe[1]), 2, 0)], (u, v, z, x, y) => (z > wallH - 1 ? hex('#6b4f33') : hash01(x >> 1, y >> 1, c.seed + 14) < 0.3 ? hex('#8a6a48') : hex('#7a5c3e')));
       if (ck.lit && !c.look.snow && !o.night) {
         // ciclista por el carril
-        const [x, y] = at(1.0, 0.7 + hash01(c.seed, 3, 9) * 0.6, wallH);
+        const [x, y] = at(m(1.0), 0.7 + hash01(c.seed, 3, 9) * 0.6, wallH);
         body.rect(x - 1, y - 1, 3, 1, hex('#1f2937'));
         body.rect(x, y - 4, 1, 3, hex('#22c55e'));
         body.set(x, y - 5, hex('#e9b48c'));
       }
     });
-    if (tier2) for (const l of [0.3, 1.7]) pk.lamp(1.82, l, 10); // al pie del talud, junto al camino
-    if (lot === 2) pk.bench(1.62, 1.0);
+    if (tier2) for (const l of [0.3, 1.7]) pk.lamp(m(1.82), l, 10); // al pie del talud, junto al camino
+    if (lot === 2) pk.bench(m(1.62), 1.0);
   } else {
     const wall = {
-      key: 1, F0: waterF, F1: waterF + 0.3, L0: 0, L1: 2, h: wallH, floorH: 20, wall: concrete, tex: 'concrete', win: 'none',
+      key: 1, F0: m(waterF + 0.3), F1: m(waterF), L0: 0, L1: 2, h: wallH, floorH: 20, wall: concrete, tex: 'concrete', win: 'none',
       frame: STEEL, cornice: ramp('#e5e7eb'), roofColor: ramp('#a8a29e'), feats: [],
     };
     const gate = kind === 1 ? [0.7, 1.3] : [0.8, 1.2];
@@ -238,46 +237,46 @@ export function renderDike(o) {
     if (kind === 0) {
       wall.feats.push({ face: 'front', p0: gate[0], p1: gate[1], z0: 0.5, z1: wallH - 1, draw: gateFeat });
       if (tier3) for (const [p0, p1] of [[gate[0] - 0.12, gate[0]], [gate[1], gate[1] + 0.12]]) wall.feats.push({ face: 'front', p0, p1, z0: 0, z1: 3, draw: stripes });
-      prop(waterF + 0.15, 1.0, () => {
+      prop(m(waterF + 0.15), 1.0, () => {
         ck.block(wall);
         // barandilla de la pasarela
-        const [x0, y0] = at(waterF + 0.05, 0, wallH + 2);
-        const [x1, y1] = at(waterF + 0.05, 2, wallH + 2);
+        const [x0, y0] = at(m(waterF + 0.05), 0, wallH + 2);
+        const [x1, y1] = at(m(waterF + 0.05), 2, wallH + 2);
         body.line(x0, y0, x1, y1, STEEL.mid);
-        for (let i = 0; i <= 8; i++) { const [x, y] = at(waterF + 0.05, (2 * i) / 8, wallH); body.rect(x, y - 2, 1, 2, STEEL.dark); }
+        for (let i = 0; i <= 8; i++) { const [x, y] = at(m(waterF + 0.05), (2 * i) / 8, wallH); body.rect(x, y - 2, 1, 2, STEEL.dark); }
       });
     } else {
       // gran compuerta entre dos pilas, con muros más bajos a los lados
       const low = { ...wall, h: wallH - 2, feats: [] };
-      prop(waterF + 0.15, 1.0, () => {
+      prop(m(waterF + 0.15), 1.0, () => {
         ck.block({ ...low, L1: gate[0] - 0.2 });
         ck.block({ ...low, key: 2, L0: gate[1] + 0.2 });
-        box(waterF + 0.02, waterF + 0.22, gate[0], gate[1], 0, wallH + 2, STEEL, {
+        box(m(waterF + 0.22), m(waterF + 0.02), gate[0], gate[1], 0, wallH + 2, STEEL, {
           [c.front === 'u' ? 'right' : 'left']: (u, v, z) => gateFeat(ck.lOf(u, v), z, ck.darkFace('front')),
           top: ck.roofTop(STEEL),
         });
         for (const l of [gate[0] - 0.2, gate[1]]) {
-          const pier = { ...wall, key: 3, F0: waterF - 0.05, F1: waterF + 0.45, L0: l, L1: l + 0.2, h: wallH + 4, feats: [] };
+          const pier = { ...wall, key: 3, F0: m(waterF + 0.45), F1: m(waterF - 0.05), L0: l, L1: l + 0.2, h: wallH + 4, feats: [] };
           pier.feats.push({ face: 'front', p0: l, p1: l + 0.2, z0: 0, z1: 3, draw: stripes });
           ck.block(pier);
         }
       });
     }
-    // regla de nivel del agua en el río
-    prop(0.3, 0.25, () => {
-      const [x, y] = at(0.3, 0.25);
+    // regla de nivel del agua
+    prop(m(0.3), 0.25, () => {
+      const [x, y] = at(m(0.3), 0.25);
       for (let k = 0; k < wallH + 3; k++) body.set(x, y - k, k % 2 ? WHITE.light : hex('#ef4444'));
       body.set(x, y - wallH - 4, ck.on ? hex('#fca5a5') : STEEL.dark); // baliza de aviso
     });
-    if (tier2 || lot === 1) for (const l of [0.25, 1.75]) pk.lamp(waterF + 0.5, l, wallH + 3); // focos sobre el talud que alumbran el muro
+    if (tier2 || lot === 1) for (const l of [0.25, 1.75]) pk.lamp(m(waterF + 0.5), l, wallH + 3); // focos sobre el talud que alumbran el muro
   }
   // estación de bombeo (nivel 3)
   if (tier3) {
-    const pump = { key: 4, F0: 1.15, F1: 1.7, L0: 0.12, L1: 0.6, h: 8, floorH: 8, wall: ramp('#a3533f'), tex: 'brick', win: 'punched', pitch: 6, frame: ramp('#f5f1e8'), cornice: ramp('#e7e0d0'), roofColor: ramp('#6b7280'), feats: [] };
-    prop(1.42, 0.36, () => {
+    const pump = { key: 4, F0: m(1.7), F1: m(1.15), L0: 0.12, L1: 0.6, h: 8, floorH: 8, wall: ramp('#a3533f'), tex: 'brick', win: 'punched', pitch: 6, frame: ramp('#f5f1e8'), cornice: ramp('#e7e0d0'), roofColor: ramp('#6b7280'), feats: [] };
+    prop(m(1.42), 0.36, () => {
       ck.block(pump);
-      const [x0, y0] = at(1.15, 0.36, 3);
-      const [x1, y1] = at(kind === 2 ? 0.9 : waterF + 0.3, 0.36, 3);
+      const [x0, y0] = at(m(1.15), 0.36, 3);
+      const [x1, y1] = at(m(kind === 2 ? 0.9 : waterF + 0.3), 0.36, 3);
       body.line(x0, y0, x1, y1, STEEL.dark);
       body.line(x0, y0 - 1, x1, y1 - 1, STEEL.light);
     });

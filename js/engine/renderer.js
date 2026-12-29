@@ -64,17 +64,17 @@ export class Renderer {
   }
 
   /** Terreno en pixel art recién pintado (terrain-baker.js): un lienzo para todo el mapa. */
-  _setTerrain({ img, d, frozen }) {
+  _setTerrain({ img, d }) {
     const c = this.terrainCanvas || document.createElement('canvas');
     c.width = img.w;
     c.height = img.h;
     c.getContext('2d').putImageData(new ImageData(img.data, img.w, img.h), 0, 0);
     this.terrainCanvas = c;
     this.terrainOriginX = img.originX;
-    // casillas de agua con destellos (el río helado no brilla)
+    // casillas de agua con destellos (también en invierno)
     this.waterTiles = [];
     const n = d.size;
-    for (let i = 0; !frozen && i < n * n; i++) {
+    for (let i = 0; i < n * n; i++) {
       if (d.types[i] !== 2) continue;
       const gx = i % n;
       const gy = (i - gx) / n;

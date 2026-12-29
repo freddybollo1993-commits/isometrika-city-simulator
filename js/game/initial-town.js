@@ -1,7 +1,7 @@
 /**
  * PUEBLO FUNDACIONAL
  * Calle principal de 13 tramos con 4 casas, una tienda, un parque solar, una torre de agua y una
- * granja. Se coloca en la primera fila junto al centro donde todo cabe sin pisar el río.
+ * granja. Se coloca en la primera fila junto al centro donde todo cabe sin pisar el mar.
  * La usan el juego (main.js) y las pruebas (tests/helpers/headless-city.js).
  */
 

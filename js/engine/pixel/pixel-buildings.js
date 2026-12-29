@@ -173,7 +173,7 @@ export function pixelJob(building, def, dayProgress, look, S) {
   if (def.id === 'service_cityhall') return { kind: 'cityhall', params: { ...common, kind: variant } };
   if (def.id === 'transit_bus_terminal') return { kind: 'terminal', params: { ...common, kind: variant } };
   if (def.id === 'service_seismic_radar') return { kind: 'radar', params: { ...common, kind: variant } };
-  if (def.id === 'service_barrier') return { kind: 'dike', params: { ...common, kind: variant } };
+  if (def.id === 'service_barrier') return { kind: 'dike', params: { ...common, rotation: 1, kind: variant } }; // siempre de cara al mar
   if (def.id === 'deco_plaza') return { kind: 'plaza', params: { ...common, kind: variant } };
   if (def.id === 'deco_park') return { kind: 'grove', params: { ...common, kind: variant } };
   if (def.id === 'deco_botanical') return { kind: 'botanical', params: { ...common, kind: variant } };
