@@ -17,6 +17,7 @@ import { BuildCatalog } from './build-catalog.js';
 import { BuildingCard } from './building-card.js';
 import { Preferences } from './preferences.js';
 import { DIFFICULTIES } from './difficulty.js';
+import { CloudHub } from './cloud-hub.js';
 import { InspectionHub } from './inspection-hub.js';
 import { MissionsHub } from './missions-hub.js';
 import { ThreatPanel } from './threat-panel.js';
@@ -84,6 +85,7 @@ export class UIManager {
     this.financeHub = new FinanceHub(game, this);
     this.cityHub = new CityHub(game, this);
     this.settingsHub = new SettingsHub(game, this);
+    this.cloudHub = new CloudHub(game, this);
     this.catalog = new BuildCatalog(game, this, BUILDING_ICONS);
     this.buildingCard = new BuildingCard(game, this, BUILDING_ICONS);
     this.inspectionHub = new InspectionHub(game, this, BUILDING_ICONS);
@@ -429,6 +431,8 @@ export class UIManager {
         this.toggleFullscreen();
       });
     }
+    const cloudBtn = document.getElementById('btn-title-cloud');
+    if (cloudBtn) cloudBtn.addEventListener('click', () => this.cloudHub.open());
     // Instalar el juego en el móvil (aplicación web)
     setupInstallButton(document.getElementById('btn-title-install'), (msg) => this.showToast(msg));
 

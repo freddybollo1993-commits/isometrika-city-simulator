@@ -14,6 +14,7 @@ export class StorageManager {
     this.grid = grid;
     this.research = research;
     this.economy = economy;
+    this.activity = null; // registro de actividad: viaja dentro de la partida (activity.js)
 
     this.lastSavedAt = null;
     this.timer = null;
@@ -49,6 +50,7 @@ export class StorageManager {
       grid: this.grid.serialize(),
       research: this.research.serialize(),
       economy: economyData,
+      activity: this.activity ? this.activity.serialize() : undefined,
     });
   }
 
@@ -118,6 +120,8 @@ export class StorageManager {
           ecoInstance.ledger.householdsTotal = this.simulation.citizens.getTotalSavings();
         }
       }
+
+      if (this.activity) this.activity.deserialize(data.activity);
 
       this.lastSavedAt = new Date(data.timestamp);
       return true;
@@ -225,6 +229,14 @@ export class StorageManager {
     URL.revokeObjectURL(url);
   }
 
+  /** Comprueba que un texto es una partida de este mapa y la deja como guardada. Lanza un error si no lo es. */
+  replaceWith(raw) {
+    const data = JSON.parse(raw);
+    if (!data || !data.simulation || !data.grid) throw new Error('Formato de partida inválido');
+    if (!StorageManager.isCurrentScale(data)) throw new Error('Partida de una versión anterior');
+    return () => localStorage.setItem(STORAGE_KEY, raw);
+  }
+
   /**
    * Importa una partida desde un archivo JSON local
    */
@@ -237,6 +249,8 @@ export class StorageManager {
           throw new Error('Formato de partida inválido');
         }
         if (!StorageManager.isCurrentScale(data)) throw new Error('Partida de una versión anterior');
+        // Una copia importada es otra ciudad en el registro (el archivo puede ser de otro jugador)
+        delete data.activity;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
         this.load();
         if (onSuccess) onSuccess();

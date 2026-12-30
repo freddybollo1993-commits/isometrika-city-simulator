@@ -1,0 +1,72 @@
+/* Panel de jugadores (panel.html). Colores de gráficos comprobados para daltonismo en claro y oscuro. */
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --line: rgba(11, 11, 11, 0.12);
+  --blue: #257de0;
+  --orange: #f47230;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --line: rgba(255, 255, 255, 0.14);
+    --blue: #338ced;
+    --orange: #e76624;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0 16px 40px;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, sans-serif;
+}
+
+.top, main { max-width: 1040px; margin: 0 auto; }
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 20px 0 8px; }
+h1 { margin: 0; font-size: 1.4rem; }
+h2 { margin: 28px 0 8px; font-size: 1.05rem; }
+h3 { margin: 0 0 4px; font-size: 0.9rem; font-weight: 600; }
+a { color: var(--blue); }
+.note { color: var(--ink-2); }
+
+.totals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 12px 0 0; padding: 0; list-style: none; }
+.totals strong { display: block; font-size: 1.7rem; line-height: 1.2; }
+.totals span { color: var(--ink-2); font-size: 0.85rem; }
+
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { color: var(--ink-2); font-size: 0.8rem; font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.why { min-width: 220px; white-space: normal; color: var(--ink-2); font-size: 0.85rem; }
+td small { color: var(--ink-2); }
+
+button.player { padding: 4px 0; border: 0; background: none; color: var(--blue); font: inherit; font-weight: 600; text-align: left; text-decoration: underline; cursor: pointer; }
+button.back { min-height: 40px; padding: 0 14px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.chart { position: relative; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { fill: var(--ink-2); font-size: 11px; }
+.legend { display: flex; gap: 14px; color: var(--ink-2); font-size: 0.8rem; }
+.legend i { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: middle; }
+.tip { position: absolute; top: 8px; right: 12px; color: var(--ink); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.events { margin: 0; padding: 0; list-style: none; }
+.events li { padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.events b { display: inline-block; min-width: 64px; font-weight: 600; font-variant-numeric: tabular-nums; }

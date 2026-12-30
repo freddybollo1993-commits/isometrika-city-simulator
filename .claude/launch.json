@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["--yes", "http-server@14.1.1", "-p", "5173", "-c-1", "."],
       "port": 5173
+    },
+    {
+      "name": "isometrica-nube",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/dev-server.js"],
+      "port": 5180
     }
   ]
 }

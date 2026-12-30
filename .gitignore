@@ -19,3 +19,6 @@ desktop.ini
 
 .vercel
 .env*
+
+# Base de datos local de pruebas (npm run dev)
+.dev.sqlite*

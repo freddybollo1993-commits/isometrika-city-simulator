@@ -18,6 +18,8 @@ import { DisasterSystem } from './game/disasters.js';
 import { Simulation } from './game/simulation.js';
 import { AudioManager } from './game/audio.js';
 import { StorageManager } from './game/storage.js';
+import { ActivityLog } from './game/activity.js';
+import { CloudSync } from './game/cloud.js';
 import { UIManager } from './game/ui.js';
 import { planArea, planRoadLine, planRecreation, isAreaBuildable } from './game/area-planner.js';
 import { Traffic } from './engine/traffic.js';
@@ -90,6 +92,9 @@ export class Game {
     this.grid.simulation = this.simulation;
 
     this.storage = new StorageManager(this.simulation, this.grid, this.research, this.simulation.economy);
+    this.activity = new ActivityLog();
+    this.storage.activity = this.activity;
+    this.cloud = new CloudSync(this);
     this.ui = new UIManager(this);
 
     // Dimensionar pantalla
@@ -112,6 +117,7 @@ export class Game {
     // Iniciar ciclo de autoguardado en LocalStorage
     this.storage.startAutosave(CONFIG.SIMULATION.AUTOSAVE_INTERVAL_MS, () => {
       this.ui.showSaveIndicator();
+      this.cloud.afterSave();
     }, (failures) => {
       // Avisa al primer fallo y luego de vez en cuando, mientras siga sin guardar
       if (failures % 10 === 1) {
@@ -120,7 +126,9 @@ export class Game {
     });
     // En el móvil la aplicación puede cerrarse sin previo aviso: se guarda al salir de ella
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.storage.save();
+      if (document.visibilityState !== 'hidden') return;
+      this.storage.save();
+      this.cloud.afterSave({ leaving: true });
     });
 
     // Centrar la cámara en la ciudad
@@ -134,6 +142,7 @@ export class Game {
     // Actualizar HUD inicial y mostrar pantalla de inicio
     this.ui.updateHUD(this.simulation, this.research);
     this.ui.showTitleScreen();
+    this.ui.cloudHub.start();
 
     // El tiempo no corre en el menú de inicio: empieza al entrar en la partida (ui.hideTitleScreen)
 
@@ -169,6 +178,7 @@ export class Game {
         this.lastTickTime = performance.now();
         this._lastDayProgress = 0;
         this.simulation.tick(this.camera);
+        this.activity.day(this.simulation, interval / 1000);
         this.ui.updateHUD(this.simulation, this.research);
       };
       this.simStartTimer = setTimeout(() => {
@@ -916,6 +926,7 @@ export class Game {
   resetGame(difficultyId = null) {
     // "Nueva ciudad" desde Ajustes mantiene la dificultad de la partida actual
     const difficulty = difficultyId || this.simulation.difficultyId;
+    this.activity.closeCity(this.simulation);
     this.storage.clear();
     this.cancelGhostPlacement();
     this.ui.closeInspector();
@@ -939,6 +950,7 @@ export class Game {
     this.storage.research = this.research;
     this.storage.economy = this.simulation.economy;
 
+    this.activity.newCity();
     this.simulation.setStartingDifficulty(difficulty);
     this.grid.newWorldSeed();
     this.setupInitialTown();
@@ -950,6 +962,19 @@ export class Game {
       this.ui.updateHUD(this.simulation, this.research);
       this.ui.updateTitleScreen();
     }
+  }
+
+  /** Cambia la ciudad actual por otra partida guardada (la de la nube). Si no es compatible, no toca nada. */
+  adoptSave(raw) {
+    const write = this.storage.replaceWith(raw);
+    this.resetGame();
+    write();
+    if (!this.storage.load()) throw new Error('No se pudo abrir la partida de la nube');
+    this.simulation.recalculateCapacities();
+    this.simulation.demands.update(this.simulation.day);
+    this.camera.centerOnGrid();
+    this.ui.updateHUD(this.simulation, this.research);
+    this.ui.updateTitleScreen();
   }
 
   loop(stamp) {

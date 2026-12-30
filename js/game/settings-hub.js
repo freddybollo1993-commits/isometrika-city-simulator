@@ -208,6 +208,7 @@ export class SettingsHub {
         <div class="st-col st-actions">
           <button class="st-btn" data-action="center">🎯 Centrar vista</button>
           <button class="st-btn" data-action="save">💾 Guardar ahora</button>
+          <button class="st-btn" data-action="cloud">☁️ Partida en la nube</button>
           <div class="st-pair">
             <button class="st-btn" data-action="export">📤 Exportar</button>
             <button class="st-btn" data-action="import">📥 Importar</button>
@@ -301,6 +302,10 @@ export class SettingsHub {
     } else if (action === 'save') {
       // Si falla, el propio guardado avisa
       if (game.storage.save()) ui.showToast('💾 Partida guardada');
+    } else if (action === 'cloud') {
+      this.close();
+      ui.cloudHub.open();
+      return;
     } else if (action === 'export') {
       game.storage.exportToFile();
       ui.showToast('📤 Ciudad exportada');

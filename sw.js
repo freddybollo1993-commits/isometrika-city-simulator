@@ -7,11 +7,12 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261230-0015';
+const BUILD = '20261230-0045';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
   '/css/management-hub.css',
+  '/css/panel.css',
   '/css/panels.css',
   '/css/style.css',
   '/icons/icon-192.png',
@@ -82,6 +83,7 @@ const PRECACHE = [
   '/js/engine/terrain-hd.js',
   '/js/engine/threat-markers.js',
   '/js/engine/traffic.js',
+  '/js/game/activity.js',
   '/js/game/area-planner.js',
   '/js/game/audio.js',
   '/js/game/build-catalog.js',
@@ -89,6 +91,8 @@ const PRECACHE = [
   '/js/game/calendar.js',
   '/js/game/citizens.js',
   '/js/game/city-hub.js',
+  '/js/game/cloud-hub.js',
+  '/js/game/cloud.js',
   '/js/game/collection-hub.js',
   '/js/game/collection.js',
   '/js/game/config.js',
@@ -113,6 +117,7 @@ const PRECACHE = [
   '/js/game/management-hub.js',
   '/js/game/missions-hub.js',
   '/js/game/missions.js',
+  '/js/game/player-profile.js',
   '/js/game/preferences.js',
   '/js/game/recreation-zone.js',
   '/js/game/regional-economy.js',
@@ -125,6 +130,7 @@ const PRECACHE = [
   '/js/game/threats.js',
   '/js/game/ui.js',
   '/js/main.js',
+  '/js/panel.js',
   '/js/vendor/pixi.min.mjs',
   '/js/version.js',
   '/manifest.webmanifest'
@@ -151,6 +157,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return; // partidas y actividad: siempre del servidor, nunca de la copia
   // se guarda por ruta, sin parámetros (las comprobaciones de versión añaden ?t=…)
   const key = url.origin + url.pathname;
   event.respondWith(fetch(req).then((res) => {
