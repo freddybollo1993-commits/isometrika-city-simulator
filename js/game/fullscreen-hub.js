@@ -1,26 +1,32 @@
 /**
  * PANTALLA COMPLETA CON SECCIONES (base compartida)
- * Estructura de los Modos de Ramen Mania: barra superior con ◀ y título, franja horizontal
- * de secciones (tarjeta destacada + cuadrícula de tarjetas) y pestañas inferiores con el
- * nombre de cada sección. Mientras está abierta, la simulación queda en pausa.
+ * Barra superior con ◀ y título, una sección cada vez y pestañas inferiores. Cada sección tiene una
+ * columna fija con el dato que importa (cifra, barra y qué hacer) y una lista vertical de filas iguales:
+ * icono · nombre · barra · cifra · botón. Mientras está abierta, la simulación queda en pausa.
  *
- * Las subclases definen `sections` ({ id, icon, name, feat }) y `renderSection(id)`,
- * y responden a sus botones en `onAction(action, btn)`.
+ * Las subclases definen `sections` ({ id, icon, name }) y `renderSection(s)`, y responden a sus botones
+ * en `onAction(action, btn)`. `aliases` traduce nombres antiguos de sección a los actuales.
  */
 
-export const money = (v) => `$${Math.round(v || 0).toLocaleString()}`;
+import { money, days } from './format.js';
+
+export { money, days };
 export const signed = (v) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v || 0))}`;
 
+/** Color de un indicador: verde si está bien, ámbar si hay que vigilarlo, rojo si urge. */
+export const toneOf = (good, warn) => (good ? 'pos' : warn ? 'warn' : 'neg');
+
 export class FullscreenHub {
-  constructor(game, ui, { title, sections }) {
+  constructor(game, ui, { title, sections, aliases = {} }) {
     this.game = game;
     this.ui = ui;
     this.title = title;
     this.sections = sections;
+    this.aliases = aliases;
+    this.current = sections[0].id;
     this.root = null;
     this.resumeSpeed = null;
     this._onKey = (e) => { if (e.key === 'Escape') this.close(); };
-    this._onScroll = () => this._syncTabs();
   }
 
   get isOpen() {
@@ -53,55 +59,12 @@ export class FullscreenHub {
     root.addEventListener('click', (e) => this._onClick(e));
     document.body.appendChild(root);
     this.root = root;
-
-    // Primero solo la sección que se va a ver: abrir no congela la pantalla
-    const target = sectionId || this.sections[0].id;
-    this.render(target);
-    this.goTo(target, false);
+    this.goTo(sectionId || this.sections[0].id);
     // La animación de entrada empieza cuando el contenido ya está pintado
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (this.root === root) root.classList.add('open');
     }));
-    this._fillPendingSections(target, root);
     document.addEventListener('keydown', this._onKey);
-  }
-
-  /**
-   * Completa el resto de secciones de una en una, empezando por las vecinas de la visible,
-   * repartidas en distintos turnos del navegador para no bloquear el desplazamiento.
-   */
-  _fillPendingSections(target, root) {
-    const index = this.sections.findIndex((s) => s.id === target);
-    const queue = this.sections
-      .map((s, i) => ({ s, d: Math.abs(i - index) }))
-      .filter(({ s }) => s.id !== target)
-      .sort((a, b) => a.d - b.d)
-      .map(({ s }) => s.id);
-    const step = () => {
-      if (this.root !== root || !queue.length) return;
-      this._fillSection(queue.shift());
-      setTimeout(step, 30);
-    };
-    setTimeout(step, 220);
-  }
-
-  _fillSection(id) {
-    const strip = this.root && this.root.querySelector('.hub-strip');
-    const el = strip && strip.querySelector(`.hub-sec-pending[data-id="${id}"]`);
-    if (!el) return;
-    const section = this.sections.find((s) => s.id === id);
-    const leftOfView = el.offsetLeft < strip.scrollLeft;
-    const oldWidth = el.offsetWidth;
-    const holder = document.createElement('div');
-    holder.innerHTML = this.renderSection(section);
-    const filled = holder.firstElementChild;
-    el.replaceWith(filled);
-    // Si la sección estaba a la izquierda, se compensa para que la vista no salte
-    if (leftOfView) strip.scrollLeft += filled.offsetWidth - oldWidth;
-  }
-
-  _pendingSection(s) {
-    return `<section class="hub-sec hub-sec-pending" data-id="${s.id}"><h4>${s.icon} ${s.name.toUpperCase()}</h4></section>`;
   }
 
   close() {
@@ -119,59 +82,30 @@ export class FullscreenHub {
     this.game.setSpeed(speed);
   }
 
-  goTo(id, smooth = true) {
-    this._fillSection(id);
-    const strip = this.root && this.root.querySelector('.hub-strip');
-    const sec = strip && strip.querySelector(`.hub-sec[data-id="${id}"]`);
-    if (!sec) return;
-    strip.scrollTo({ left: Math.max(0, sec.offsetLeft - 16), behavior: smooth ? 'smooth' : 'auto' });
-    this._syncTabs(id);
+  /** Cambia de sección (se ve desde arriba). */
+  goTo(id) {
+    const real = this.aliases[id] || id;
+    this.current = this.sections.some((s) => s.id === real) ? real : this.sections[0].id;
+    this.render(false);
   }
 
-  _syncTabs(forceId = null) {
+  /** Repinta la sección visible; por defecto conserva por dónde iba la lista. */
+  render(keepScroll = true) {
     if (!this.root) return;
-    const strip = this.root.querySelector('.hub-strip');
-    let on = forceId || this.sections[0].id;
-    if (!forceId && strip) {
-      const x = strip.scrollLeft + strip.clientWidth * 0.3;
-      strip.querySelectorAll('.hub-sec').forEach((s) => { if (s.offsetLeft - 16 <= x) on = s.dataset.id; });
-      if (strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 4) on = this.sections[this.sections.length - 1].id;
-    }
-    const tabs = this.root.querySelector('.hub-tabs');
-    this.root.querySelectorAll('.hub-tab').forEach((t) => {
-      const active = t.dataset.id === on;
-      t.classList.toggle('on', active);
-      // Con muchas pestañas, la activa se mantiene a la vista
-      if (active && tabs && tabs.scrollWidth > tabs.clientWidth) {
-        tabs.scrollLeft = t.offsetLeft - (tabs.clientWidth - t.offsetWidth) / 2;
-      }
-    });
-  }
-
-  /**
-   * Repinta conservando la posición de la franja. Con `onlyId`, las demás secciones quedan
-   * como marcadores ligeros que se completan después.
-   */
-  render(onlyId = null) {
-    if (!this.root) return;
-    const prevStrip = this.root.querySelector('.hub-strip');
-    const scroll = prevStrip ? prevStrip.scrollLeft : 0;
-
+    const list = this.root.querySelector('.hub-list');
+    const scroll = keepScroll && list ? list.scrollTop : 0;
+    const s = this.sections.find((x) => x.id === this.current);
     this.root.innerHTML = `
       <div class="hub-top">
         <button class="hub-nav" data-action="close" aria-label="Volver al mapa">◀</button>
         <h2>${this.title}</h2>
-        <span class="hub-paused">⏸ Juego en pausa</span>
+        <span class="hub-paused">⏸ En pausa</span>
       </div>
-      <div class="hub-strip">${this.sections.map((s) => (onlyId && s.id !== onlyId ? this._pendingSection(s) : this.renderSection(s))).join('')}</div>
-      <nav class="hub-tabs">
-        ${this.sections.map((s) => `<button class="hub-tab" data-action="tab" data-id="${s.id}"><span>${s.icon}</span>${s.name}</button>`).join('')}
-      </nav>`;
-
-    const strip = this.root.querySelector('.hub-strip');
-    strip.scrollLeft = scroll;
-    strip.addEventListener('scroll', this._onScroll, { passive: true });
-    this._syncTabs();
+      ${this.renderSection(s)}
+      ${this.sections.length > 1 ? `<nav class="hub-tabs">
+        ${this.sections.map((x) => `<button class="hub-tab ${x === s ? 'on' : ''}" data-action="tab" data-id="${x.id}"><span>${x.icon}</span>${x.name}${x.badge && x.badge() ? `<i class="hub-tab-badge">${x.badge()}</i>` : ''}</button>`).join('')}
+      </nav>` : ''}`;
+    this.root.querySelector('.hub-list').scrollTop = scroll;
   }
 
   _onClick(e) {
@@ -181,7 +115,16 @@ export class FullscreenHub {
     const action = btn.dataset.action;
     if (action === 'close') this.close();
     else if (action === 'tab') this.goTo(btn.dataset.id);
-    else this.onAction(action, btn);
+    else if (action === 'build') {
+      // Cierra la pantalla y deja el edificio listo para colocar
+      this.close();
+      this.ui.activateFocusTool(btn.dataset.id);
+    } else if (action === 'quick') {
+      // Ajustes rápidos: cierra la pantalla y abre el desplegable correspondiente
+      this.close();
+      const anchor = document.querySelector(`[data-quick-panel="${btn.dataset.panel}"]`);
+      if (anchor && this.ui.financeHud) setTimeout(() => this.ui.financeHud.open(btn.dataset.panel, anchor), 220);
+    } else this.onAction(action, btn);
   }
 
   onAction() {}
@@ -192,41 +135,55 @@ export class FullscreenHub {
 
   // ---------- piezas de presentación ----------
 
-  section(s, feat, cards) {
+  /**
+   * Sección: columna fija + lista.
+   * @param {{value, meta, tip, tone, ratio, more, action}} key dato principal, qué hacer y su barra (0–1)
+   * @param {string[]} rows filas (`row`) y títulos (`group`)
+   */
+  section(s, key, rows) {
     return `
-      <section class="hub-sec" data-id="${s.id}" style="--feat:${s.feat}">
-        <h4>${s.icon} ${s.name.toUpperCase()}</h4>
-        <div class="hub-body">
-          ${feat}
-          <div class="hub-grid">${cards.join('')}</div>
+      <section class="hub-sec" data-id="${s.id}">
+        <div class="hub-key ${key.tone || ''}">
+          <span class="hub-key-name">${s.icon} ${s.name}</span>
+          <strong>${key.value}</strong>
+          <small>${key.meta}</small>
+          ${key.ratio === undefined ? '' : this.meter(key.ratio, key.tone)}
+          <p>${key.tip}</p>
+          ${key.action ? this.button(key.action) : ''}
         </div>
+        <div class="hub-list">${rows.join('')}</div>
       </section>`;
   }
 
-  feat(title, meta, rows, extra = '') {
-    return `
-      <div class="hub-feat">
-        <span class="hub-fmeta">${meta}</span>
-        <h3>${title}</h3>
-        ${rows.map((r) => `<div class="hub-panel"><span>${r}</span></div>`).join('')}
-        ${extra}
-      </div>`;
+  /** Título de un grupo de filas, con su total a la derecha. */
+  group(title, total = '', tone = '') {
+    return `<h4 class="hub-group"><span>${title}</span>${total === '' ? '' : `<b class="${tone}">${total}</b>`}</h4>`;
   }
 
-  card({ icon, title, sub, color, chips = [], rows = [], desc = '', footer = '', state = '' }) {
+  /**
+   * Fila de la lista. `ratio` (0–1) pinta la barra; `tone` da el color de la cifra y de la barra;
+   * `actions` son sus botones ({ label, do, ...datos, alt, disabled }).
+   */
+  row({ icon, title, sub = '', ratio, value = '', tone = '', actions = [], state = '' }) {
     return `
-      <article class="hub-card ${state}" style="--c:${color}">
-        <div class="hub-card-head"><span class="ic">${icon}</span><div><b>${title}</b><small>${sub}</small></div></div>
-        <div class="hub-card-body">
-          ${chips.length ? `<div class="hub-chips">${chips.map(([t, tone]) => `<i class="${tone || ''}">${t}</i>`).join('')}</div>` : ''}
-          ${desc ? `<p class="hub-desc">${desc}</p>` : ''}
-          ${rows.map(([k, v, tone]) => `<div class="hub-row"><span>${k}</span><strong class="${tone || ''}">${v}</strong></div>`).join('')}
+      <article class="hub-item ${tone} ${state} ${actions.length ? '' : 'plain'}">
+        <span class="ic">${icon}</span>
+        <div class="hub-item-main">
+          <b>${title}</b>${sub ? `<small>${sub}</small>` : ''}
+          ${ratio === undefined ? '' : this.meter(ratio, tone)}
         </div>
-        ${footer}
+        ${value === '' ? '' : `<strong class="hub-value ${tone}">${value}</strong>`}
+        ${actions.length ? `<div class="hub-actions">${actions.map((a) => this.button(a)).join('')}</div>` : ''}
       </article>`;
   }
 
+  button({ label, do: action, alt = '', disabled = false, title = '', ...data }) {
+    const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${v}"`).join('');
+    return `<button class="hub-btn ${alt}" data-action="${action}"${attrs}${title ? ` aria-label="${title}" title="${title}"` : ''}${disabled ? ' disabled' : ''}>${label}</button>`;
+  }
+
   meter(ratio, tone = '') {
-    return `<div class="hub-meter ${tone}"><i style="transform: scaleX(${Math.max(0, Math.min(1, ratio))})"></i></div>`;
+    const r = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+    return `<div class="hub-meter ${tone}"><i style="transform: scaleX(${r})"></i></div>`;
   }
 }

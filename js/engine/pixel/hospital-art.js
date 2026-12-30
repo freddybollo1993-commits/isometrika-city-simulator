@@ -72,6 +72,7 @@ export function renderHospital(o) {
   }
   fl(4.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIOS
@@ -161,9 +162,9 @@ export function renderHospital(o) {
   });
   // marquesina de la entrada sobre el bucle de acceso
   prop(2.25, 1.3, () => {
-    for (const l of [0.95, 1.65]) box(2.42, 2.48, l - 0.03, l + 0.03, 0, 5.4, STEEL);
+    for (const l of [0.95, 1.65]) box(2.42, 2.48, l - 0.03, l + 0.03, 0, 8.2, STEEL);
     const cp = ramp(kind === 1 ? '#e7e0d0' : '#f8fafc');
-    box(T.F1, 2.55, 0.85, 1.75, 5.4, 6.1, cp, { top: roofTop(cp), left: () => (st.band ? hex(st.band) : cp.mid) });
+    box(T.F1, 2.55, 0.85, 1.75, 8.2, 8.9, cp, { top: roofTop(cp), left: () => (st.band ? hex(st.band) : cp.mid) });
     if (on) lightPool(2.35, 1.3, 14, 0.4);
   });
 

@@ -99,6 +99,12 @@ export class ActivityLog {
     if (this.recording) this._push('events', { cityId: this.cityId, at: Date.now(), day: sim.day, type, detail });
   }
 
+  /** Informe escrito por el jugador (Ajustes → Informar de un problema). */
+  report(sim, text) {
+    this._event(sim, 'informe', String(text).slice(0, 700));
+    this.save();
+  }
+
   _push(kind, item) {
     this.queue[kind].push(item);
     if (this.queue[kind].length > LIMIT[kind]) this.queue[kind].shift(); // sin conexión mucho tiempo: se conserva lo último

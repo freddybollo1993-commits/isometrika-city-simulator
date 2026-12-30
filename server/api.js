@@ -170,7 +170,7 @@ async function sync(request, db, now) {
   for (const e of list(body.events, MAX.events)) {
     if (!own.has(e.cityId) || !/^\w{2,20}$/.test(e.type)) continue;
     batch.push(db.prepare('INSERT OR REPLACE INTO events (city_id, at, type, day, detail) VALUES (?, ?, ?, ?, ?)')
-      .bind(e.cityId, int(e.at, 0, now), e.type, int(e.day, 1), text(e.detail, 80) || null));
+      .bind(e.cityId, int(e.at, 0, now), e.type, int(e.day, 1), text(e.detail, e.type === 'informe' ? 700 : 80) || null));
   }
   await db.batch(batch);
 

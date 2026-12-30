@@ -14,6 +14,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createLotKit, WHITE, PAVE, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
+import { createDressing } from './dress-kit.js';
 import { createCivicKit } from './civic-kit.js';
 
 export const POLICE_LOT_DESIGNS = ['Jardín', 'Aparcamiento', 'Plaza', 'Garita'];
@@ -71,6 +72,7 @@ export function renderPolice(o) {
   }
   fl(2.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIO
@@ -132,7 +134,18 @@ export function renderPolice(o) {
   // cubierta: mástil de radio, climatización y luces (la clásica lleva las luces azul y roja)
   if (kind !== 1 && !tier3) ck.radioMast(0.65, 0.6, M.h, 14);
   if (tier3) ck.radioMast(0.55, 1.62, M.h, 10);
-  ck.hvac(tier3 ? 1.5 : 1.3, tier3 ? 0.5 : 1.45, M.h);
+  const { roof, onRoof, yard } = createDressing({ kit, body, ground, front, S, seed, look, night: !!o.night, lit });
+  if (tier3) ck.hvac(1.5, 0.5, M.h);
+  else {
+    onRoof([
+      roof.hut(0.62, kind === 1 ? 0.55 : 0.95, M.h, st.wall),
+      roof.chiller(0.62, 1.5, M.h, 2),
+      roof.duct(0.95, 0.55, 0.95, 1.35, M.h),
+      roof.skylight(1.35, 0.62, M.h, 0.15, 0.2),
+      roof.dish(1.4, 1.5, M.h, 3),
+      roof.vent(1.55, 1.05, M.h),
+    ]);
+  }
   if (kind === 1) {
     const [x, y] = at(M.F1 - 0.15, 1.05, M.h);
     body.rect(x - 2, y - 2, 2, 2, on ? hex('#93c5fd') : hex('#2563eb'));
@@ -161,6 +174,13 @@ export function renderPolice(o) {
     ck.patrol(f, 2.42, true);
     if (tier3) ck.charger(f, 2.8);
   }
+  if (!tier3) {
+    // perrera al fondo: caseta, valla y contenedor
+    kit.tree(0.18, 2.86, 5, false);
+    yard.skip(0.55, 2.8, '#1e3a8a');
+    yard.drums(0.86, 2.85, 2, '#64748b');
+    kit.hedge(1.1, 2.6, 2.9, 2.96);
+  }
   // barrera del aparcamiento: bajada si la comisaría está cerrada
   prop(2.62, 1.95, () => {
     const [x, y] = at(2.62, 1.95);
@@ -171,12 +191,11 @@ export function renderPolice(o) {
     for (let i = 0; i <= n; i++) body.set(Math.round(xa + ((xb - xa) * i) / n), Math.round(ya + ((yb - ya) * i) / n), i % 2 ? WHITE.light : hex('#ef4444'));
   });
   ck.flagpole(lotDesign === 0 ? 2.15 : 2.3, lotDesign === 2 ? 1.0 : 0.3);
-  kit.bikeRack(2.25, 1.6);
   if (lotDesign === 0) {
     kit.tree(2.45, 0.35, 4, false);
     kit.hedge(2.52, 2.62, 1.3, 1.85, 2.5);
   } else if (lotDesign === 1) {
-    for (const [l, i] of [[0.31, 1], [0.69, 2], [1.07, 3]]) {
+    for (const [l, i] of [[0.31, 1], [0.69, 2]]) {
       if (hash01(seed, i, 68) < (o.night ? 0.3 : 0.8)) kit.car(2.36, l, CAR_COLORS[Math.floor(hash01(seed, i, 67) * CAR_COLORS.length)]);
     }
   } else if (lotDesign === 2) {

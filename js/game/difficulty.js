@@ -21,6 +21,7 @@ export const DIFFICULTIES = {
     demandGrace: 45, // días para atender una exigencia ciudadana
     demandPenalty: 0.6,
     rewards: 1.25, // premios de las misiones
+    repair: 1, // $ al día por edificio dañado que cobra el Fondo de Contingencia
     expansion: 0.75, // precio de las ampliaciones del mapa
   },
   normal: {
@@ -39,6 +40,7 @@ export const DIFFICULTIES = {
     demandGrace: 30,
     demandPenalty: 1,
     rewards: 1,
+    repair: 2,
     expansion: 1,
   },
   hard: {
@@ -57,6 +59,7 @@ export const DIFFICULTIES = {
     demandGrace: 20,
     demandPenalty: 1.4,
     rewards: 0.8,
+    repair: 4,
     expansion: 1.3,
   },
 };

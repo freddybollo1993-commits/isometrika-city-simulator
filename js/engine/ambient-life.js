@@ -21,7 +21,7 @@ const ART = {
   speck: { frames: [['a']], tints: ['#dcefff'] },
   pollen: { frames: [['a.', '.b'], ['.a', 'b.']], tints: ['#fff4b8', '#fdf9df'] },
   butterfly: { frames: [['aa..aa', 'aabbaa', '.akka.', 'aabbaa'], ['.a..a.', '.abba.', '..kk..', '.abba.'], ['..aa..', '..bb..', '..kk..', '..bb..'], ['.a..a.', '.abba.', '..kk..', '.abba.']], tints: ['#f59e0b', '#60a5fa', '#f472b6', '#fde047', '#ffffff'] },
-  firefly: { frames: [['.bbb.', 'baaab', 'bacab', 'baaab', '.bbb.'], ['.....', '.bbb.', '.bcb.', '.bbb.', '.....']], tints: ['#d9ff6a'] },
+  firefly: { frames: [['..b..', '.aaa.', 'bacab', '.aaa.', '..b..'], ['.....', '..a..', '.aca.', '..a..', '.....']], tints: ['#d9ff6a'] },
   bird: { frames: [['aa.....aa', '.aaa.aaa.', '...aka...', '....k....'], ['.........', 'aaaakaaaa', '...aka...', '....k....'], ['...aka...', '.aaakaaa.', 'aa..k..aa', '.........'], ['.........', 'aaaakaaaa', '...aka...', '....k....']], tints: ['#f4f6fa', '#4b5568'] },
   sparkle: { frames: [['.......', '...c...', '..cac..', '...c...', '.......'], ['...c...', '...a...', 'ccaaacc', '...a...', '...c...'], ['.......', '...c...', '..cac..', '...c...', '.......']], tints: ['#ffffff'] },
 };
@@ -61,7 +61,7 @@ export class AmbientSim {
   /**
    * Avanza `step` fotogramas de 60 Hz.
    * @param {{x0,x1,y0,y1}} view vista en coordenadas de mundo
-   * @param {{look:object, night:boolean, zoom:number, glints?:{x,y}[]}} ctx
+   * @param {{look:object, night:boolean, zoom:number, glints?:{x,y}[], meadow?:(x,y)=>boolean}} ctx  meadow: ¿hierba sin construir en ese punto?
    */
   update(step, view, ctx) {
     if (!view || ctx.zoom < MIN_ZOOM) { this.list.length = 0; return this.list; }
@@ -73,7 +73,10 @@ export class AmbientSim {
     const count = {};
     for (const p of this.list) count[p.kind] = (count[p.kind] || 0) + 1;
     for (const [kind, n] of Object.entries(goal)) {
-      if ((count[kind] || 0) < n && r() < 0.12 * step) this._add(kind, ...this._spot(view));
+      if ((count[kind] || 0) >= n || r() >= 0.12 * step) continue;
+      const at = this._spot(view);
+      if (kind === 'firefly' && ctx.meadow && !ctx.meadow(...at)) continue; // las luciérnagas, solo sobre la hierba
+      this._add(kind, ...at);
     }
     const cold = ctx.look.snow > 0.3;
     if (!ctx.night) {

@@ -11,10 +11,12 @@
 import { hex, mix, shade, ramp, hash01, atDepth } from './pixel-canvas.js';
 import { foliage, trunk, parkedCar, streetLamp, slats } from './detail-kit.js';
 import { toneRamp } from './hi-bit.js';
+import { addLamp } from './night-glow.js';
 import { grassAt, grassTones, plot, snowOnPixel } from './ground-hd.js';
 import { richBox } from './rich-kit.js';
 import { drawWildTree } from './trees-hd.js';
 import { createDiorama } from './diorama-kit.js';
+import { inTheWay, noCar, paintDrive, clearRuns } from './parking-plan.js';
 
 export const WHITE = ramp('#f1f5f9');
 export const WOOD = ramp('#8a5a2b');
@@ -25,7 +27,7 @@ export const STEEL = ramp('#94a3b8');
 export const BIN = ramp('#2f855a');
 export const SOIL = ramp('#7a5638');
 export const HEDGE = '#3f8f4f';
-export const CAR_COLORS = ['#ef4444', '#3b82f6', '#facc15', '#e2e8f0', '#10b981', '#a855f7', '#f97316', '#64748b'];
+export const CAR_COLORS = ['#d04a40', '#4577c4', '#e8bc3c', '#e2e8f0', '#3a9080', '#8a93a3', '#46536a', '#c9d0d9'];
 export const LEAF_STOPS = [hex('#3f9e55'), hex('#d9b73a'), hex('#d27a2a'), hex('#b04a34')]; // verde → amarillo → naranja → rojo
 
 const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#f1f5f9', '#0f766e'];
@@ -146,10 +148,12 @@ export function createLotKit(c) {
     return true;
   };
   /** Persona suelta en la parcela, ordenada con los demás objetos. */
-  const customer = (f, l, opts, odds) => prop(f, l, () => guest(f, l, 0, opts, odds));
+  const customer = (f, l, opts, odds) => { if (!inTheWay(f, l)) prop(f, l, () => guest(f, l, 0, opts, odds)); };
+  /** Objeto que no puede quedar en medio del paso de los coches. */
+  const clear = (draw) => (f, l, ...rest) => { if (!inTheWay(f, l)) draw(f, l, ...rest); };
 
   const planter = (f, l, hs = 0.13) => box(f - hs, f + hs, l - hs, l + hs, 0, 3, WOOD, { top: () => SOIL.mid });
-  const tree = (f, l, r, withPlanter = true) => prop(f, l, () => {
+  const tree = clear((f, l, r, withPlanter = true) => prop(f, l, () => {
     if (withPlanter) planter(f, l);
     const [x, y] = at(f, l, withPlanter ? 3 : 0);
     if (rich) {
@@ -177,9 +181,10 @@ export function createLotKit(c) {
         if (body.isOpaque(x + dx, cy + dy) && hash01(x + dx, cy + dy, seed + 41) < look.snow * 0.85) body.set(x + dx, cy + dy, SNOW.light);
       }
     }
-  });
-  /** Seto recortado entre (f0, l0) y (f1, l1). */
-  const hedge = (f0, f1, l0, l1, h = 3) => prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
+  }));
+  /** Seto recortado entre (f0, l0) y (f1, l1), abierto donde pasan los coches. */
+  const hedge = (f0, f1, l0, l1, h = 3) => { for (const run of clearRuns(f0, f1, l0, l1)) hedgeRun(...run, h); };
+  const hedgeRun = (f0, f1, l0, l1, h) => prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
     const tt = Math.max(0, Math.min(1, look.tint * 1.2));
     const rp = ramp(lerpStops([hex(HEDGE), LEAF_STOPS[1], LEAF_STOPS[2], LEAF_STOPS[3]], tt));
     if (rich) {
@@ -200,18 +205,18 @@ export function createLotKit(c) {
       top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : hash01(x, y, seed + 34) < 0.2 ? rp.light : rp.mid),
     });
   });
-  const bench = (f, l) => prop(f, l, () => {
+  const bench = clear((f, l) => prop(f, l, () => {
     const wood = body.S >= 2 ? { top: slats(WOOD), left: slats(WOOD, 'z'), right: slats(WOOD, 'z') } : undefined;
     box(f - 0.06, f + 0.06, l - 0.2, l + 0.2, 2, 3.5, WOOD, wood);
     box(f - 0.08, f - 0.05, l - 0.2, l + 0.2, 3.5, 6.5, WOOD, wood);
     box(f - 0.05, f + 0.05, l - 0.19, l - 0.15, 0, 2, STEEL);
     box(f - 0.05, f + 0.05, l + 0.15, l + 0.19, 0, 2, STEEL);
-  });
-  const bin = (f, l, rp = BIN) => prop(f, l, () => {
+  }));
+  const bin = clear((f, l, rp = BIN) => prop(f, l, () => {
     box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 0, 6, rp);
     box(f - 0.09, f + 0.09, l - 0.09, l + 0.09, 6, 7, rp, { top: () => rp.light });
-  });
-  const bikeRack = (f, l) => prop(f, l, () => {
+  }));
+  const bikeRack = clear((f, l) => prop(f, l, () => {
     for (let i = 0; i < 3; i++) {
       const [x, y] = at(f, l + (i - 1) * 0.14);
       body.rect(x, y - 3, 1, 3, STEEL.mid);
@@ -223,9 +228,9 @@ export function createLotKit(c) {
       const [x, y] = at(f + 0.03, l + (i - 1) * 0.17);
       dio.bicycle(x, y, ['#d9362c', '#2f6fd0', '#2f9e6a', '#e8a22c', '#e9e4d8'][Math.floor(hash01(i, Math.round(l * 40), seed + 37) * 5)]);
     }
-  });
+  }));
   /** Coche aparcado con el eje largo a lo largo de f (`alongL` lo gira 90°). */
-  const car = (f, l, color, alongL = false) => prop(f, l, () => {
+  const car = (f, l, color, alongL = false) => noCar(f, l) || prop(f, l, () => {
     if (body.S >= 2) {
       const along = (front === 'u') !== alongL ? 'u' : 'v';
       parkedCar(body, ...uv(f, l), along, color, { night: c.night, snow: look.snow > 0.4 });
@@ -237,29 +242,33 @@ export function createLotKit(c) {
     box(f - hf, f + hf, l - hl, l + hl, 0, 3, rp);
     box(f - cf, f + cf, l - cl, l + cl, 3, 5, ramp('#9fc9e8'), { top: () => (snowAt(0, Math.round(f * 97 + l * 13), 1.2) ? SNOW.light : rp.light) });
   });
-  /** Farola con charco de luz de noche (`h` en píxeles). */
+  /** Farola con charco de luz de noche (`h` en píxeles). El brazo mira al centro de la parcela o de la calzada. */
   const lamp = (f, l, h = 14) => {
+    if (inTheWay(f, l, 0.02)) return;
     prop(f, l, () => {
       const [x, y] = at(f, l);
+      const dir = x > body.project(0, 0, 0)[0] + 2 ? -1 : 1;
       const on = c.night && !c.suspended;
       if (body.S >= 2) {
-        streetLamp(body, x, y, h, on);
+        streetLamp(body, x, y, h, on, dir);
         return;
       }
       body.rect(x, y - h, 1, h, ramp('#334155').mid);
-      body.line(x, y - h, x + 2, y - h - 1, ramp('#334155').mid);
-      body.rect(x + 2, y - h - 1, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
+      body.line(x, y - h, x + dir * 2, y - h - 1, ramp('#334155').mid);
+      body.rect(dir > 0 ? x + 2 : x - 4, y - h - 1, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
       if (on) {
-        body.set(x + 1, y - h, hex('#fcd34d'));
-        body.set(x + 5, y - h, hex('#fcd34d'));
-        body.set(x + 3, y - h - 2, hex('#fcd34d'));
+        addLamp(body, x + 0.5 + dir * 3, y - h, h);
+        for (const [i, j] of [[1, 0], [5, 0], [3, -2]]) body.set(x + dir * i, y - h + j, hex('#fcd34d'));
       }
     });
-    if (c.night && !c.suspended) lightPool(f, l, 17, 0.4);
+
   };
 
   /** Sitios donde no puede estar de pie nadie: [f, l, radio]. */
   const blocked = [];
 
-  return { blocked, uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
+  /** Asfalto de la entrada de coches sobre la acera de la parcela (parking-plan.js). */
+  const apron = () => paintDrive(fl, pave(ASPHALT, null, 0.6));
+
+  return { apron, clear, blocked, uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
 }

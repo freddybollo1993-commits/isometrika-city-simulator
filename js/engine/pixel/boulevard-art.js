@@ -13,12 +13,14 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { createDressing } from './dress-kit.js';
+import { bulbString } from './detail-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, SNOW, STEEL, BIN, textHit, textWidth } from './lot-kit.js';
 
 export const BOULEVARD_LOT_DESIGNS = ['Setos', 'Macetas', 'Toneles', 'Bicicletas'];
 const NAMES = ['CAFE', 'TAPAS', 'FONDA', 'MAR'];
 const STYLES = [
-  { walls: ['#fde2ef', '#f9b4d0', '#e889b0'], awning: '#ec4899', stripe: true, texture: 'stucco', parasol: '#f9a8d4', floor: 'tile' },
+  { walls: ['#fde2ef', '#f9b4d0', '#e889b0'], awning: '#ec4899', stripe: true, texture: 'stucco', parasol: '#f3e6cd', floor: 'tile' },
   { walls: ['#c47a64', '#9a3f2e', '#7c2d22'], awning: '#7f1d1d', stripe: false, texture: 'brick', parasol: '#f1f5f9', floor: 'deck' },
   { walls: ['#d6e6d2', '#9fbf98', '#7d9f77'], awning: '#14532d', stripe: false, texture: 'stucco', parasol: '#f8fafc', floor: 'tile' },
   { walls: ['#e0efff', '#a9cdf0', '#7fa9d8'], awning: '#1e3a8a', stripe: false, texture: 'stucco', parasol: '#1e3a8a', floor: 'tile' },
@@ -71,6 +73,7 @@ export function renderBoulevard(o) {
   const emitters = [];
   const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended, closed: o.closed });
   const { sv, at, snowAt, pave, fl, box, frontBox, lightPool, prop } = kit;
+  const { roof, onRoof, yard } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
   const aF = (u, v) => (front === 'u' ? (L1 - v) * 16 : (u - L0) * 16);
@@ -94,6 +97,7 @@ export function renderBoulevard(o) {
   }
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // TERRAZA Y OBJETOS
@@ -110,7 +114,7 @@ export function renderBoulevard(o) {
     }
     const zr = zPole - 2;
     const apex = sv(f, l, zPole);
-    const panel = (a, b, k) => body.surface([a, b, apex], (u, v, z, x, y) => (snowAt(x, y, 1, 11) ? SNOW.light : (kind === 0 && (x + y) % 6 < 3 ? WHITE.light : parasolRamp[k])));
+    const panel = (a, b, k) => body.surface([a, b, apex], (u, v, z, x, y) => (snowAt(x, y, 1, 11) ? SNOW.light : parasolRamp[k]));
     panel(sv(f - hs, l - hs, zr), sv(f + hs, l - hs, zr), 'mid');
     panel(sv(f - hs, l - hs, zr), sv(f - hs, l + hs, zr), 'mid');
     panel(sv(f - hs, l + hs, zr), sv(f + hs, l + hs, zr), front === 'u' ? 'light' : 'mid');
@@ -156,7 +160,8 @@ export function renderBoulevard(o) {
   const pot = (f, l, flowers) => prop(f, l, () => {
     box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, 0, 3, ramp('#c2410c'), { top: () => hex('#5b4325') });
     const [x, y] = at(f, l, 3);
-    body.disk(x, y - 2, 2, ramp(flowers && look.cover > 0.4 ? '#f472b6' : '#4ba35d'));
+    body.disk(x, y - 2, 2, ramp('#4b8f55'));
+    if (flowers && look.cover > 0.4) for (const [i, j] of [[-1, -3], [1, -2], [0, -1], [1, -4]]) body.set(x + i, y + j, hex((i + j) % 2 ? '#f472b6' : '#fbcfe8'));
   });
   const pergola = (f0, f1, l0, l1) => {
     const posts = [[f0, l0], [f0, l1], [f1, l0], [f1, l1]];
@@ -197,6 +202,22 @@ export function renderBoulevard(o) {
     pergola(0.45, 1.25, 2.0, 2.78);
     tableSet(0.68, 2.38, 0, false);
     tableSet(1.05, 2.38, 0, false);
+  }
+  if (!tier2) {
+    // patio lateral: un árbol con su banco, jardineras y el carrito de la calle
+    fl(0.25, 1.75, 2.02, 2.85, (u, v, z, x, y) => {
+      const d = Math.hypot((fOf(u, v) - 1) / 0.75, (lOf(u, v) - 2.43) / 0.41);
+      if (d > 1 || snowAt(x, y, 0.85)) return d > 1 ? null : SNOW.light;
+      return d > 0.9 || (d > 0.45 && d < 0.52) ? hex('#8d94a0') : ramp(st.walls[1])[Math.floor(Math.atan2(lOf(u, v) - 2.43, fOf(u, v) - 1) * 4 + 20) % 2 ? 'light' : 'mid'];
+    });
+    kit.tree(1.0, 2.43, 6);
+    kit.bench(0.62, 2.43);
+    yard.cart(1.62, 2.35, st.awning);
+    kit.hedge(0.08, 0.16, 1.95, 2.92);
+    kit.hedge(0.16, 1.3, 2.86, 2.94);
+    pot(1.5, 2.86, true);
+    pot(1.95, 2.86, true);
+    pot(2.4, 2.86, true);
   }
   if (tier2) tableSet(2.0, 2.45);
   // Setos o barandilla entre la terraza y la acera, con el paso a la puerta
@@ -303,7 +324,7 @@ export function renderBoulevard(o) {
   frontBox(F0, F1, L0, L1, 0, wallH, rampL, {
     front: frontShader,
     side: sideShader,
-    top: (u, v, z, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : (hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255])),
+    top: (u, v, z, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : (hash01(x, y, seed + 82) < 0.08 ? [176, 184, 196, 255] : [160, 169, 182, 255])),
   });
   // Parapeto (o barandilla si hay terraza en la azotea)
   const rimFn = { left: () => rim.light, right: () => rim.mid, top: () => rim.light };
@@ -330,6 +351,12 @@ export function renderBoulevard(o) {
   } else {
     box(F0, F0 + 0.05, L0, L1, wallH, wallH + 1.5, rim, rimFn);
     box(F0, F1, L0, L0 + 0.05, wallH, wallH + 1.5, rim, rimFn);
+    onRoof([
+      roof.hut(F0 + 0.3, L0 + 0.32, wallH, st.walls[0]),
+      roof.skylight(F1 - 0.42, (L0 + L1) / 2, wallH, 0.16, 0.34),
+      roof.vent(F1 - 0.25, L0 + 0.25, wallH),
+      roof.planter(F1 - 0.18, L1 - 0.4, wallH, 0.06, 0.24),
+    ]);
     box(F1 - 0.05, F1, L0, L1, wallH, wallH + 1.5, rim, rimFn);
     box(F0, F1, L1 - 0.05, L1, wallH, wallH + 1.5, rim, rimFn);
   }
@@ -388,7 +415,7 @@ export function renderBoulevard(o) {
       const a = (dark ? fOf(u, v) - cf0 : lOf(u, v) - cl0) * 16;
       if (z < 1.5 || a % 3 < (hd ? 0.45 : 0.8) || z % 5 < (hd ? 0.45 : 0.8)) return dark ? STEEL.dark : STEEL.mid;
       const g = night && lit ? glassLit : glassDay;
-      return dark ? shade(g[0], 0.85) : g[z < 5 ? 1 : 0];
+      return !night && (front === 'u') !== dark ? shade(g[z < 5 ? 1 : 0], 0.82) : g[z < 5 ? 1 : 0];
     };
     frontBox(cf0, cf1, cl0, cl1, 0, 10, STEEL, {
       front: glassWall(false),
@@ -404,17 +431,11 @@ export function renderBoulevard(o) {
   if (tier2) {
     const [xa, ya] = at(2.84, 0.1, 14);
     const [xb, yb] = at(2.84, 2.9, 14);
-    const n = Math.max(8, Math.round(Math.hypot(xb - xa, yb - ya)));
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const x = Math.round(xa + (xb - xa) * t);
-      const y = Math.round(ya + (yb - ya) * t + 16 * t * (1 - t));
-      body.set(x, y, i % 3 === 0 ? (night && lit ? hex('#fde047') : hex('#fef9c3')) : hex('#475569'));
-    }
+    bulbString(body, xa, ya, xb, yb, night && lit);
   }
   if (night && lit) lightPool(F1 + 0.4, lat(aDoor), 18, 0.3);
 
-  if (o.closed) {
+  if (o.closed && !o.shut) {
     const [x0, y0] = at(F1, lat(2), 6);
     const [x1, y1] = at(F1, lat(Wf - 2), 6);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

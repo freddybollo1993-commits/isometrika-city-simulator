@@ -23,6 +23,8 @@ function marketNoise(day, index) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 - 0.5;
 }
 
+const REGION_DEBT_LIMIT = 2000; // deuda con la que puede dejar al Estado una intervención de la región
+
 export class EconomySystem {
   constructor(initialStateFunds = null, initialCorpFunds = null) {
     const ecoConfig = CONFIG.ECONOMY || {};
@@ -128,6 +130,9 @@ export class EconomySystem {
     this.isStateBankruptcy = false;
     this.consecutivePrivateLossDays = 0;
     this.consecutivePublicDeficitDays = 0;
+
+    this.day = 0;
+    this.lastTransfer = null; // día de la última donación o rescate
 
     // Historial para gráficas y métricas
     this.history = [];
@@ -235,6 +240,7 @@ export class EconomySystem {
       corpStartFunds = this.corporateFunds,
     } = cityContext;
 
+    this.day = day || this.day;
     const L = this.ledger;
     const eco = CONFIG.ECONOMY || {};
     const report = citizenReport || {};
@@ -366,8 +372,8 @@ export class EconomySystem {
     rawMaterials += L.transfer('corporate', 'external', market.items.materials.imported * importMult, 'Importación de materias primas');
     rawMaterials += L.transfer('corporate', 'external', market.items.components.imported * importMult, 'Importación de componentes');
     const wholesaleGoods = L.transfer('corporate', 'external', market.items.goods.imported * importMult, 'Importación de mercancía para comercios');
-    const supplierExports = L.transfer('external', 'corporate', market.items.materials.exported * exportMult, 'Exportación de materias primas')
-      + L.transfer('external', 'corporate', market.items.components.exported * exportMult, 'Exportación de componentes');
+    const supplierExports = L.transfer('external', 'corporate', saturate(market.items.materials.exported * exportMult), 'Exportación de materias primas')
+      + L.transfer('external', 'corporate', saturate(market.items.components.exported * exportMult), 'Exportación de componentes');
     // Las fábricas venden a la región solo lo que no compraron los comercios de la ciudad
     L.transfer('external', 'corporate', saturate(market.items.goods.exported), 'Ventas de manufactura al mercado regional');
 
@@ -462,10 +468,15 @@ export class EconomySystem {
     // PARTE G bis: DIVIDENDOS (la Empresa no atesora sin límite: reparte lo que supera su reserva)
     // =========================================================================
     const dailyObligations = payrollCost + operatingCosts + taxesPaidToState;
-    const corporateReserve = Math.max(brakes.CORPORATE_MIN_RESERVE || 0, (brakes.CORPORATE_RESERVE_DAYS || 0) * dailyObligations);
-    const dividends = brakes.DIVIDEND_SHARE && this.corporateFunds > corporateReserve
-      ? L.transfer('corporate', 'external', (this.corporateFunds - corporateReserve) * brakes.DIVIDEND_SHARE, 'Dividendos a inversores de fuera')
-      : 0;
+    const corporateReserve = Math.min((brakes.CORPORATE_MAX_RESERVE || Infinity) * priceIndex,
+      Math.max(brakes.CORPORATE_MIN_RESERVE || 0, (brakes.CORPORATE_RESERVE_DAYS || 0) * dailyObligations));
+    let dividends = 0;
+    let dividendTax = 0;
+    if (brakes.DIVIDEND_SHARE && this.corporateFunds > corporateReserve) {
+      const share = (this.corporateFunds - corporateReserve) * brakes.DIVIDEND_SHARE;
+      dividendTax = L.transfer('corporate', 'state', share * (brakes.DIVIDEND_TAX || 0), 'Impuesto sobre dividendos');
+      dividends = dividendTax + L.transfer('corporate', 'external', share - dividendTax, 'Dividendos a inversores de fuera');
+    }
     this.corporateReserve = Math.round(corporateReserve);
 
     // Fondo de compensación regional: aporta una parte de lo que la tesorería guarda por encima de su reserva
@@ -486,7 +497,7 @@ export class EconomySystem {
     const publicUtilityDividends = exportEnergyRev + exportWaterRev;
 
     const stateTotalIncome = Math.round(residentialTax + municipalPropertyFee + commercialTax + industrialTax
-      + publicUtilityDividends + utilityTariffs + pioneerSupport + publicHousingRent);
+      + publicUtilityDividends + utilityTariffs + pioneerSupport + publicHousingRent + dividendTax);
     const stateTotalExpenses = Math.round(publicUpkeep + publicPayroll + policyCosts + urbanAdmin + stateOverdraftInterest);
     // El saldo del día no cuenta la aportación regional como déficit (solo sale del exceso)
     const stateNetCashflow = Math.round(this.stateFunds - stateStartFunds + regionalLevy);
@@ -519,6 +530,7 @@ export class EconomySystem {
         publicHousingRent,
         utilityTariffs,
         pioneerSupport,
+        dividendTax: Math.round(dividendTax),
         exportsRevenue: exportEnergyRev + exportWaterRev,
         utilityDividends: publicUtilityDividends,
         total: stateTotalIncome,
@@ -640,24 +652,48 @@ export class EconomySystem {
   }
 
   /**
+   * Intervención que la región hace sin preguntar: cobra al Estado hasta dejarlo en el límite de deuda y
+   * asume el resto, para que una ciudad pequeña no quede con una deuda imposible de pagar.
+   * @returns {number} lo que paga el Estado
+   */
+  chargeRegion(cost, concept) {
+    return this.ledger.transfer('state', 'external', Math.min(cost, Math.max(0, this.stateFunds + REGION_DEBT_LIMIT)), concept);
+  }
+
+  /**
    * Transferencia / Rescate de Emergencia entre el Estado y el Holding Privado
    * - 'bailout': El Estado rescata con fondos públicos a la empresa privada.
    * - 'donation': El Magnate inyecta capital privado a las arcas públicas del municipio.
    */
-  transferFunds(type, amount) {
-    const qty = Math.max(100, Math.min(5000, Math.round(amount)));
+  transferQuote(type) {
+    const rules = CONFIG.ECONOMY.TRANSFERS;
+    const price = (this.region && this.region.priceIndex) || 1;
+    const funds = type === 'bailout' ? this.stateFunds : this.corporateFunds;
+    const amount = Math.round(Math.max(rules.MIN, Math.min(rules.MAX * price, funds * rules.SHARE)) / 50) * 50;
+    const fee = Math.round(amount * rules.FEE);
+    const wait = this.lastTransfer === null ? 0 : Math.max(0, this.lastTransfer + rules.COOLDOWN - this.day);
+    return { amount, fee, gets: amount - fee, wait, enough: funds >= amount };
+  }
+
+  transferFunds(type) {
+    const { amount: qty, fee, gets, wait, enough } = this.transferQuote(type);
+    if (wait > 0) return { success: false, reason: `Las cuentas ya se movieron hace poco: el próximo traspaso, en ${wait === 1 ? '1 día' : `${wait} días`}` };
 
     if (type === 'bailout') {
-      if (!this.ledger.transfer('state', 'corporate', qty, 'Rescate público a la empresa', { requireFunds: true })) {
-        return { success: false, reason: `Tesoro Público insuficiente ($${Math.round(this.stateFunds)}) para emitir rescate.` };
+      if (!this.ledger.transfer('state', 'corporate', enough ? gets : 0, 'Rescate público a la empresa')) {
+        return { success: false, reason: 'El Estado no tiene fondos para ese rescate' };
       }
-      return { success: true, type, amount: qty, message: `🏛️ Rescate público de $${qty} concedido al holding empresarial.` };
+      this.ledger.transfer('state', 'external', fee, 'Comisión por traspasos');
+      this.lastTransfer = this.day;
+      return { success: true, type, amount: qty, message: `🏛️ La Empresa recibe $${gets} del Estado` };
     }
     else if (type === 'donation') {
-      if (!this.ledger.transfer('corporate', 'state', qty, 'Donación empresarial al municipio', { requireFunds: true })) {
-        return { success: false, reason: `Capital Privado insuficiente ($${Math.round(this.corporateFunds)}) para inyección patriótica.` };
+      if (!this.ledger.transfer('corporate', 'state', enough ? gets : 0, 'Donación empresarial al municipio')) {
+        return { success: false, reason: 'La Empresa no tiene fondos para esa donación' };
       }
-      return { success: true, type, amount: qty, message: `💼 Donación corporativa de $${qty} inyectada a la Tesorería Municipal.` };
+      this.ledger.transfer('corporate', 'external', fee, 'Comisión por traspasos');
+      this.lastTransfer = this.day;
+      return { success: true, type, amount: qty, message: `💼 El Estado recibe $${gets} de la Empresa` };
     }
 
     return { success: false, reason: 'Tipo de transferencia inválido' };
@@ -689,128 +725,6 @@ export class EconomySystem {
   }
 
   /**
-   * Evalúa la viabilidad fiscal y sostenibilidad macroeconómica de una obra pública
-   * en función de su consumo operativo (mantenimiento físico + nómina pública)
-   * comparado con la capacidad contributiva real del sector privado.
-   *
-   * @param {string} buildingId - ID del edificio (ej: 'service_police', 'service_hospital')
-   * @param {number} targetLevel - Nivel del edificio a evaluar (1, 2 o 3)
-   * @param {object} cityContext - Contexto actual de la ciudad (población, flujo de caja, comercios)
-   * @returns {object} Informe detallado de viabilidad y recomendaciones de ajuste impositivo
-   */
-  calculatePublicWorkFeasibility(buildingId, targetLevel = 1, cityContext = {}) {
-    const def = CONFIG.BUILDINGS[buildingId];
-    if (!def) return null;
-
-    const levelData = (def.levels && def.levels[targetLevel]) ? def.levels[targetLevel] : def;
-    const currentPop = typeof cityContext.population === 'number' ? cityContext.population : 0;
-    const stateNetCashflow = typeof cityContext.stateNetCashflow === 'number' 
-      ? cityContext.stateNetCashflow 
-      : (this.stateBreakdown && typeof this.stateBreakdown.netCashflow === 'number' ? this.stateBreakdown.netCashflow : 0);
-
-    // 1. Determinar número de operarios públicos requeridos según la escala de la ciudad
-    let jobsCount = levelData.jobs !== undefined ? levelData.jobs : (def.jobs !== undefined ? def.jobs : 0);
-    if (def.id === 'service_hospital') {
-      jobsCount = currentPop < 50 ? 1 : currentPop < 90 ? Math.min(2, jobsCount) : jobsCount;
-    } else if (def.id === 'service_school' || def.id === 'service_cityhall' || def.id === 'transit_bus_terminal') {
-      jobsCount = currentPop < 45 ? 1 : jobsCount;
-    } else if (def.id === 'service_university') {
-      jobsCount = currentPop < 80 ? 1 : currentPop < 140 ? 2 : jobsCount;
-    }
-
-    // 2. Determinar salario público estimado según cualificación requerida
-    let requiredEdu = 1;
-    if (def.id === 'service_university' || def.id === 'service_hospital' || def.id === 'service_research') {
-      requiredEdu = 2;
-    }
-    const eduMult = requiredEdu === 2 ? 1.5 : requiredEdu === 1 ? 1.25 : 1.0;
-    const baseWage = 18; // publicWageBase
-    const wageIndex = this.region ? this.region.wageIndex : 1;
-    const estimatedSalaryPerWorker = Math.round(baseWage * eduMult * wageIndex);
-    const estimatedDailyPayroll = jobsCount * estimatedSalaryPerWorker;
-
-    // 3. Mantenimiento físico diario del edificio (con el mismo factor que se cobra en calculateTick)
-    const staffedFactor = (CONFIG.ECONOMY && CONFIG.ECONOMY.PUBLIC_STAFFED_UPKEEP_FACTOR !== undefined)
-      ? CONFIG.ECONOMY.PUBLIC_STAFFED_UPKEEP_FACTOR
-      : 0.35;
-    const isStaffedPublic = (def.category === 'utility' || def.category === 'service' || def.id === 'transit_bus_terminal')
-      && def.id !== 'service_barrier';
-    const nominalUpkeep = levelData.upkeep || def.upkeep || 0;
-    const physicalUpkeep = Math.round(nominalUpkeep * (this.region ? this.region.priceIndex : 1) * (isStaffedPublic ? staffedFactor : 1));
-
-    // 4. Consumo Fiscal Diario Total (CF)
-    const totalDailyCost = physicalUpkeep + estimatedDailyPayroll;
-
-    // 5. Impacto en el Flujo de Caja del Estado
-    const projectedNetCashflow = stateNetCashflow - totalDailyCost;
-
-    // 6. Capital Humano y Empresarial Requerido para sostener la obra sin déficit
-    // Rendimiento fiscal neto disponible por habitante en equilibrio: ~$2.50/hab/día
-    const fiscalYieldPerHab = 2.50;
-    const minPopRequired = Math.max(1, Math.ceil(totalDailyCost / fiscalYieldPerHab));
-    const minWorkforce = Math.ceil(minPopRequired * 0.45);
-    const minCommercialStores = Math.max(1, Math.ceil((minWorkforce * 0.60) / 2));
-    const minIndustrialFactories = Math.max(1, Math.ceil((minWorkforce * 0.40) / 7));
-
-    // 7. Ajuste Impositivo Necesario si se construyera hoy
-    const currentResTaxRate = this.taxRates ? this.taxRates.residential : 0.09;
-    let requiredTaxRate = currentResTaxRate;
-    let taxAdjustmentNeeded = 0;
-
-    if (projectedNetCashflow < 0) {
-      const dailyDeficit = Math.abs(projectedNetCashflow);
-      const activeTaxBase = Math.max(80, currentPop * 22); // Base salarial imponible aproximada
-      taxAdjustmentNeeded = Math.round((dailyDeficit / activeTaxBase) * 1000) / 1000;
-      requiredTaxRate = Math.min(0.25, currentResTaxRate + taxAdjustmentNeeded);
-    }
-
-    // 8. Semáforo de Viabilidad Macroeconómica
-    let status = 'safe'; // 'safe', 'warning', 'critical'
-    let statusText = '🟢 Sostenible';
-    let summary = '';
-
-    if (stateNetCashflow >= totalDailyCost) {
-      status = 'safe';
-      statusText = '🟢 Sostenible';
-      summary = `Superávit suficiente (+$${stateNetCashflow}/d). El sector privado cubre los $${totalDailyCost}/d sin alterar impuestos.`;
-    } else if (projectedNetCashflow >= -15 && requiredTaxRate <= 0.12) {
-      status = 'warning';
-      statusText = '🟡 Ajustado';
-      const adjPct = Math.round(taxAdjustmentNeeded * 100);
-      summary = `Margen fiscal estrecho (déficit proyectado: -$${Math.abs(projectedNetCashflow)}/d). Requiere +${Math.max(0, minPopRequired - currentPop)} hab o ajustar IRPF al ${Math.round(requiredTaxRate * 100)}% (+${adjPct}%).`;
-    } else {
-      status = 'critical';
-      statusText = '🔴 Alerta de Asfixia';
-      const adjPct = Math.round(taxAdjustmentNeeded * 100);
-      summary = `¡Inviable hoy! Provocaría déficit crítico de -$${Math.abs(projectedNetCashflow)}/d. Subir impuestos al ${Math.round(requiredTaxRate * 100)}% (+${adjPct}%) asfixiaría al sector privado. Requiere mínimo ${minPopRequired} habitantes y ${minCommercialStores} tiendas.`;
-    }
-
-    return {
-      buildingId,
-      buildingName: def.name,
-      physicalUpkeep,
-      jobsCount,
-      estimatedSalaryPerWorker,
-      estimatedDailyPayroll,
-      totalDailyCost,
-      currentNetCashflow: stateNetCashflow,
-      projectedNetCashflow,
-      minPopRequired,
-      minWorkforce,
-      minCommercialStores,
-      minIndustrialFactories,
-      currentPop,
-      popDeficit: Math.max(0, minPopRequired - currentPop),
-      currentTaxRate: currentResTaxRate,
-      requiredTaxRate,
-      taxAdjustmentNeeded,
-      status,
-      statusText,
-      summary,
-    };
-  }
-
-  /**
    * Serialización v3 con retrocompatibilidad
    */
   serialize() {
@@ -828,6 +742,8 @@ export class EconomySystem {
       harmonyIndex: this.harmonyIndex,
       isCorporateCrisis: this.isCorporateCrisis,
       isStateBankruptcy: this.isStateBankruptcy,
+      day: this.day,
+      lastTransfer: this.lastTransfer,
       history: this.history.slice(-15),
       ledger: this.ledger.serialize(),
     };
@@ -893,6 +809,9 @@ export class EconomySystem {
     if (typeof data.isStateBankruptcy === 'boolean') {
       this.isStateBankruptcy = data.isStateBankruptcy;
     }
+
+    this.day = data.day || 0;
+    this.lastTransfer = typeof data.lastTransfer === 'number' ? data.lastTransfer : null;
 
     if (Array.isArray(data.history)) {
       this.history = data.history.slice(-this.historyLimit);

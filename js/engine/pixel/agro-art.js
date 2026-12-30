@@ -83,7 +83,8 @@ export function renderAgro(o) {
   }
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
-  fl(fenceF, w, 2.1, 3.1, pave(ASPHALT, (u, v) => (lOf(u, v) * 3) % 1 < 0.02, 0.6));
+  kit.apron();
+  fl(fenceF, sidewalkF, 2.1, 3.1, pave(ASPHALT, (u, v) => (lOf(u, v) * 3) % 1 < 0.02, 0.6));
   // Báscula de camiones junto a la entrada: plataforma de acero con bordes de peligro
   fl(3.5, 4.5, 2.27, 2.93, (u, v, z, x, y) => {
     if (snowAt(x, y, 0.7)) return SNOW.light;

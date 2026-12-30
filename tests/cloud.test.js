@@ -239,3 +239,16 @@ test('fundar otra ciudad conserva el registro de la anterior', async () => {
   const cities = await rows(db, 'SELECT id, stats FROM cities ORDER BY rowid');
   assert.deepEqual(cities.map((c) => JSON.parse(c.stats).days), [9, 1]);
 });
+
+test('el informe de un tester llega entero a la base de datos', async () => {
+  const db = openLocalD1();
+  const a = device(db);
+  await a.cloud.enable();
+  a.play(5);
+  const words = 'No puedo reabrir la tienda. '.repeat(15).trim();
+  a.game.activity.report(a.game.simulation, words);
+  assert.equal(await a.cloud.sync(), true);
+  const [e] = await rows(db, "SELECT * FROM events WHERE type = 'informe'");
+  assert.equal(e.detail, words);
+  assert.equal(e.day, a.game.simulation.day);
+});

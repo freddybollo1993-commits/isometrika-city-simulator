@@ -21,8 +21,10 @@ import { StorageManager } from './game/storage.js';
 import { ActivityLog } from './game/activity.js';
 import { CloudSync } from './game/cloud.js';
 import { UIManager } from './game/ui.js';
+import { followSun } from './game/hours.js';
 import { planArea, planRoadLine, planRecreation, isAreaBuildable } from './game/area-planner.js';
 import { Traffic } from './engine/traffic.js';
+import { facingRoad } from './engine/road-access.js';
 import { setupInitialTown } from './game/initial-town.js';
 import { registerServiceWorker } from './game/install.js';
 
@@ -169,7 +171,7 @@ export class Game {
     }
 
     if (speed > 0) {
-      // 1x = 10000ms (10s por día), 2x = 5000ms (5s por día)
+      // 1x = 40 s por día (20 de sol y 20 de noche), 2x = 20 s, 4x = 10 s
       const interval = Math.round(CONFIG.SIMULATION.TICK_INTERVAL_MS / Math.max(1, speed));
       this.currentTickInterval = interval;
       this.lastTickTime = performance.now() - progress * interval;
@@ -216,7 +218,7 @@ export class Game {
     // En pausa se congela donde estaba (las barras de obra no retroceden)
     if (this.simulation.isPaused || this.simulation.speed === 0) return this._lastDayProgress || 0;
     const elapsed = performance.now() - (this.lastTickTime || performance.now());
-    this._lastDayProgress = Math.min(1.0, Math.max(0.0, elapsed / Math.max(1, this.currentTickInterval || 10000)));
+    this._lastDayProgress = Math.min(1.0, Math.max(0.0, elapsed / Math.max(1, this.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS)));
     return this._lastDayProgress;
   }
 
@@ -414,14 +416,7 @@ export class Game {
 
       // CASO 1: HERRAMIENTA DE DEMOLICIÓN ACTIVA
       if (this.selectedTool === 'demolish') {
-        if (tile && tile.building) {
-          const success = this.grid.demolish(gx, gy);
-          if (success) {
-            this.audio.playDemolish();
-            this.ui.showToast('💥 Estructura demolida');
-            this.ui.updateHUD(this.simulation, this.research);
-          }
-        }
+        if (tile && tile.building) this.askDemolish(gx, gy);
         return;
       }
 
@@ -459,30 +454,32 @@ export class Game {
   bindKeyboardShortcuts() {
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (this.ui.isTitleOpen()) return;
+      // Con el menú de inicio, una pantalla completa o una ventana delante, el mapa no recibe teclas
+      if (this.ui.isTitleOpen() || this.ui.isFullscreenOpen() || this.ui.dialog.isOpen) return;
 
       switch (e.key) {
         case '1':
-          this.startGhostPlacement('road');
+          this.ui.pickTool('road');
           break;
         case '2':
-          this.startGhostPlacement('residential_low');
+          this.ui.pickTool('residential_low');
           break;
         case '3':
-          this.startGhostPlacement('residential_high');
+          this.ui.pickTool('residential_high');
           break;
         case '4':
-          this.startGhostPlacement('commercial_store');
+          this.ui.pickTool('commercial_store');
           break;
         case '5':
-          this.startGhostPlacement('industrial_mass');
+          this.ui.pickTool('industrial_mass');
           break;
         case '6':
-          this.startGhostPlacement('industrial_tech');
+          this.ui.pickTool('industrial_tech');
           break;
         case 'r':
         case 'R':
           if (this.ghostState.active) this.rotateGhost();
+          else this.ui.pickTool('road');
           break;
         case 'f':
         case 'F':
@@ -495,7 +492,7 @@ export class Game {
         case 'x':
         case 'X':
         case 'Delete':
-          this.selectDemolishTool();
+          this.ui.pickTool('demolish');
           break;
         case 'Escape':
           this.cancelGhostPlacement();
@@ -564,6 +561,11 @@ export class Game {
     this.ghostState.gx = Math.max(0, Math.min(this.grid.size - dims.w, snapped.gx));
     this.ghostState.gy = Math.max(0, Math.min(this.grid.size - dims.h, snapped.gy));
     if (`${this.ghostState.gx},${this.ghostState.gy}` !== from) this.ghostState.settled = false;
+    if (def && !this.ghostState.turned) { // mientras no se gire a mano, el edificio busca la calle
+      const { rotation } = this.ghostState;
+      const mock = { ...this.ghostState, rotation, size: def.size, construction: null, variant: undefined };
+      this.ghostState.rotation = facingRoad(this.grid, mock, def);
+    }
     if (this.ghostState.buildingId === 'recreation_zone') this.syncZoneArea();
   }
 
@@ -600,7 +602,8 @@ export class Game {
       this.audio.playClick();
       return;
     }
-    this.ghostState.rotation = (this.ghostState.rotation + 1) % 4;
+    this.ghostState.rotation = this.ghostState.rotation % 2 ? 0 : 1; // la fachada solo se ve hacia dos lados
+    this.ghostState.turned = true;
     this.audio.playClick();
   }
 
@@ -733,7 +736,8 @@ export class Game {
       const def = CONFIG.BUILDINGS[it.id];
       const afford = this.simulation.canAffordBuilding(def);
       if (!afford.allowed) break;
-      if (!this.grid.placeBuilding(it.gx, it.gy, it.id, this.ghostState.rotation, null, it.variant !== undefined ? { variant: it.variant, ...(it.lot !== undefined ? { lot: it.lot } : {}) } : null)) continue;
+      const extra = { ...(it.variant !== undefined ? { variant: it.variant, ...(it.lot !== undefined ? { lot: it.lot } : {}) } : {}), ...(this.ghostState.turned ? { turned: true } : {}) };
+      if (!this.grid.placeBuilding(it.gx, it.gy, it.id, this.ghostState.rotation, null, extra)) continue;
       this.grid.startConstruction(it.gx, it.gy, this.simTime());
       this.simulation.spendForBuilding(def, afford.cost);
       spent += afford.cost;
@@ -786,7 +790,9 @@ export class Game {
       this.ghostState.gx,
       this.ghostState.gy,
       this.ghostState.buildingId,
-      this.ghostState.rotation
+      this.ghostState.rotation,
+      null,
+      this.ghostState.turned ? { turned: true } : null
     );
 
     if (built) {
@@ -817,11 +823,36 @@ export class Game {
     }
   }
 
+  /** Demuele lo que hay en la casilla. Las calles y lo barato, al momento; lo valioso se confirma antes. */
+  askDemolish(gx, gy) {
+    const tile = this.grid.getTile(gx, gy);
+    const b = tile && tile.building;
+    if (!b) return;
+    const root = b.isChild ? this.grid.getTile(b.rootGx, b.rootGy).building : b;
+    const def = CONFIG.BUILDINGS[root.id];
+    const run = () => {
+      if (!this.grid.demolish(gx, gy)) return;
+      this.audio.playDemolish();
+      this.ui.closeInspector();
+      this.ui.showToast(`💥 ${def ? def.name : 'Estructura'}: demolido`);
+      this.ui.updateHUD(this.simulation, this.research);
+    };
+    if (!def || root.id === 'road' || ((root.level || 1) < 2 && this.simulation.getBuildingCost(def) < 1000)) {
+      run();
+      return;
+    }
+    this.ui.dialog.open({
+      icon: '🚜',
+      title: `¿Demoler ${def.name}?`,
+      html: `<p>${(root.level || 1) > 1 ? `Está en el nivel ${root.level}. ` : ''}No se recupera el dinero que costó.</p>`,
+      actions: [{ label: 'Conservar', main: true }, { label: 'Demoler', run }],
+    });
+  }
+
   selectDemolishTool() {
     this.cancelGhostPlacement();
     this.ui.closeInspector();
     this.selectedTool = 'demolish';
-    this.ui.showToast('🔨 Modo demolición activado. Toca cualquier estructura para demolerla.');
   }
 
   // =========================================================================
@@ -914,13 +945,7 @@ export class Game {
     if (!this.ui.currentInspected) return;
     const { gx, gy } = this.ui.currentInspected;
 
-    const ok = this.grid.demolish(gx, gy);
-    if (ok) {
-      this.audio.playDemolish();
-      this.ui.closeInspector();
-      this.ui.showToast('💥 Estructura demolida');
-      this.ui.updateHUD(this.simulation, this.research);
-    }
+    this.askDemolish(gx, gy);
   }
 
   resetGame(difficultyId = null) {
@@ -995,10 +1020,12 @@ export class Game {
     this.camera.update(step);
     this.renderer.frameScale = step;
     const dayProgress = this.getDayProgress();
+    followSun(this.simulation.day); // en verano oscurece más tarde y en invierno antes
 
     // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
-    this.traffic.update(this.grid, dt, this.simulation.population);
-    this.grid.vehicles = this.traffic.agents;
+    this.traffic.update(this.grid, dt, this.simulation.population, dayProgress);
+    this.grid.vehicles = this.traffic.vehicles;
+    this.grid.junctions = this.traffic.junctions;
 
     if (this.ui) {
       this.ui.updateDayProgress(dayProgress);

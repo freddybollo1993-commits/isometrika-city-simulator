@@ -6,6 +6,7 @@
 
 import { hex, shade, mix } from './pixel-canvas.js';
 import { toneRamp } from './hi-bit.js';
+import { addLamp } from './night-glow.js';
 import { INK, stencil, drawFigure } from './people-art.js';
 import { stage, castActor } from './life-kit.js';
 
@@ -20,7 +21,7 @@ export function createDiorama(ground, body) {
       g = stencil(Math.round(src.w * k), Math.round(src.h * k));
       for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) g.cells[j * g.w + i] = src.cells[Math.floor(j / k) * src.w + Math.floor(i / k)];
     }
-    g.ink();
+    if (!src.plain) g.ink(); // `plain`: sin contorno (hierba y flores vistas de lejos)
     const x0 = x * S - (g.w >> 1);
     const y0 = y * S - g.h + 2;
     for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
@@ -77,6 +78,7 @@ export function createDiorama(ground, body) {
     stamp(g, x, y);
   };
 
+  /** Farola de tienda, con el brazo hacia la izquierda: está en la esquina derecha del lote. */
   const lamp = (x, y, on) => {
     const g = stencil(22, 66);
     const pole = hex('#3b455a');
@@ -88,7 +90,8 @@ export function createDiorama(ground, body) {
     g.block(11, 3, 9, 4, pole);
     g.rect(12, 7, 7, 2, hex(on ? '#fde68a' : '#dbe7f5'));
     shadow(x, y, 7);
-    stamp(g, x + 1, y);
+    stamp(g, x - 1.5, y, true);
+    if (on) addLamp(body, x - 2.2, y - 14, 15);
   };
 
   /** Pizarra de caballete. */

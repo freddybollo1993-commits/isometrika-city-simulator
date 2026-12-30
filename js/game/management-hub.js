@@ -1,10 +1,11 @@
 /**
- * CENTRO DE GESTIÓN: Empresas, Ciencia y Riesgos a pantalla completa.
+ * PANTALLA GESTIÓN: mantenimiento e inspector, decretos, ciencia, y riesgos y mapa.
  */
 
 import { Calendar } from './calendar.js';
 import { CONFIG } from './config.js';
-import { FullscreenHub, money } from './fullscreen-hub.js';
+import { FullscreenHub, money, toneOf, days } from './fullscreen-hub.js';
+import { InspectionSection } from './inspection-section.js';
 
 const DISASTER_INFO = {
   earthquake: { icon: '🌋', name: 'Terremoto' },
@@ -12,21 +13,19 @@ const DISASTER_INFO = {
   heatwave: { icon: '🔥', name: 'Ola de calor' },
 };
 
-// Campos de presentación del catálogo (las partidas guardadas pueden no traerlos)
-const pickDisplay = (def) => (def ? { icon: def.icon, short: def.short, effects: def.effects } : {});
-
 export class ManagementHub extends FullscreenHub {
-  constructor(game, ui) {
+  constructor(game, ui, icons) {
     super(game, ui, {
-      title: 'CENTRO DE GESTIÓN',
+      title: 'GESTIÓN',
       sections: [
-        { id: 'corp', icon: '🏭', name: 'Empresas', feat: 'linear-gradient(160deg, #f59e0b 0%, #92400e 55%, #2a1405 100%)' },
-        { id: 'science', icon: '🔬', name: 'Ciencia', feat: 'linear-gradient(160deg, #a78bfa 0%, #5b21b6 55%, #1e1046 100%)' },
-        { id: 'risk', icon: '🌋', name: 'Riesgos', feat: 'linear-gradient(160deg, #f87171 0%, #991b1b 55%, #2a0808 100%)' },
-        { id: 'land', icon: '🗺️', name: 'Territorio', feat: 'linear-gradient(160deg, #a3e635 0%, #3f6212 55%, #10200a 100%)' },
+        { id: 'inspector', icon: '🕵️', name: 'Inspector' },
+        { id: 'policies', icon: '📜', name: 'Decretos' },
+        { id: 'science', icon: '🔬', name: 'Ciencia' },
+        { id: 'risk', icon: '🗺️', name: 'Riesgos y mapa' },
       ],
+      aliases: { buildings: 'inspector', roads: 'inspector', history: 'inspector', corp: 'policies', land: 'risk' },
     });
-
+    this.inspection = new InspectionSection(this, icons);
     document.querySelectorAll('[data-open-hub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (this.game.audio) this.game.audio.playClick();
@@ -36,198 +35,145 @@ export class ManagementHub extends FullscreenHub {
   }
 
   renderSection(s) {
-    if (s.id === 'corp') return this._sectionCorp(s);
-    if (s.id === 'science') return this._sectionScience(s);
-    if (s.id === 'land') return this._sectionLand(s);
-    return this._sectionRisk(s);
-  }
-
-  _sectionLand(s) {
-    const sim = this.game.simulation;
-    const grid = this.game.grid;
-    const side = grid.unlockedSize;
-    const next = grid.nextExpansion();
-    const cost = sim.expansionCost();
-    const level = grid.mapLevel || 0;
-    const feat = this.feat(`${side}×${side}`, `casillas disponibles · ampliación ${level}/${CONFIG.MAP.EXPANSIONS.length}`, [
-      next ? `Siguiente: ${next.size}×${next.size} (+${next.size * next.size - side * side} casillas)` : '🏆 Mapa al tamaño máximo',
-      'El terreno nuevo rodea la ciudad por los cuatro lados',
-    ], this.meter((side * side) / (grid.size * grid.size)));
-
-    const cards = CONFIG.MAP.EXPANSIONS.map((e, i) => {
-      const bought = level > i;
-      const isNext = level === i;
-      const price = isNext ? cost : Math.round(e.cost * sim.difficulty.expansion);
-      return this.card({
-        icon: bought ? '✅' : isNext ? '🗺️' : '🔒', title: `Ampliación ${i + 1}`, sub: `${e.size}×${e.size} casillas`,
-        color: bought ? '#15803d' : isNext ? '#4d7c0f' : '#475569',
-        state: bought ? 'on' : isNext ? '' : 'locked',
-        rows: [
-          ['Terreno nuevo', `+${(e.size * e.size - (i ? CONFIG.MAP.EXPANSIONS[i - 1].size ** 2 : CONFIG.MAP.BASE_SIZE ** 2)).toLocaleString()} casillas`],
-          ['Precio', money(price), isNext && sim.economy.stateFunds < price ? 'neg' : ''],
-        ],
-        footer: `<div class="hub-card-foot"><span>🏛️ Estado</span>${bought
-          ? '<span class="hub-done">✅ Comprada</span>'
-          : `<button class="hub-btn" data-action="expand" ${isNext ? '' : 'disabled'}>${isNext ? 'Comprar' : 'Bloqueada'}</button>`}</div>`,
-      });
-    });
-    return this.section(s, feat, cards);
+    if (s.id === 'inspector') return this.inspection.render(s);
+    if (s.id === 'policies') return this._policies(s);
+    if (s.id === 'science') return this._science(s);
+    return this._risk(s);
   }
 
   onAction(action, btn) {
+    if (this.inspection.onAction(action, btn)) {
+      this.render();
+      return;
+    }
     const sim = this.game.simulation;
+    const { showToast } = this.ui;
+    const toast = (t) => showToast.call(this.ui, t);
+    const chime = () => { if (this.game.audio) this.game.audio.playChime(); };
     if (action === 'policy') {
       const active = sim.togglePolicy(btn.dataset.id);
-      const p = sim.policies[btn.dataset.id];
-      this.ui.showToast(`📜 ${p.name}: ${active ? 'promulgado' : 'derogado'}`);
+      toast(`📜 ${sim.policies[btn.dataset.id].name}: ${active ? 'en vigor' : 'retirado'}`);
     } else if (action === 'research') {
       const res = this.game.research.unlockTech(btn.dataset.id);
-      if (res.success) {
-        if (this.game.audio) this.game.audio.playChime();
-        this.ui.showToast(`🎉 ${res.tech.name} investigada`);
-      } else {
-        this.ui.showToast(`⚠️ ${res.reason}`);
-      }
+      if (res.success) chime();
+      toast(res.success ? `🎉 ${res.tech.name} investigada` : `⚠️ ${res.reason}`);
+    } else if (action === 'sponsor') {
+      const res = sim.sponsorScience();
+      if (res.ok) chime();
+      toast(res.ok ? `🔬 +${res.points} puntos de ciencia (la Empresa paga ${money(res.cost)})` : `⚠️ ${res.reason}`);
     } else if (action === 'repair') {
       const res = sim.repairAllCity();
-      this.ui.showToast(res.success ? `🛡️ ${res.count} edificios reparados por ${money(res.cost)}` : `⚠️ ${res.reason}`);
+      toast(res.success ? `🛡️ ${res.count} edificios reparados por ${money(res.cost)}` : `⚠️ ${res.reason}`);
     } else if (action === 'expand') {
-      const res = sim.buyExpansion();
-      if (res.ok) {
-        if (this.game.audio) this.game.audio.playChime();
-        this.ui.showToast(`🗺️ Mapa ampliado a ${res.size}×${res.size} (−${money(res.cost)})`);
-      } else {
-        this.ui.showToast(`⚠️ ${res.reason}`);
-      }
+      const res = sim.buyExpansion(btn.dataset.shared === 'true');
+      if (res.ok) chime();
+      toast(res.ok ? `🗺️ Mapa ampliado a ${res.size}×${res.size} (−${money(res.cost)})` : `⚠️ ${res.reason}`);
     }
     this.render();
   }
 
-  _sectionCorp(s) {
+  _policies(s) {
     const sim = this.game.simulation;
-    const sum = this.game.corporations.getSummary();
-    const policies = Object.values(sim.policies)
-      .map((saved) => ({ ...(CONFIG.POLICIES[saved.id] || {}), ...saved, ...pickDisplay(CONFIG.POLICIES[saved.id]) }));
+    // Los textos salen del catálogo: las partidas guardadas pueden traer los antiguos
+    const policies = Object.values(sim.policies).map((saved) => ({ ...saved, ...(CONFIG.POLICIES[saved.id] || {}), active: saved.active }));
     const active = policies.filter((p) => p.active);
-    const policyCost = active.reduce((acc, p) => acc + p.costPerTick, 0);
-
-    const feat = this.feat('Ramas empresariales', `${active.length} decretos vigentes · −${money(policyCost)}/d`, [
-      `🏭 Masiva ${sum.mass.revenueShare}% · 🔬 Tecnológica ${sum.tech.revenueShare}%`,
-      `Polución neta: ${sum.netPollutionImpact >= 0 ? '+' : ''}${sum.netPollutionImpact} ppm`,
-    ], `<div class="hub-share"><i style="flex:${Math.max(1, sum.mass.revenueShare)}"></i><i style="flex:${Math.max(1, sum.tech.revenueShare)}"></i></div>`);
-
-    const cards = [
-      this.card({
-        icon: '🏭', title: 'Contratación masiva', sub: 'Fábricas pesadas', color: '#d97706',
-        rows: [
-          ['Fábricas', sum.mass.buildingCount],
-          ['Empleos', `${sum.mass.employed}/${sum.mass.totalCapacity}`],
-          ['Ingresos', `+${money(sum.mass.grossRevenue)}/d`, 'pos'],
-          ['Polución', `+${sum.mass.pollutionGenerated} ppm`, 'neg'],
-        ],
-      }),
-      this.card({
-        icon: '🔬', title: 'Contratación calificada', sub: 'Hubs tecnológicos', color: '#0284c7',
-        rows: [
-          ['Hubs', sum.tech.buildingCount],
-          ['Talento', `${sum.tech.employed}/${sum.tech.totalCapacity}`],
-          ['Patentes', `+${money(sum.tech.grossRevenue)}/d`, 'pos'],
-          ['Ciencia', `+${sum.tech.researchGenerated} RP/d`, 'info'],
-        ],
-      }),
-      ...policies.map((p) => this.card({
-        icon: p.icon || '📜', title: p.name, sub: p.short || 'Decreto municipal', color: p.active ? '#16a34a' : '#475569',
-        state: p.active ? 'on' : '',
-        chips: (p.effects || []).map(([t, dir]) => [t, dir === 'up' ? 'pos' : 'neg']),
-        footer: `<div class="hub-card-foot"><span>${money(p.costPerTick)}/día</span>
-          <button class="hub-btn ${p.active ? 'is-on' : ''}" data-action="policy" data-id="${p.id}">${p.active ? '✔ Vigente' : 'Promulgar'}</button></div>`,
-      })),
-    ];
-    return this.section(s, feat, cards);
-  }
-
-  _sectionScience(s) {
-    const research = this.game.research;
-    const techs = Object.values(research.techs);
-    const done = techs.filter((t) => t.unlocked).length;
-    const next = techs.filter((t) => !t.unlocked).sort((a, b) => a.costRP - b.costRP)[0];
-
-    const feat = this.feat(`${Math.floor(research.points)} RP`, `${done}/${techs.length} tecnologías investigadas`, [
-      next ? `Próxima: ${next.icon} ${next.name} (${next.costRP} RP)` : '🏆 Árbol tecnológico completo',
-      'Los hubs tecnológicos, la universidad y el instituto generan RP',
-    ]);
-
-    const cards = techs.map((t) => {
-      const affordable = research.points >= t.costRP;
-      return this.card({
-        icon: t.icon, title: t.name, sub: t.category === 'disaster' ? 'Defensa ante desastres' : 'Mejora industrial',
-        color: t.unlocked ? '#16a34a' : t.category === 'disaster' ? '#b91c1c' : '#7c3aed',
-        state: t.unlocked ? 'on' : affordable ? '' : 'locked',
-        desc: t.description,
-        footer: `<div class="hub-card-foot"><span>${t.costRP} RP</span>
-          ${t.unlocked
-            ? '<span class="hub-done">✅ Investigada</span>'
-            : `<button class="hub-btn" data-action="research" data-id="${t.id}" ${affordable ? '' : 'disabled'}>Investigar</button>`}</div>`,
-      });
+    const cost = active.reduce((acc, p) => acc + p.costPerTick, 0);
+    const net = (sim.economy.stateBreakdown || {}).netCashflow || 0;
+    const line = (p) => this.row({
+      icon: p.icon || '📜', title: p.name, sub: (p.effects || []).map(([t, dir]) => `${dir === 'up' ? '▲' : '▼'} ${t.replace('%repair%', sim.difficulty.repair)}`).join(' · '),
+      value: `${money(p.costPerTick)}/día`, state: p.active ? 'on' : '',
+      actions: [{ do: 'policy', id: p.id, label: p.active ? 'Retirar' : 'Aprobar', alt: p.active ? 'alt' : '' }],
     });
-    return this.section(s, feat, cards);
+    const rest = policies.filter((p) => !p.active);
+    return this.section(s, {
+      value: `${active.length}`, meta: `${active.length === 1 ? 'decreto' : 'decretos'} en vigor · −${money(cost)} al día`, tone: net < 0 && cost ? 'warn' : 'pos',
+      tip: net < 0 && cost ? 'El Estado pierde dinero cada día: retira los que no necesites.' : 'Los paga el Estado cada día. Aprueba solo los que uses.',
+    }, [
+      ...(active.length ? [this.group('En vigor'), ...active.map(line)] : []),
+      ...(rest.length ? [this.group('Disponibles'), ...rest.map(line)] : []),
+    ]);
   }
 
-  _sectionRisk(s) {
-    const sim = this.game.simulation;
-    const disasters = this.game.disasters;
-    const grid = this.game.grid;
-    let damaged = 0;
-    let repairCost = 0;
+  _science(s) {
+    const { research, simulation: sim } = this.game;
+    const techs = Object.values(research.techs);
+    const done = techs.filter((t) => t.unlocked);
+    const pending = techs.filter((t) => !t.unlocked).sort((a, b) => a.costRP - b.costRP);
+    const next = pending[0];
+    const points = Math.floor(research.points);
+    const cost = sim.sponsorCost();
+    const line = (t) => this.row({
+      icon: t.icon, title: t.name, sub: t.description, state: t.unlocked ? 'on' : '', tone: t.unlocked ? 'pos' : points >= t.costRP ? 'pos' : 'info',
+      value: t.unlocked ? '✓' : `${t.costRP} pts`, ratio: t.unlocked ? undefined : points / t.costRP,
+      actions: t.unlocked ? [] : [{ do: 'research', id: t.id, label: 'Investigar', disabled: points < t.costRP }],
+    });
+    return this.section(s, {
+      value: `${points}`, meta: `puntos de ciencia · ${done.length} de ${techs.length} hechas`, ratio: next ? points / next.costRP : 1, tone: next && points < next.costRP ? 'info' : 'pos',
+      tip: next ? points >= next.costRP ? `Ya puedes investigar ${next.name}.` : `Faltan ${next.costRP - points} puntos para ${next.name}. Los dan las torres de tecnología, la universidad y el instituto.` : 'Todo investigado.',
+    }, [
+      ...(pending.length ? [
+        this.group('Por investigar'), ...pending.map(line),
+        // Con puntos de sobra para todo lo que falta, pagar por más sería tirar el dinero
+        ...(points >= pending.reduce((sum, t) => sum + t.costRP, 0) ? [] : [this.row({
+          icon: '🤝', title: 'Patrocinio de la Empresa', sub: `+${CONFIG.ECONOMY.SPONSOR.POINTS} puntos. Cada vez cuesta más`, value: money(cost),
+          actions: [{ do: 'sponsor', label: 'Pagar', disabled: sim.economy.corporateFunds < cost }],
+        })]),
+      ] : []),
+      ...(done.length ? [this.group('Investigadas'), ...done.map(line)] : []),
+    ]);
+  }
+
+  _damage() {
+    const { grid } = this.game;
+    let count = 0;
+    let cost = 0;
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
         const t = grid.tiles[gy][gx];
         if (t && t.building && t.building.isRoot && t.damage > 0) {
-          damaged++;
-          repairCost += Math.round(t.damage * 1.5);
+          count++;
+          cost += Math.round(t.damage * 1.5);
         }
       }
     }
+    return { count, cost };
+  }
 
+  _risk(s) {
+    const { simulation: sim, disasters, grid } = this.game;
+    const damage = this._damage();
     const pressure = Math.round(disasters.pressure || 0);
     const season = sim.season || Calendar.seasonForDay(sim.day);
-    const weights = season.disasterWeights;
-    const totalW = Object.values(weights).reduce((acc, w) => acc + w, 0) || 1;
-    const likeliest = Object.entries(weights).sort((a, b) => b[1] - a[1])[0][0];
-    let status = '🟢 Sin amenazas activas';
-    if (disasters.activeDisaster) status = `🔴 En curso: ${disasters.activeDisaster.name}`;
-    else if (disasters.warning) status = `🟠 Alerta: ${disasters.warning.disaster.name} en ${disasters.warning.countdown} días`;
-
-    const feat = this.feat(`${pressure}%`, 'Presión geoclimática', [
-      status,
-      `${season.icon} ${season.name}: más probable ${DISASTER_INFO[likeliest].name.toLowerCase()}`,
-    ], this.meter(pressure / 100, 'warm'));
-
-    const defenses = Object.values(this.game.research.techs).filter((t) => t.category === 'disaster');
-    const history = disasters.history.slice(-4).reverse();
-
-    const cards = [
-      this.card({
-        icon: '🛠️', title: 'Daños en la ciudad', sub: 'Reparación inmediata', color: damaged ? '#b91c1c' : '#16a34a',
-        rows: [['Edificios dañados', damaged, damaged ? 'neg' : 'pos'], ['Coste estimado', money(repairCost)]],
-        footer: `<div class="hub-card-foot"><span>🏛️ Estado</span>
-          <button class="hub-btn" data-action="repair" ${damaged ? '' : 'disabled'}>Reparar todo</button></div>`,
+    const weights = Object.entries(season.disasterWeights).sort((a, b) => b[1] - a[1]);
+    const total = weights.reduce((acc, [, w]) => acc + w, 0) || 1;
+    const now = disasters.activeDisaster;
+    const warn = disasters.warning;
+    const past = disasters.history.slice(-3).reverse();
+    const side = grid.unlockedSize;
+    const next = grid.nextExpansion();
+    const cost = sim.expansionCost();
+    const eco = sim.economy;
+    return this.section(s, {
+      value: now ? 'Ahora' : warn ? days(warn.countdown) : `${pressure}%`, meta: now ? now.name : warn ? `para: ${warn.disaster.name}` : 'riesgo de catástrofe', ratio: now || warn ? 1 : pressure / 100,
+      tone: now || warn ? 'neg' : toneOf(pressure < 40, pressure < 75),
+      tip: damage.count ? 'Repara lo dañado antes de que llegue otra.' : `En ${season.name.toLowerCase()} lo más probable: ${DISASTER_INFO[weights[0][0]].name.toLowerCase()}.`,
+    }, [
+      this.group('Terreno', `${side}×${side} casillas`),
+      next ? this.row({
+        icon: '🗺️', title: `Ampliar a ${next.size}×${next.size}`, sub: `Todo lo paga el Estado, o a medias con la Empresa (${money(cost / 2)} cada uno)`, value: money(cost),
+        actions: [
+          { do: 'expand', shared: false, label: 'Comprar', disabled: eco.stateFunds < cost },
+          { do: 'expand', shared: true, label: 'A medias', alt: 'alt', disabled: eco.stateFunds < cost / 2 || eco.corporateFunds < cost / 2 },
+        ],
+      }) : this.row({ icon: '🏆', title: 'Mapa al tamaño máximo', tone: 'pos' }),
+      this.group('Daños'),
+      this.row({
+        icon: '🛠️', title: 'Edificios dañados', sub: damage.count ? 'Lo paga el Estado' : 'Ninguno', value: damage.count, tone: damage.count ? 'neg' : 'pos',
+        actions: damage.count ? [{ do: 'repair', label: `Reparar ${money(damage.cost)}` }] : [],
       }),
-      this.card({
-        icon: '🎲', title: 'Riesgo por estación', sub: `${season.icon} ${season.name}`, color: '#7c2d12',
-        rows: Object.entries(weights).map(([type, w]) => [`${DISASTER_INFO[type].icon} ${DISASTER_INFO[type].name}`, `${Math.round((w / totalW) * 100)}%`]),
-      }),
-      this.card({
-        icon: '🛡️', title: 'Defensas investigadas', sub: 'Desde Ciencia', color: '#0f766e',
-        rows: defenses.map((t) => [`${t.icon} ${t.name}`, t.unlocked ? '✅' : '—', t.unlocked ? 'pos' : '']),
-      }),
-      this.card({
-        icon: '📜', title: 'Historial', sub: `${disasters.history.length} eventos`, color: '#334155',
-        rows: history.length
-          ? history.map((h) => [`${(DISASTER_INFO[h.type] || {}).icon || '⚠️'} ${h.name}`, `Día ${h.day}`])
-          : [['Sin catástrofes registradas', '—']],
-      }),
-    ];
-    return this.section(s, feat, cards);
+      this.group(`Qué puede pasar en ${season.name.toLowerCase()}`),
+      ...weights.map(([type, w]) => this.row({ icon: DISASTER_INFO[type].icon, title: DISASTER_INFO[type].name, value: `${Math.round((w / total) * 100)}%`, ratio: w / total, tone: 'warn' })),
+      ...(past.length ? [this.group('Últimas catástrofes'), ...past.map((h) => this.row({ icon: (DISASTER_INFO[h.type] || {}).icon || '⚠️', title: h.name, value: `Día ${h.day}` }))] : []),
+    ]);
   }
 }

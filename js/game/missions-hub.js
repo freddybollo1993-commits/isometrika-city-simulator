@@ -8,7 +8,7 @@ import { MISSIONS } from './missions.js';
 const rewardText = (r) => [
   r.state ? `🏛️ ${money(r.state)}` : '',
   r.corp ? `💼 ${money(r.corp)}` : '',
-  r.rp ? `🔬 ${r.rp} RP` : '',
+  r.rp ? `🔬 ${r.rp} de ciencia` : '',
 ].filter(Boolean).join(' · ');
 
 export class MissionsHub extends FullscreenHub {
@@ -16,8 +16,8 @@ export class MissionsHub extends FullscreenHub {
     super(game, ui, {
       title: 'MISIONES',
       sections: [
-        { id: 'current', icon: '🎯', name: 'En curso', feat: 'linear-gradient(160deg, #fbbf24 0%, #b45309 55%, #2a1605 100%)' },
-        { id: 'done', icon: '🏆', name: 'Logros', feat: 'linear-gradient(160deg, #4ade80 0%, #15803d 55%, #052e14 100%)' },
+        { id: 'current', icon: '🎯', name: 'En curso' },
+        { id: 'done', icon: '🏆', name: 'Logros' },
       ],
     });
     const btn = document.getElementById('btn-open-missions');
@@ -52,42 +52,28 @@ export class MissionsHub extends FullscreenHub {
     const done = this.ms.completed.length;
     const claimable = this.ms.claimable();
     const active = this.ms.active();
-    const feat = this.feat(`${done}/${MISSIONS.length}`, 'misiones cumplidas', [
-      claimable.length ? `🎁 ${claimable.length} premios por reclamar` : '🎯 Cumple las misiones en curso para desbloquear las siguientes',
-      `Premios ajustados a la dificultad ${this.game.simulation.difficulty.icon} ${this.game.simulation.difficulty.name}`,
-    ], this.meter(done / MISSIONS.length));
-
-    const cards = [
-      ...claimable.map((m) => this.card({
-        icon: m.icon, title: m.title, sub: '¡Cumplida!', color: '#15803d', state: 'on',
-        chips: [['🎁 Premio listo', 'pos']],
-        desc: m.desc,
-        footer: `<div class="hub-card-foot"><span>${rewardText(this.ms.rewardOf(m))}</span>
-          <button class="hub-btn" data-action="claim" data-id="${m.id}">Reclamar</button></div>`,
-      })),
-      ...active.map((m) => {
+    return this.section(s, {
+      value: `${done}/${MISSIONS.length}`, meta: 'misiones cumplidas', ratio: done / MISSIONS.length, tone: 'pos',
+      tip: claimable.length ? `Tienes ${claimable.length === 1 ? 'un premio' : `${claimable.length} premios`} por recoger.` : active.length ? `A continuación: ${active[0].desc.toLowerCase()}.` : 'Las has cumplido todas.',
+    }, [
+      ...(claimable.length ? [this.group('Premios por recoger'), ...claimable.map((m) => this.row({
+        icon: m.icon, title: m.title, sub: rewardText(this.ms.rewardOf(m)), value: '✓', tone: 'pos', state: 'on', actions: [{ do: 'claim', id: m.id, label: 'Recoger' }],
+      }))] : []),
+      ...(active.length ? [this.group('En curso'), ...active.map((m) => {
         const p = this.ms.progress(m);
-        return this.card({
-          icon: m.icon, title: m.title, sub: m.desc, color: '#b45309',
-          rows: [['Progreso', `${p} / ${m.goal}`]],
-          footer: `${this.meter(p / m.goal)}<div class="hub-card-foot"><span>Premio</span><strong>${rewardText(this.ms.rewardOf(m))}</strong></div>`,
-        });
-      }),
-    ];
-    if (!cards.length) cards.push(this.card({ icon: '🏆', title: '¡Todas cumplidas!', sub: 'Eres un alcalde legendario', color: '#15803d' }));
-    return this.section(s, feat, cards);
+        return this.row({ icon: m.icon, title: m.desc, sub: `Premio: ${rewardText(this.ms.rewardOf(m))}`, value: `${p}/${m.goal}`, ratio: p / m.goal, tone: 'info' });
+      })] : []),
+    ]);
   }
 
   _done(s) {
     const claimed = MISSIONS.filter((m) => this.ms.claimed.includes(m.id));
-    const next = MISSIONS.filter((m) => !this.ms.completed.includes(m.id)).slice(3, 6);
-    const feat = this.feat(`${claimed.length}`, 'logros conseguidos', [
-      next.length ? `Próximas: ${next.map((m) => m.icon).join(' ')}` : 'No quedan misiones por desbloquear',
-      'Las misiones se desbloquean en orden',
-    ]);
-    const cards = claimed.length
-      ? claimed.map((m) => this.card({ icon: m.icon, title: m.title, sub: m.desc, color: '#15803d', chips: [['✅ Conseguido', 'pos']] }))
-      : [this.card({ icon: '📭', title: 'Aún sin logros', sub: 'Reclama tu primer premio en «En curso»', color: '#334155' })];
-    return this.section(s, feat, cards);
+    const left = MISSIONS.length - this.ms.completed.length;
+    return this.section(s, {
+      value: `${claimed.length}`, meta: 'logros conseguidos', ratio: claimed.length / MISSIONS.length, tone: 'pos',
+      tip: left ? `${left === 1 ? 'Queda una misión' : `Quedan ${left} misiones`} por cumplir.` : 'Has conseguido todos los logros.',
+    }, claimed.length
+      ? claimed.map((m) => this.row({ icon: m.icon, title: m.title, sub: m.desc, value: '✓', tone: 'pos', state: 'on' }))
+      : [this.row({ icon: '📭', title: 'Aún no hay logros', sub: 'Recoge tu primer premio en «En curso»' })]);
   }
 }

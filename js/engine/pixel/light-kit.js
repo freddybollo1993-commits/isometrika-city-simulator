@@ -32,6 +32,38 @@ const TOP = 3;
 /** ¿Es cristal de día? (azules claros de las ventanas; los azules intensos son pintura) */
 const isBlue = (r, g, b) => r >= 78 && b > 140 && g > r + 14 && b > g + 8 && b - r > 36 && b - r < 122;
 
+/** Cristales de noche: encendidos y apagados (tonos de los kits de edificios). */
+/** Oscurecido de los muros cortina en la cara derecha, la de sombra. */
+export const SHADED = 0.78;
+
+const NIGHT_PANES = new Set(['#fde68a', '#f5b94a', '#f5c96a', '#34456b', '#2a3856', '#334155', '#1e293b'].map((c) => parseInt(c.slice(1), 16)));
+
+/**
+ * Máscara de cristales de un edificio recién dibujado, antes de iluminarlo (1 por píxel real). Con la
+ * geometría apuntada solo cuentan las paredes grandes; sin ella, todo píxel con color de ventana. Las
+ * tiras de poca altura no son ventanas, sino cornisas y remates pintados de azul.
+ */
+export function paneMask(body, night = false) {
+  const { data, geo, pw, ph, S } = body;
+  const out = new Uint8Array(pw * ph);
+  for (let n = 0; n < out.length; n++) {
+    const i = n * 4;
+    if (data[i + 3] < 255) continue;
+    if (geo && geo[i + 3] !== LEFT && geo[i + 3] !== RIGHT) continue;
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    if (night ? NIGHT_PANES.has((r << 16) | (g << 8) | b) : isBlue(r, g, b)) out[n] = 1;
+  }
+  for (let x = 0; x < pw; x++) {
+    for (let y = 0; y < ph; y++) {
+      if (!out[y * pw + x]) continue;
+      const y0 = y;
+      while (y < ph && out[y * pw + x]) y++;
+      if (y - y0 < 2 * S) for (let q = y0; q < y; q++) out[q * pw + x] = 0;
+    }
+  }
+  return out;
+}
+
 export function relight(out, p = {}) {
   const { body, ground, S } = out;
   if (!body.geo) return out;
@@ -45,7 +77,7 @@ export function relight(out, p = {}) {
   const same = (i, j) => src[i] === src[j] && src[i + 1] === src[j + 1] && src[i + 2] === src[j + 2] && src[j + 3] > 0;
   // cristales de otro tono (bronce, verde): los declara cada edificio en body.panes
   const tinted = new Set();
-  for (const c of body.panes || []) for (const f of [1, 0.86, 0.88]) tinted.add((Math.round(c[0] * f) << 16) | (Math.round(c[1] * f) << 8) | Math.round(c[2] * f));
+  for (const c of body.panes || []) for (const f of [1, SHADED, 0.88]) tinted.add((Math.round(c[0] * f) << 16) | (Math.round(c[1] * f) << 8) | Math.round(c[2] * f));
   const isPane = (r, g, b) => isBlue(r, g, b) || (tinted.size > 0 && tinted.has((r << 16) | (g << 8) | b));
   const glints = []; // puntos donde la ventana puede destellar (ambient-life.js)
   let height = 1;
@@ -123,11 +155,11 @@ export function relight(out, p = {}) {
           // gran reflejo del cielo que cruza la fachada y destellos finos en algunas ventanas
           const d = a + z * 0.8;
           const wide = (((d - 6) % 38) + 38) % 38;
-          if (len > 9 && wide < 8) put(i, SKY, sunny ? 0.32 : 0.22);
+          if (len > 9 && wide < 8) put(i, SKY, sunny ? 0.3 : 0.08);
           if (len < 9) continue;
           const cell = Math.floor(d / 13);
           const r = d - cell * 13 - hash01(cell, 5, seed + 51) * 5;
-          if (hash01(cell, Math.floor(z / 9), seed + 52) < (sunny ? 0.42 : 0.28)) {
+          if (hash01(cell, Math.floor(z / 9), seed + 52) < (sunny ? 0.34 : 0.1)) {
             if (r > 2 && r < 3.7) {
               put(i, SHINE, sunny ? 0.85 : 0.5);
               if (sunny && q === y0 + (len >> 2) && hash01(x, y, seed + 53) < 0.1 && glints.length < 12) glints.push({ x: (x + 0.5) / S - out.ox, y: (q + 0.5) / S - out.oy });

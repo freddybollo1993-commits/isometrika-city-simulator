@@ -24,7 +24,7 @@ function ago(ms) {
 
 const EVENTS = {
   quiebra: '💸 El Estado entra en quiebra', recuperacion: '💚 Sale de la quiebra', exigencia: '📢 Exigencia sin atender', mision: '🎯 Misión cumplida',
-  multa: '🕵️ Multa del inspector', criatura: '✅ Criatura contenida', rescate: '🚁 Rescate de la región', crisis: '🌊 Gran crisis',
+  informe: '🐞 Informe del jugador', multa: '🕵️ Multa del inspector', criatura: '✅ Criatura contenida', rescate: '🚁 Rescate de la región', crisis: '🌊 Gran crisis',
 };
 
 async function api(path) {

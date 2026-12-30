@@ -63,6 +63,7 @@ MODELS.tractor = { machine: 'tractor', span: [-5, 5.7, 3], HL: 6, HW: 3.6, wheel
 MODELS.tractortrailer = { ...MODELS.tractor, span: [-15.2, 5.7, 2.8], HL: 15.5, trailer: true };
 MODELS.combine = { machine: 'combine', span: [-8, 4, 3.4], HL: 9.4, HW: 7.4, wheels: [], r: 1, top: 9 };
 MODELS.dumper = { machine: 'dumper', HL: 8, HW: 4, wheels: [], r: 1, top: 7 };
+MODELS.mixer = { machine: 'mixer', span: [-8.6, 8.8, 3], HL: 9.4, HW: 3.4, wheels: [], r: 1, top: 8 };
 MODELS.logtruck = { machine: 'logs', HL: 9, HW: 3.4, wheels: [], r: 1, top: 7 };
 MODELS.excavator = { machine: 'excavator', span: [-5.2, 4, 3.8], HL: 15, HW: 4.6, wheels: [], r: 1, top: 7 };
 
@@ -185,6 +186,29 @@ function machineSolids(m, o) {
       return h.grain < 0.24 ? -1 : null;
     }, 0);
     for (const a of [-7.6, 2.4]) add('#4b5563', (A, C, Z) => Math.max(Math.abs(A - a) - 0.3, Math.abs(Math.abs(C) - 3) - 0.25, Z - 6.4, 2 - Z), null, 0);
+    lamp(8.7, 2.2, 3.4);
+  } else if (m.machine === 'mixer') {
+    // hormigonera: cuba inclinada con su espiral, tolva atrás y canaleta de vertido
+    for (const a of [6, -3.6, -6.6]) wheels(a, 2.6, 1.6, 1.1, '#e5e7eb');
+    slab('#3b4250', -8.6, 8, 1.8, 1.7, 3, 0.2);
+    slab('paint', 4, 8.8, 3, 1.8, 5, 0.7, (A, C, Z, n) => (n[0] > 0.6 && Math.abs(C) < 1.6 && Z > 2.4 && Z < 4.2 ? (Math.round(Z * 3) % 2 ? hex('#1f2430') : hex('#6b7280')) : null));
+    cabin(4.3, 7.8, 2.5, 5, 8);
+    const [q0, q1] = [[3.4, 5.2], [-7.4, 7.4]];
+    const len = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
+    const [da, dz] = [(q1[0] - q0[0]) / len, (q1[1] - q0[1]) / len];
+    const along = (A, Z) => (A - q0[0]) * da + (Z - q0[1]) * dz;
+    add('#eef1f5', (A, C, Z) => {
+      const t = along(A, Z);
+      const k = t / len;
+      const r = k < 0.42 ? 2 + 1.3 * Math.sin((Math.max(0, k) / 0.42) * Math.PI / 2) : 3.3 - 1.9 * ((k - 0.42) / 0.58) ** 1.5;
+      return Math.max(Math.hypot(C, (A - q0[0]) * -dz + (Z - q0[1]) * da) - r, -t, t - len) * 0.8;
+    }, (A, C, Z) => {
+      const ang = Math.atan2(C, (A - q0[0]) * -dz + (Z - q0[1]) * da) / (Math.PI * 2);
+      return (((along(A, Z) / 4.4 + ang) % 1) + 1) % 1 < 0.3 ? hex('#f07a1f') : null;
+    });
+    slab('#6b7280', -8.4, -6.4, 1.3, 7.6, 9.2, 0.3);
+    add('#94a3b8', tube([-7.6, 0, 5.6], [-9, 1.2, 2.6], 0.6), null, 0);
+    for (const c of [-1, 1]) add('#3b4250', tube([-6, c * 1.8, 2.8], [-6.4, c * 1.1, 6], 0.35), null, 0);
     lamp(8.7, 2.2, 3.4);
   } else if (m.machine === 'excavator') {
     for (const c of [-1, 1]) add('#2b313b', (A, C, Z) => Math.max(Math.hypot(Math.max(0, Math.abs(A) - 4), Z - 1.5) - 1.5, Math.abs(C - c * 3) - 1.1), (A, C, Z, n) => {
@@ -597,23 +621,24 @@ export function renderCarModel(o) {
 /** Sombra proyectada en la calzada y, de noche, el haz de los faros y el resplandor de los pilotos. */
 function groundLight(pc, m, at, night) {
   const S = pc.S;
-  const { HL, HW } = m;
+  // lo que ocupa de verdad: el remolque va detrás y el brazo de la excavadora no pisa el suelo
+  const [back, HL, HW] = m.span || [-m.HL, m.HL, m.HW];
   for (let py = 0; py < pc.ph; py++) {
     for (let px = 0; px < pc.pw; px++) {
       if (pc.isOpaquePhys(px, py)) continue;
       const X = (px + 0.5) / S - OX;
       const Y = (py + 0.5) / S - OY;
       const [A, C] = at(X, Y, 0);
-      const inside = (a, c, g) => Math.max(Math.abs(a) - HL - g, Math.abs(c) - HW - g) < 0;
+      const inside = (a, c, g) => Math.max(back - a - g, a - HL - g, Math.abs(c) - HW - g) < 0;
       if (night) {
         const d = A - HL;
         const spread = HW * 0.75 + d * 0.28;
-        if (d > 0 && d < 10 && Math.abs(C) < spread) {
-          const k = (1 - d / 10) * (Math.abs(Math.abs(C) - HW * 0.6) < 1.1 ? 1 : 0.65);
-          pc.setPhys(px, py, [255, 240, 186, Math.round(110 * k / 14) * 14]);
+        if (d > 0 && d < 15 && Math.abs(C) < spread) {
+          const k = (1 - d / 15) * (Math.abs(Math.abs(C) - HW * 0.6) < 1.1 ? 1 : 0.65);
+          pc.setPhys(px, py, [255, 240, 186, Math.round(154 * k / 22) * 22]);
           continue;
         }
-        if (A < -HL && A > -HL - 2.4 && Math.abs(C) < HW) { pc.setPhys(px, py, [255, 70, 70, 56]); continue; }
+        if (A < back && A > back - 3.4 && Math.abs(C) < HW) { pc.setPhys(px, py, [255, 70, 70, A > back - 1.8 ? 110 : 60]); continue; }
       }
       if (inside(A, C, 0.25)) { pc.setPhys(px, py, [14, 18, 40, 120]); continue; }
       if (night) continue;

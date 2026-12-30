@@ -13,7 +13,7 @@
  */
 
 import { PixelCanvas, hex, mix, ramp, hash01 } from './pixel-canvas.js';
-import { createLotKit, WHITE, PAVE, SNOW, STEEL, WOOD } from './lot-kit.js';
+import { createLotKit, WHITE, PAVE, SNOW, STEEL, WOOD, CAR_COLORS } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 import { createParkKit } from './park-kit.js';
 
@@ -87,6 +87,7 @@ export function renderTerminal(o) {
   fl(2.68, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(2.7, 2.76, 2.1, 2.46, tactile);
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIOS
@@ -282,6 +283,7 @@ export function renderTerminal(o) {
     }
   }
   if (taxi && runs) kit.car(2.38, 2.42, '#facc15', true); // taxi
+  if (lotDesign === 3) for (let i = 0; i < 4; i++) if (hash01(o.seed || 0, i, 77) < 0.6) kit.car(2.36, 0.31 + i * 0.38, CAR_COLORS[Math.floor(hash01(o.seed || 0, i, 78) * CAR_COLORS.length)]);
   ck.people(1.18, 1.42, 0.25, 1.8, tier2 ? 6 : 4, 1);
   if (lotDesign === 1) {
     // bicicletas compartidas

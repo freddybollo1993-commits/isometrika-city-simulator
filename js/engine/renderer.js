@@ -13,14 +13,26 @@ import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderCreature } from './pixel/creature-model.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Preferences } from '../game/preferences.js';
-import { DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { nightGlow } from './pixel/night-glow.js';
+import { wildOffset, isNight, shutNow, DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
+import { polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, puffColor, fireLift, FLAME } from './pixel/effects-art.js';
 
 const PIXEL_CACHE = 160; // imágenes de pixel art guardadas (dos lienzos cada una)
 const PIXEL_BAKE_MS = 8; // tiempo máximo de horneado por fotograma (siempre se permite uno)
+
+/** Halo de las luces de un dibujo, listo para sumarse (night-glow.js). */
+function glowCanvas(glow) {
+  if (!glow) return null;
+  const c = document.createElement('canvas');
+  c.width = glow.w;
+  c.height = glow.h;
+  c.getContext('2d').putImageData(new ImageData(glow.data, glow.w, glow.h), 0, 0);
+  return { canvas: c, margin: glow.margin };
+}
 
 export class Renderer {
   constructor(canvas, ctx) {
@@ -44,13 +56,13 @@ export class Renderer {
    */
   _pixelEntry(building, def, gx, gy, dayProgress) {
     const variant = building.variant !== undefined ? building.variant : variantAt(def, gx, gy);
-    const sig = `${def.id}|${variant}|${building.level || 1}|${building.rotation || 0}|${dayProgress >= 0.78 ? 1 : 0}|${building.closed ? 1 : 0}${building.suspended ? 1 : 0}|${building.zone ? `z${building.zone.seed}:${building.w}x${building.h}` : ''}|${pixelKey(building, this.season.key, this.detailS)}`;
+    const sig = `${def.id}|${variant}|${building.level || 1}|${building.rotation || 0}|${isNight(dayProgress) ? 1 : 0}${shutNow({ ...building, gx, gy }, def, dayProgress) ? 'x' : ''}|${building.closed ? 1 : 0}${building.suspended ? 1 : 0}|${building.zone ? `z${building.zone.seed}:${building.w}x${building.h}` : ''}|${pixelKey(building, this.season.key, this.detailS)}`;
     return this._pixelCached(sig, `${gx},${gy}`, () => pixelJob({ ...building, gx, gy }, def, dayProgress, this.season.look, this.detailS));
   }
 
   /** Árbol suelto del mapa en pixel art (sin suelo propio: el terreno ya está debajo). */
-  _treeEntry(gx, gy) {
-    return this._pixelCached(wildTreeKey(gx, gy, this.season.key, this.detailS), `t${gx},${gy}`, () => wildTreeJob(gx, gy, this.season.look, this.detailS));
+  _treeEntry(gx, gy, deco) {
+    return this._pixelCached(wildTreeKey(gx, gy, deco, this.season.key, this.detailS), `t${gx},${gy}`, () => wildTreeJob(gx, gy, deco, this.season.look, this.detailS));
   }
 
   _pixelCached(sig, cell, job) {
@@ -59,7 +71,7 @@ export class Renderer {
       if (this.pixelBaked > 0 && performance.now() > this.pixelDeadline) return this.pixelLast.get(cell) || null;
       this.pixelBaked++;
       const out = renderPixelJob(job());
-      e = { ground: out.ground.toCanvas(), body: out.body.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H, emitters: out.emitters || [] };
+      e = { S: out.S, ground: out.ground.toCanvas(), body: out.body.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H, emitters: out.emitters || [], glow: glowCanvas(out.glow) };
       this.pixelCache.set(sig, e);
       if (this.pixelCache.size > PIXEL_CACHE) this.pixelCache.delete(this.pixelCache.keys().next().value);
     }
@@ -172,14 +184,15 @@ export class Renderer {
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
         const tile = grid.tiles[gy][gx];
-        if ((tile.building && tile.building.isRoot) || (!tile.building && tile.deco === 'tree') || tile.flooded || tile.onFire) {
+        if ((tile.building && tile.building.isRoot) || (!tile.building && tile.deco) || tile.flooded || tile.onFire) {
           const size = tile.building && tile.building.isRoot ? (tile.building.size || 1) : 1;
           drawables.push({ gx, gy, depth: gx + gy + size - 1 });
         }
       }
     }
     // coches y peatones, ordenados con los edificios (un edificio tapa al coche que pasa por detrás)
-    for (const agent of grid.vehicles || []) drawables.push({ agent, depth: agent.px + agent.py - 0.125 });
+    for (const agent of grid.vehicles || []) if (!agent.inside) drawables.push({ agent, depth: agent.z === undefined ? agent.px + agent.py - 0.125 : agent.z / 4 });
+    this._signals(grid, camera, w, h, drawables);
     this._creatures(ctx, grid, sim, drawables);
     drawables.sort((a, b) => a.depth - b.depth);
 
@@ -213,16 +226,19 @@ export class Renderer {
       pixelFrame.set(`${gx},${gy}`, e);
     }
 
-    const night = dayProgress >= 0.78;
-    for (const { gx, gy, agent, image } of drawables) {
+    const night = isNight(dayProgress);
+    const glows = []; // halos de esta escena, en coordenadas de mundo
+    const addGlow = (e, x, y) => { if (e && e.glow) glows.push({ canvas: e.glow.canvas, x: x - e.ox - e.glow.margin, y: y - e.oy - e.glow.margin }); };
+    for (const { gx, gy, agent, image, halo } of drawables) {
       if (image) {
+        if (halo && night) glows.push(halo);
         ctx.globalAlpha = image.alpha;
         ctx.drawImage(image.canvas, image.x, image.y, image.W, image.H);
         ctx.globalAlpha = 1;
         continue;
       }
       if (agent) {
-        this._drawAgent(ctx, agent, night);
+        addGlow(this._drawAgent(ctx, agent, night), agent.x, agent.y);
         continue;
       }
       {
@@ -232,6 +248,7 @@ export class Renderer {
         // Si hay edificio y es celda raíz, dibujarlo
         const pe = pixelFrame.get(`${gx},${gy}`);
         if (pe) {
+          addGlow(pe, iso.x, iso.y);
           // Volumen en pixel art: el estado (cerrado, sin servicio) ya va dibujado; solo se aplica la transparencia
           const fade = this._fadeAlpha.get(`b${gx},${gy}`);
           ctx.save();
@@ -278,11 +295,12 @@ export class Renderer {
               this.drawConstructionBar(ctx, tile.building, gx, gy, window.gameInstance.constructionProgress(tile.building));
             }
           }
-        } else if (tile.deco === 'tree') {
-          const te = this._treeEntry(gx, gy);
+        } else if (tile.deco) {
+          const te = this._treeEntry(gx, gy, tile.deco);
           if (te) {
-            ctx.drawImage(te.ground, iso.x - te.ox, iso.y - te.oy, te.W, te.H);
-            ctx.drawImage(te.body, iso.x - te.ox, iso.y - te.oy, te.W, te.H);
+            const [jx, jy] = wildOffset(gx, gy);
+            ctx.drawImage(te.ground, iso.x + jx - te.ox, iso.y + jy - te.oy, te.W, te.H);
+            ctx.drawImage(te.body, iso.x + jx - te.ox, iso.y + jy - te.oy, te.W, te.H);
           }
         }
 
@@ -314,7 +332,7 @@ export class Renderer {
     this.renderAtmosphericOverlay(ctx, disasters, w, h);
 
     // 6. Ciclo solar fluido (Día / Atardecer dorado / Noche suave)
-    this.renderSolarCycle(ctx, dayProgress, w, h);
+    this.renderSolarCycle(ctx, dayProgress, w, h, camera, glows);
   }
 
   /**
@@ -618,7 +636,7 @@ export class Renderer {
 
     const floors = def.floors ? def.floors[Math.min(level, def.floors.length) - 1] : 1;
     const fp = def.floorPx || 14;
-    const night = this.currentDayProgress >= 0.78;
+    const night = isNight(this.currentDayProgress);
     const doorSide = odd ? 'L' : 'R';
     const winSide = odd ? 'R' : 'L';
 
@@ -698,7 +716,7 @@ export class Renderer {
     const d = design || { windows: 'cols', crown: 'garden', glass: '#bae6fd' };
     const fp = def.floorPx || 12;
     const floors = def.floors ? def.floors[Math.min(level, def.floors.length) - 1] : Math.round(h / fp);
-    const night = this.currentDayProgress >= 0.78;
+    const night = isNight(this.currentDayProgress);
     const color = (f, i, s) => (night && ((f * 7 + i * 13 + s * 5) % 3 !== 0) ? '#fef08a' : d.glass);
 
     ['L', 'R'].forEach((side, s) => {
@@ -999,7 +1017,7 @@ export class Renderer {
     };
     const rect = (u0, v0, u1, v1, fill, stroke) => poly([P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)], fill, stroke);
     const stage = this.zoneStage(building);
-    const night = this.currentDayProgress >= 0.75;
+    const night = isNight(this.currentDayProgress);
 
     // Suelo: tierra al empezar la obra y césped después, con borde de piedra
     rect(0, 0, z.w, z.h, stage < 1 ? '#b09274' : '#86c995', '#d6d3d1');
@@ -1265,14 +1283,14 @@ export class Renderer {
       ctx.fillStyle = '#475569';
       ctx.fillRect(x - 1.5, y - 18, 3, 20);
 
-      const isNight = this.currentDayProgress >= 0.75;
+      const dark = isNight(this.currentDayProgress);
       ctx.beginPath();
       ctx.arc(x, y - 18, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = isNight ? '#fef08a' : '#cbd5e1';
+      ctx.fillStyle = dark ? '#fef08a' : '#cbd5e1';
       ctx.fill();
 
       // Aura de luz nocturna proyectada sobre el suelo
-      if (isNight) {
+      if (dark) {
         ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
         ctx.beginPath();
         ctx.ellipse(x, y + 2, 14, 7, 0, 0, Math.PI * 2);
@@ -1553,7 +1571,7 @@ export class Renderer {
 
     // Vivienda Social Subvencionada (2x2)
     if (def.socialHousing) {
-      const isNightSocial = this.currentDayProgress >= 0.78;
+      const isNightSocial = isNight(this.currentDayProgress);
       ctx.fillStyle = isNightSocial ? '#fef08a' : 'rgba(254, 215, 170, 0.9)';
       for (let floor = 10; floor < h - 8; floor += 10) {
         ctx.fillRect(x - 22, y - floor, 9, 5);
@@ -2013,8 +2031,8 @@ export class Renderer {
     this.pieceCache = this.pieceCache || new Map();
     const game = window.gameInstance;
     const stopped = sim.isPaused || sim.speed === 0;
-    const night = this.currentDayProgress >= 0.78;
-    const actors = this.beasts.update(stopped ? 0 : (this.frameScale || 1) / 60, { grid, threats: sim.threats, crisis: sim.crisis, daySeconds: ((game && game.currentTickInterval) || 10000) / 1000 });
+    const night = isNight(this.currentDayProgress);
+    const actors = this.beasts.update(stopped ? 0 : (this.frameScale || 1) / 60, { grid, threats: sim.threats, crisis: sim.crisis, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
     this.beastTurn = (this.beastTurn || 0) + 1;
     for (const a of actors) {
       const [job] = creatureJobs(a, night, 1);
@@ -2047,6 +2065,31 @@ export class Renderer {
     }
   }
 
+  /** Semáforos a la vista con la luz que toca (signals.js), ordenados por profundidad con coches y peatones. */
+  _signals(grid, camera, w, h, drawables) {
+    for (const { gx, gy, mask } of grid.junctions || []) {
+      const iso = IsoMath.gridToIso(gx, gy);
+      const [sx, sy] = [iso.x * camera.zoom + camera.x, iso.y * camera.zoom + camera.y];
+      const m = 40 * camera.zoom;
+      if (sx < -m || sx > w + m || sy < -m || sy > h + m) continue;
+      for (const pole of polesOf(mask)) {
+        const light = lightOf(gx, gy, pole.axis);
+        const foot = footOf(pole);
+        const p = signalPost(light, this.detailS >= 4 ? 4 : 1, pole.arm);
+        const glow = glowAt(light, pole.arm);
+        const [x, y] = [iso.x + foot.x, iso.y + foot.y];
+        const strip = signalLine(light, this.detailS >= 4 ? 4 : 1, pole.arm);
+        const at = lineOf(pole);
+        drawables.push({ depth: gx + gy + at.depth - 1, image: { canvas: strip.canvas, x: iso.x + at.x - strip.ox, y: iso.y + at.y - strip.oy, W: strip.w, H: strip.h, alpha: 1 }, halo: !covered(grid.vehicles, gx, gy, at) && { canvas: strip.canvas, x: iso.x + at.x - strip.ox, y: iso.y + at.y - strip.oy, W: strip.w, H: strip.h } });
+        drawables.push({
+          depth: gx + gy + foot.depth - 0.125,
+          image: { canvas: p.canvas, x: x - p.ox, y: y - p.oy, W: p.w, H: p.h, alpha: 1 },
+          halo: { canvas: signalGlow(light), x: x + glow.x - 7, y: y + glow.y - 7 },
+        });
+      }
+    }
+  }
+
   _drawAgent(ctx, a, night) {
     this.agentCache = this.agentCache || new Map();
     if (this.agentCache.size > 500) this.agentCache.clear();
@@ -2061,10 +2104,13 @@ export class Renderer {
     if (!e) {
       if (a.kind === 'car' && S > 1) this.agentFrame = this.animationTick;
       const out = renderAgent(a, night, this.season.look, S);
-      e = { canvas: out.canvas.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H };
+      e = { canvas: out.canvas.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H, glow: night && a.kind === 'car' && a.state !== 'parked' ? glowCanvas(nightGlow([out.canvas])) : null };
       this.agentCache.set(key, e);
     }
+    if (a.alpha !== undefined && a.alpha < 1) ctx.globalAlpha = a.alpha; // baja por la rampa del garaje
     ctx.drawImage(e.canvas, a.x - e.ox, a.y - e.oy, e.W, e.H);
+    ctx.globalAlpha = 1;
+    return e;
   }
 
   updateAndRenderParticles(ctx) {
@@ -2111,13 +2157,25 @@ export class Renderer {
     }
   }
 
-  /** Velo de color según la hora del día. */
-  renderSolarCycle(ctx, dayProgress, w, h) {
+  /** Color del cielo según la hora; de noche oscurece la ciudad y suma encima los halos de las luces. */
+  renderSolarCycle(ctx, dayProgress, w, h, camera, glows) {
     const sky = skyTint(dayProgress);
     if (!sky) return;
     ctx.globalAlpha = sky.alpha;
     ctx.fillStyle = `#${sky.color.toString(16).padStart(6, '0')}`;
+    if (sky.night) ctx.globalCompositeOperation = 'multiply';
     ctx.fillRect(0, 0, w, h);
+    if (sky.night && glows.length) {
+      ctx.save();
+      ctx.translate(camera.x + camera.shakeOffsetX, camera.y + camera.shakeOffsetY);
+      ctx.scale(camera.zoom, camera.zoom);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = sky.night;
+      ctx.imageSmoothingEnabled = false;
+      for (const g of glows) ctx.drawImage(g.canvas, g.x, g.y, g.W || g.canvas.width, g.H || g.canvas.height);
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
   }
 }

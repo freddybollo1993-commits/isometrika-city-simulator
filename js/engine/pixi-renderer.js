@@ -11,14 +11,18 @@
  * juego no note el cambio. Si el navegador no tiene WebGL, main.js usa el Renderer Canvas 2D.
  */
 
-import { Application, Container, Sprite, Texture, Graphics, Batcher } from '../vendor/pixi.min.mjs';
+import { Application, Container, Sprite, Texture, Graphics, Batcher, AlphaFilter, Rectangle } from '../vendor/pixi.min.mjs';
 import { CONFIG, variantAt } from '../game/config.js';
-import { PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { nightGlow } from './pixel/night-glow.js';
+import { polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
+import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { sways } from './pixel/landscape.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { TerrainHD } from './terrain-hd.js';
 import { AmbientLife } from './ambient-life.js';
 import { CityLife } from './city-life.js';
+import { StreetLight } from './street-light.js';
 import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
@@ -31,6 +35,8 @@ import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Renderer } from './renderer.js';
 import { placementFades, showsGhost, FADE } from './occlusion.js';
 
+const NO_OFFSET = [0, 0];
+const LOCKED_TINT = 0x8f9cb4; // vegetación de los terrenos sin comprar
 const BAKE_SCALE = 1.5; // Resolución de las imágenes horneadas (nitidez al hacer zoom)
 // Modo seguro (motor «WebGL 2 seguro»): en algunas GPU Adreno el sombreador de lotes con 16 texturas y
 // las subidas de texturas muy grandes provocan reinicios de la GPU («GL_GUILTY_CONTEXT_RESET»)
@@ -154,6 +160,12 @@ export class PixiRenderer {
     this.ghostLayer.addChild(this.ghostGraphics, this.ghostSprite);
     this.particleLayer = new Container();
     this.ambientLayer = new Container();
+    // hierba sin construir, para las luciérnagas (punto del mundo)
+    this._meadow = (x, y) => {
+      const { gx, gy } = IsoMath.isoToGrid(x, y);
+      const tile = this.qGrid && this.qGrid.tiles[Math.floor(gy)]?.[Math.floor(gx)];
+      return !!tile && tile.terrain === 'grass' && !tile.building;
+    };
     this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture });
     this.cityLife = new CityLife(this.objectLayer, { Sprite, Texture }); // vecinos de cada edificio, ordenados con ellos
     this.floodLayer = new Container(); // agua turbia de las inundaciones
@@ -173,9 +185,27 @@ export class PixiRenderer {
     this.agentSprites = []; // coches y peatones: van en objectLayer, ordenados con los edificios
     this.agentCache = new Map(); // clave de figura → { texture, ox, oy, S }
     this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.hazardLayer, this.objectLayer, this.floodLayer, this.fxLayer,
-      this.effectLayer, this.ghostLayer, this.particleLayer, this.ambientLayer);
+      this.effectLayer, this.ghostLayer, this.particleLayer);
     this.screenFx = new Graphics();
-    this.app.stage.addChild(this.world, this.screenFx);
+    // Noche: el cielo multiplica la ciudad y encima se suman los halos de ventanas, farolas y faros
+    this.nightSky = new Graphics();
+    this.nightSky.blendMode = 'multiply';
+    this.lightWorld = new Container(); // sigue a la cámara igual que `world`
+    this.glowLayer = new Container();
+    this.glowLayer.sortableChildren = true;
+    this.signalSprites = [];
+    this.signalTex = new Map();
+    // Los halos se juntan aparte, cada uno a su profundidad, y la silueta de cada edificio tapa los de detrás:
+    // así la farola de la calle de atrás no ilumina un tejado. El resultado se SUMA a la ciudad.
+    this.glowMix = new AlphaFilter({ blendMode: 'add', resolution: 'inherit' });
+    this.glowLayer.filterArea = new Rectangle();
+    this.agentGlows = [];
+    const shade = new Container(); // sombras y claridad de quien pasa junto a una luz
+    const lit = new Container();
+    this.streetLight = new StreetLight({ shade, lit }, { Sprite, Texture });
+    this.streetLayers = [shade, lit];
+    this.lightWorld.addChild(shade, this.glowLayer, lit, this.ambientLayer); // luciérnagas y copos, por encima de la oscuridad
+    this.app.stage.addChild(this.world, this.nightSky, this.lightWorld, this.screenFx);
 
     this._bakeSharedTextures();
     this.terrain = new TerrainBaker((r) => this._showTerrain(r));
@@ -341,10 +371,10 @@ export class PixiRenderer {
     const frame = animated ? Math.floor(this.animationTick / ANIM_STEP) % ANIM_FRAMES : 0;
     return [
       building.id, level, (building.rotation || 0) % 4, building.size || def.size || 1,
-      Math.round((building.damage || 0) / 5), (building.suspended || building.closed) ? 1 : building.construction ? 'obra' : 0,
+      Math.round((building.damage || 0) / 5), (building.suspended || building.closed) ? 1 : building.construction ? 'obra' : shutNow(building, def, dayProgress) ? 'x' : 0,
       building.zone ? `z${building.zone.seed}:${building.w}x${building.h}:${this.painter.zoneStage(building)}` : '',
       PIXEL_HOUSES.has(def.id) ? this._pixelKey(building) : '',
-      building.statusState || 'stable', arrow, dayProgress >= 0.78 ? 1 : 0, outage, building.roadMask || 0, building.variant || 0, frame,
+      building.statusState || 'stable', arrow, isNight(dayProgress) ? 1 : 0, outage, building.roadMask || 0, building.variant || 0, frame,
     ].join('|');
   }
 
@@ -372,7 +402,7 @@ export class PixiRenderer {
   }
 
   /** Entrada de caché a partir de las tres capas ya dibujadas (lienzos). */
-  _makePixelEntry(layers, ox, oy, S, emitters, glints = [], life = null) {
+  _makePixelEntry(layers, ox, oy, S, emitters, glints = [], life = null, glow = null) {
     const tex = (src) => {
       const t = Texture.from(src);
       t.source.scaleMode = 'nearest'; // píxeles nítidos
@@ -390,8 +420,29 @@ export class PixiRenderer {
       emitters: emitters.map((e) => ({ x: e.x, y: e.y, color: '120, 113, 108', size: 1.6 })),
       glints: glints || [],
       life: life || null,
+      glow: this._glowTexture(glow),
+      glowMargin: glow ? glow.margin : 0,
+      lights: glow ? glow.lights : null, // qué suelo alumbra (street-light.js)
       lastUsed: this.frame,
     };
+  }
+
+  /** De cerca un píxel lógico ocupa varios de pantalla: la luz se difumina para no verse a cuadros sobre el dibujo fino. */
+  _softenGlow(texture) {
+    const mode = this.world.scale.x >= 2.2 ? 'linear' : 'nearest';
+    if (texture.source.scaleMode !== mode) texture.source.scaleMode = mode;
+  }
+
+  /** Halo de las luces de un dibujo (night-glow.js), a un píxel por píxel lógico. */
+  _glowTexture(glow) {
+    if (!glow) return null;
+    const c = document.createElement('canvas');
+    c.width = glow.w;
+    c.height = glow.h;
+    c.getContext('2d').putImageData(new ImageData(glow.data, glow.w, glow.h), 0, 0);
+    const t = Texture.from(c);
+    t.source.scaleMode = 'nearest';
+    return t;
   }
 
   /** Horneado en el hilo principal (vista previa, respaldo si no hay trabajadores). */
@@ -399,7 +450,7 @@ export class PixiRenderer {
     const out = renderPixelJob(this._pixelJob(building, def, dayProgress));
     return this._makePixelEntry(
       { body: out.body.toCanvas(), ground: out.ground.toCanvas(), comp: out.comp.toCanvas() },
-      out.ox, out.oy, out.S, out.emitters, out.glints, out.life,
+      out.ox, out.oy, out.S, out.emitters, out.glints, out.life, out.glow,
     );
   }
 
@@ -486,12 +537,13 @@ export class PixiRenderer {
     if (msg.agent) {
       const texture = Texture.from(toCanvas(msg.agent));
       texture.source.scaleMode = 'nearest';
-      const e = { texture, ox: msg.ox, oy: msg.oy, S: msg.S };
+      const px = { data: new Uint8ClampedArray(msg.agent.buf), w: msg.agent.w, h: msg.agent.h };
+      const e = { texture, px, ox: msg.ox, oy: msg.oy, S: msg.S, glow: this._glowTexture(msg.glow), glowMargin: msg.glow ? msg.glow.margin : 0 };
       if (sig.startsWith('k|')) this._keepCreature(sig, e);
       else this.agentCache.set(sig, e);
       return;
     }
-    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints, msg.life);
+    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints, msg.life, msg.glow);
     entry.bytes = this._entryBytes(entry);
     this.cacheBytes += entry.bytes;
     this.textureCache.set(sig, entry);
@@ -518,7 +570,7 @@ export class PixiRenderer {
     const emitters = [];
     const savedRandom = Math.random;
     p.animationTick = frame * ANIM_STEP;
-    p.currentDayProgress = dayProgress >= 0.78 ? 0.9 : 0.4;
+    p.currentDayProgress = isNight(dayProgress) ? 0.9 : 0.4;
     p.particles = { push: (q) => emitters.push({ x: q.x, y: q.y, color: q.color, size: q.small ? q.size : 0 }) };
     Math.random = () => 0;
     try {
@@ -602,11 +654,11 @@ export class PixiRenderer {
   }
 
   /** Árbol suelto del mapa en pixel art (comparte caché y trabajadores con los edificios). */
-  _treeEntry(gx, gy) {
-    const sig = wildTreeKey(gx, gy, this.seasonKey, this.detailS);
+  _treeEntry(gx, gy, deco) {
+    const sig = wildTreeKey(gx, gy, deco, this.seasonKey, this.detailS);
     let entry = this.textureCache.get(sig);
     if (!entry) {
-      const job = wildTreeJob(gx, gy, this.qLook, this.detailS);
+      const job = wildTreeJob(gx, gy, deco, this.qLook, this.detailS);
       if (this.workers && !this.badSigs.has(sig)) {
         this._requestBake(sig, job);
         return { sig, entry: null };
@@ -651,7 +703,7 @@ export class PixiRenderer {
     if (camera.zoom < 1) return; // de lejos no se aprecia
     const step = Math.floor(performance.now() / 420);
     for (const [key, obj] of this.objects) {
-      if (key[0] !== 't' || !obj.entry || !obj.entry.pixel) continue;
+      if (key[0] !== 't' || obj.still || !obj.entry || !obj.entry.pixel) continue;
       const [gx, gy] = key.slice(1).split(',').map(Number);
       if (!this._inView(gx, gy)) continue;
       const entry = obj.entry;
@@ -665,7 +717,7 @@ export class PixiRenderer {
   /** Bytes de vídeo de las texturas de una entrada. */
   _entryBytes(entry) {
     let n = 0;
-    for (const t of [entry.texture, entry.lotTexture, entry.combinedTexture]) {
+    for (const t of [entry.texture, entry.lotTexture, entry.combinedTexture, entry.glow]) {
       if (!t || t === Texture.EMPTY) continue;
       n += ((t.source && t.source.pixelWidth) || t.width || 0) * ((t.source && t.source.pixelHeight) || t.height || 0) * 4;
     }
@@ -685,6 +737,7 @@ export class PixiRenderer {
       if (entry.texture !== Texture.EMPTY) entry.texture.destroy(true);
       if (entry.lotTexture) entry.lotTexture.destroy(true);
       if (entry.combinedTexture) entry.combinedTexture.destroy(true);
+      if (entry.glow) entry.glow.destroy(true);
       if (entry.sway) entry.sway.forEach((t) => t.destroy(true));
       this.cacheBytes -= entry.bytes || 0;
       this.textureCache.delete(sig);
@@ -755,6 +808,8 @@ export class PixiRenderer {
     const sites = []; // obras en curso (barra de avance por fotograma)
 
     const zoomS = this.detailS;
+    const nightNow = isNight(dayProgress) && this.detailMax > 1; // en calidad Normal, sin este repaso
+    this.glowLayer.filters = nightNow ? [this.glowMix] : null;
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
         const tile = grid.tiles[gy][gx];
@@ -782,9 +837,9 @@ export class PixiRenderer {
             continue;
           }
           texture = entry.texture;
-        } else if (!tile.building && tile.deco === 'tree') {
+        } else if (!tile.building && tile.deco) {
           key = `t${gx},${gy}`;
-          ({ sig, entry } = this._treeEntry(gx, gy));
+          ({ sig, entry } = this._treeEntry(gx, gy, tile.deco));
           if (!entry) {
             if (this.objects.has(key)) seen.add(key); // conserva la imagen de la estación anterior
             continue;
@@ -807,6 +862,10 @@ export class PixiRenderer {
           obj = { sprite, sig: null };
           this.objects.set(key, obj);
         }
+        if (key[0] === 't') {
+          obj.still = !sways(wildTree(gx, gy, tile.deco).kind); // rocas, barcas y troncos no se mecen
+          obj.sprite.tint = tile.locked ? LOCKED_TINT : 0xffffff; // sin comprar: a la sombra, como su suelo
+        }
         if (obj.sig !== sig) {
           obj.sprite.texture = texture;
           obj.sprite.scale.set(entry && entry.scale ? entry.scale : 1 / BAKE_SCALE);
@@ -827,8 +886,39 @@ export class PixiRenderer {
         } else if (obj.lot) {
           obj.lot.visible = false;
         }
+        if (entry && entry.glow) {
+          if (!obj.glow) {
+            obj.glow = new Sprite(entry.glow);
+            obj.glow.blendMode = 'add';
+            this.glowLayer.addChild(obj.glow);
+          }
+          if (obj.glow.texture !== entry.glow) obj.glow.texture = entry.glow;
+          this._softenGlow(entry.glow);
+          obj.glow.visible = true;
+          obj.glow.zIndex = obj.sprite.zIndex + 0.1;
+          obj.glow.position.set(Math.round(iso.x + entry.offX) - entry.glowMargin, Math.round(iso.y + entry.offY) - entry.glowMargin);
+        } else if (obj.glow) {
+          obj.glow.visible = false;
+        }
+        const hides = nightNow && entry && entry.pixel && key[0] === 'b' && tile.building.id !== 'road' && this._inView(gx, gy);
+        if (hides && !obj.dark) {
+          obj.dark = new Sprite(entry.texture);
+          obj.dark.tint = 0;
+          obj.dark.zIndex = obj.sprite.zIndex;
+          this.glowLayer.addChild(obj.dark);
+        }
+        if (obj.dark) {
+          obj.dark.visible = hides;
+          if (hides) {
+            if (obj.dark.texture !== entry.texture) obj.dark.texture = entry.texture;
+            obj.dark.scale.set(entry.scale || 1);
+            obj.dark.position.set(Math.round((iso.x + entry.offX) * entry.S) / entry.S, Math.round((iso.y + entry.offY) * entry.S) / entry.S);
+          }
+        }
         if (entry && entry.pixel) {
-          obj.sprite.position.set(Math.round((iso.x + entry.offX) * entry.S) / entry.S, Math.round((iso.y + entry.offY) * entry.S) / entry.S);
+          const [jx, jy] = key[0] === 't' ? wildOffset(gx, gy) : NO_OFFSET;
+          obj.sprite.position.set(Math.round((iso.x + jx + entry.offX) * entry.S) / entry.S, Math.round((iso.y + jy + entry.offY) * entry.S) / entry.S);
+          if (obj.lot && key[0] === 't') obj.lot.position.copyFrom(obj.sprite.position);
           entry.emitters.forEach((e) => emitters.push({ x: iso.x + e.x, y: iso.y + e.y, color: e.color, size: e.size }));
         } else {
           obj.sprite.position.set(iso.x + entry.offX, iso.y + entry.offY);
@@ -843,6 +933,8 @@ export class PixiRenderer {
       if (!seen.has(key)) {
         obj.sprite.destroy();
         if (obj.lot) obj.lot.destroy();
+        if (obj.glow) obj.glow.destroy();
+        if (obj.dark) obj.dark.destroy();
         this.objects.delete(key);
       }
     }
@@ -999,11 +1091,11 @@ export class PixiRenderer {
     const game = window.gameInstance;
     const sim = game && game.simulation;
     if (!sim) return;
-    const night = dayProgress >= 0.78;
+    const night = isNight(dayProgress);
     const S = this.detailS;
     const stopped = sim.isPaused || sim.speed === 0;
     const actors = this.creatures.update(stopped ? 0 : this.frameScale / 60, {
-      grid, threats: sim.threats, crisis: sim.crisis, daySeconds: (game.currentTickInterval || 10000) / 1000,
+      grid, threats: sim.threats, crisis: sim.crisis, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
     });
     const alive = new Set();
     let waiting = [...this.pending.keys()].filter((k) => k.startsWith('k|')).length;
@@ -1103,7 +1195,7 @@ export class PixiRenderer {
     const x0 = -camera.x / camera.zoom;
     const y0 = -camera.y / camera.zoom;
     const view = { x0, y0, x1: x0 + width / camera.zoom, y1: y0 + height / camera.zoom };
-    this.ambient.update(this.frameScale, view, { look: this.qLook, night: dayProgress >= 0.78, zoom: camera.zoom, glints: this.glintSpots });
+    this.ambient.update(this.frameScale, view, { look: this.qLook, night: isNight(dayProgress), zoom: camera.zoom, glints: this.glintSpots, meadow: this._meadow });
   }
 
   /**
@@ -1113,10 +1205,15 @@ export class PixiRenderer {
    */
   _drawVehicles(grid, dayProgress) {
     const agents = grid.vehicles || [];
-    const night = dayProgress >= 0.78;
+    const night = isNight(dayProgress);
     const S = this.detailS;
-    if (this.agentCache.size > 500) {
-      for (const e of this.agentCache.values()) e.texture.destroy(true);
+    if (this.agentCache.size > 900) {
+      for (const s of this.agentGlows) s.texture = Texture.EMPTY;
+      for (const e of this.agentCache.values()) {
+        e.texture.destroy(true);
+        if (e.glow) e.glow.destroy(true);
+        StreetLight.free(e);
+      }
       this.agentCache.clear();
     }
     while (this.agentSprites.length < agents.length) {
@@ -1124,11 +1221,14 @@ export class PixiRenderer {
       this.objectLayer.addChild(s);
       this.agentSprites.push(s);
     }
+    let lit = 0; // halos de los faros
+    const v = this.view;
     let drawn = false; // sin trabajadores, un coche nuevo por fotograma como mucho
     this.agentSprites.forEach((s, i) => {
       const a = agents[i];
-      s.visible = !!a;
-      if (!a) return;
+      const far = a && v && (a.x < v.x0 - 24 || a.x > v.x1 + 24 || a.y < v.y0 - 24 || a.y > v.y1 + 24);
+      s.visible = !!a && !a.inside && !far; // dentro de un edificio lo dibuja city-life.js
+      if (!s.visible) return;
       let key = agentKey(a, night, this.qLook, S);
       let e = this.agentCache.get(key);
       let q = S;
@@ -1146,14 +1246,95 @@ export class PixiRenderer {
         const out = renderAgent(a, night, this.qLook, q);
         const texture = Texture.from(out.canvas.toCanvas());
         texture.source.scaleMode = 'nearest';
-        e = { texture, ox: out.ox, oy: out.oy, S: out.S };
+        const glow = night && a.kind === 'car' && a.state !== 'parked' ? nightGlow([out.canvas]) : null;
+        e = { texture, ox: out.ox, oy: out.oy, S: out.S, glow: this._glowTexture(glow), glowMargin: glow ? glow.margin : 0, px: { data: out.canvas.data, w: out.canvas.pw, h: out.canvas.ph } };
         this.agentCache.set(key, e);
+      }
+      if (e.glow && this.glowLayer.visible) {
+        let h = this.agentGlows[lit];
+        if (!h) {
+          h = new Sprite(e.glow);
+          h.blendMode = 'add';
+          this.glowLayer.addChild(h);
+          this.agentGlows.push(h);
+        }
+        if (h.texture !== e.glow) h.texture = e.glow;
+        this._softenGlow(e.glow);
+        h.visible = true;
+        h.position.set(a.x - e.ox - e.glowMargin, a.y - e.oy - e.glowMargin);
+        h.zIndex = a.z === undefined ? (a.px + a.py) * 4 - 0.4 : a.z + 0.02;
+        lit++;
       }
       if (s.texture !== e.texture) s.texture = e.texture;
       s.scale.set(1 / e.S);
       s.position.set(Math.round((a.x - e.ox) * e.S) / e.S, Math.round((a.y - e.oy) * e.S) / e.S);
-      s.zIndex = (a.px + a.py) * 4 - 0.5; // justo antes de un edificio de la misma profundidad
+      s.zIndex = a.z === undefined ? (a.px + a.py) * 4 - 0.5 : a.z; // justo antes de un edificio de la misma profundidad; en su parcela, delante
+      s.alpha = a.alpha === undefined ? 1 : a.alpha;
+      if (e.px) this.streetLight.cast(s, e, () => e.px, { x: a.x, y: a.y, z: s.zIndex, size: a.kind === 'car' ? 1.7 : 1, self: a });
     });
+    for (let i = lit; i < this.agentGlows.length; i++) this.agentGlows[i].visible = false;
+  }
+
+  /** Semáforos a la vista con la luz que toca (signals.js), ordenados por profundidad con coches y peatones. */
+  _drawSignals(grid, dayProgress) {
+    const night = isNight(dayProgress);
+    const v = this.view;
+    const S = this.detailS >= 4 ? 4 : 1;
+    let n = 0;
+    const texture = (key, canvas, mode) => {
+      let t = this.signalTex.get(key);
+      if (!t) {
+        t = Texture.from(canvas);
+        t.source.scaleMode = mode;
+        this.signalTex.set(key, t);
+      }
+      return t;
+    };
+    for (const { gx, gy, mask } of (v && grid.junctions) || []) {
+      const iso = IsoMath.gridToIso(gx, gy);
+      if (iso.x < v.x0 - 40 || iso.x > v.x1 + 40 || iso.y < v.y0 - 40 || iso.y > v.y1 + 24) continue;
+      for (const pole of polesOf(mask)) {
+        const light = lightOf(gx, gy, pole.axis);
+        const foot = footOf(pole);
+        const p = signalPost(light, S, pole.arm);
+        let s = this.signalSprites[n];
+        if (!s) {
+          s = { post: new Sprite(Texture.EMPTY), halo: new Sprite(Texture.EMPTY), line: new Sprite(Texture.EMPTY), shine: new Sprite(Texture.EMPTY) };
+          s.halo.blendMode = s.shine.blendMode = 'add';
+          this.objectLayer.addChild(s.post, s.line);
+          this.glowLayer.addChild(s.shine, s.halo);
+          this.signalSprites.push(s);
+        }
+        n++;
+        const [x, y] = [iso.x + foot.x, iso.y + foot.y];
+        s.post.texture = texture(p.key, p.canvas, 'nearest');
+        s.post.scale.set(1 / S);
+        s.post.position.set(x - p.ox, y - p.oy);
+        s.post.zIndex = (gx + gy + foot.depth) * 4 - 0.5;
+        s.post.visible = true;
+        const strip = signalLine(light, S, pole.arm);
+        const at = lineOf(pole);
+        s.line.texture = texture(strip.key, strip.canvas, 'nearest');
+        s.line.scale.set(1 / S);
+        s.line.position.set(iso.x + at.x - strip.ox, iso.y + at.y - strip.oy);
+        s.line.zIndex = (gx + gy + at.depth - 1) * 4; // en el suelo: por debajo de los coches que esperan
+        s.line.visible = true;
+        s.halo.visible = night;
+        s.shine.visible = night && !covered(grid.vehicles, gx, gy, at);
+        if (night) { // la línea también brilla
+          s.shine.texture = s.line.texture;
+          s.shine.alpha = light === 'red' ? 1 : 0.7; // el rojo alumbra menos: se iguala
+          s.shine.scale.copyFrom(s.line.scale);
+          s.shine.position.copyFrom(s.line.position);
+          s.shine.zIndex = s.line.zIndex;
+          s.halo.texture = texture(light, signalGlow(light), 'linear');
+          const glow = glowAt(light, pole.arm);
+          s.halo.position.set(x + glow.x - 7, y + glow.y - 7);
+          s.halo.zIndex = s.post.zIndex + 0.1;
+        }
+      }
+    }
+    for (let i = n; i < this.signalSprites.length; i++) for (const part of Object.values(this.signalSprites[i])) part.visible = false;
   }
 
   /** Plan de una zona recreativa: huella roja o verde y el diseño ya terminado en translúcido. */
@@ -1297,7 +1478,16 @@ export class PixiRenderer {
       g.rect(5, 5, w - 10, h - 10).stroke({ color: 0xef4444, alpha: 0.75, width: 10 });
     }
     const sky = skyTint(dayProgress);
-    if (sky) g.rect(0, 0, w, h).fill(sky);
+    const night = (sky && sky.night) || 0;
+    if (sky && !night) g.rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
+    this.nightSky.clear();
+    if (night) this.nightSky.rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
+    this.nightSky.visible = this.glowLayer.visible = night > 0;
+    this.glowLayer.alpha = night;
+    const { x, y } = this.lightWorld.position;
+    const z = this.lightWorld.scale.x;
+    Object.assign(this.glowLayer.filterArea, { x: -x / z, y: -y / z, width: w / z, height: h / z });
+    for (const layer of this.streetLayers) layer.alpha = night;
   }
 
   // ---------------------------------------------------------------------------
@@ -1328,6 +1518,8 @@ export class PixiRenderer {
     this._updateSeason(dayProgress);
     this.world.position.set(Math.round(camera.x + (camera.shakeOffsetX || 0)), Math.round(camera.y + (camera.shakeOffsetY || 0)));
     this.world.scale.set(camera.zoom);
+    this.lightWorld.position.copyFrom(this.world.position);
+    this.lightWorld.scale.copyFrom(this.world.scale);
 
     const gridChanged = grid !== this.lastGrid;
     this.terrain.update(grid, this.qLook);
@@ -1341,6 +1533,8 @@ export class PixiRenderer {
       for (const obj of this.objects.values()) {
         obj.sprite.destroy();
         if (obj.lot) obj.lot.destroy();
+        if (obj.glow) obj.glow.destroy();
+        if (obj.dark) obj.dark.destroy();
       }
       this.objects.clear();
       this.lastGrid = grid;
@@ -1363,10 +1557,16 @@ export class PixiRenderer {
     this._applyFades();
     this._drawEffects();
     this._drawGhost(grid, ghostState);
+    this.streetLight.begin(this.detailS >= 4 && isNight(dayProgress) && !!this.view, this.objects, grid.vehicles || [], this.view);
     this._drawVehicles(grid, dayProgress);
-    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, [...this.creatures.actors.values()]);
+    this._drawSignals(grid, dayProgress);
+    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, [...this.creatures.actors.values()], this.streetLight, {
+      traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0,
+    });
+    this.streetLight.end();
     this._drawCreatures(grid, dayProgress);
     this._updateParticles();
+    this.qGrid = grid;
     this._updateAmbient(camera, dayProgress);
     this._drawScreenFx(disasters, dayProgress);
 

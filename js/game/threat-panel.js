@@ -6,7 +6,7 @@
 
 import { RESPONSE_TEAMS, THREAT_RULES } from './threats.js';
 
-const money = (v) => `$${Math.round(v).toLocaleString()}`;
+import { money, days } from './format.js';
 
 export class ThreatPanel {
   constructor(game, ui) {
@@ -92,7 +92,7 @@ export class ThreatPanel {
           ${free ? `<span>💥 ${t.dailyDamage}/día</span>` : ''}
           <span>🏚️ ${t.ruins} derrumbes</span>
         </div>
-        ${free ? `<div class="threat-note warn">Si sigue libre ${t.daysToRegion} días más, interviene la región: ${money(t.regionCost)}.</div>` : ''}
+        ${free ? `<div class="threat-note warn">Si sigue libre ${days(t.daysToRegion)} más, interviene la región y cobra hasta ${money(t.regionCost)}.</div>` : ''}
         <div class="threat-actions">${quarantine}${cleanup}${free ? teams : ''}</div>
       </section>`;
     }).join('');

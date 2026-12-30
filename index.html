@@ -42,19 +42,17 @@
       <!-- Botón Único Desplegable de Estadísticas -->
       <div class="stats-dropdown-container">
         <button id="btn-stats-dropdown" class="stats-dropdown-btn" title="Ver todas las estadísticas de la ciudad">
-          <span class="dropdown-tag" data-hub="city:summary">🏙️ Ciudad</span>
+          <span class="dropdown-tag" data-hub="city:demands">🏙️ Ciudad</span>
           <div class="dropdown-summary-bar">
             <span class="sum-item sum-item-state" data-hub="finance:state" title="Tesorería Pública (El Alcalde)">🏛️ <strong id="quick-state-funds">$4,000</strong> <small id="quick-state-cf" class="delta-positive">+$0/d</small></span>
             <span class="sum-sep">|</span>
             <span class="sum-item sum-item-corp" data-hub="finance:corp" title="Capital Privado (El Empresario)">💼 <strong id="quick-corp-funds">$3,500</strong> <small id="quick-corp-cf" class="delta-positive">+$0/d</small></span>
             <span class="sum-sep">|</span>
-            <span class="sum-item" data-hub="city:population" title="Población de la Ciudad">👥 <strong id="quick-population">0</strong></span>
+            <span class="sum-item" data-hub="city:people" title="Población de la Ciudad">👥 <strong id="quick-population">0</strong></span>
             <span class="sum-sep">|</span>
-            <span class="sum-item sum-item-food" data-hub="city:services" id="quick-food-wrap" title="Soberanía Alimentaria: Cosechas vs. Población">🌾 <strong id="quick-food-supply">0</strong><small id="quick-food-denom">/0 hab</small></span>
+            <span class="sum-item" data-hub="city:wellbeing" title="Felicidad de los Habitantes">😊 <strong id="quick-happiness">75%</strong></span>
             <span class="sum-sep">|</span>
-            <span class="sum-item" data-hub="city:happiness" title="Felicidad de los Habitantes">😊 <strong id="quick-happiness">75%</strong></span>
-            <span class="sum-sep">|</span>
-            <span class="sum-item" data-hub="city:services" id="quick-utility-wrap" title="Redes de Luz y Agua">⚡💧 <small id="quick-utility-status" class="text-positive">100%</small></span>
+            <span class="sum-item" data-hub="city:services" title="Luz, agua y comida"><span id="quick-utility-icons">⚡<i class="wide">💧🌾</i></span> <strong id="quick-utility-status" class="text-positive">OK</strong></span>
           </div>
         </button>
       </div>
@@ -63,15 +61,16 @@
       <div class="hud-right-controls">
         <div class="hud-item hud-time" title="Tiempo de juego">
           <div class="day-display-group">
-            <span id="stat-day" class="day-text">Día 1</span>
+            <span class="day-text"><span id="stat-sky"></span> <span id="stat-day">Día 1</span> <b id="stat-clock" class="day-clock">6:00</b></span>
             <div class="day-progress-container" title="Progreso del día actual">
               <div id="day-progress-bar" class="day-progress-fill" style="width: 0%;"></div>
             </div>
           </div>
           <div class="speed-group">
             <button class="btn-spd" data-speed="0" title="Pausar">⏸️</button>
-            <button class="btn-spd active" data-speed="1" title="Velocidad normal (10s/día)">▶️</button>
-            <button class="btn-spd" data-speed="2" title="Velocidad rápida (5s/día)">⏩</button>
+            <button class="btn-spd active" data-speed="1" title="Velocidad normal (40 segundos por día)">▶️</button>
+            <button class="btn-spd" data-speed="2" title="Rápido (20 segundos por día)">⏩</button>
+            <button class="btn-spd" data-speed="4" title="Muy rápido (10 segundos por día)">⏭️</button>
           </div>
         </div>
 
@@ -92,6 +91,7 @@
       <span class="advisor-icon" id="advisor-icon">🏛️</span>
       <span class="advisor-label" id="advisor-label">Consejero:</span>
       <span class="advisor-text" id="advisor-text">Analizando estado de la ciudad...</span>
+      <button id="btn-guide-skip" class="guide-skip" hidden>Saltar</button>
     </div>
   </aside>
 
@@ -118,13 +118,9 @@
 
   <!-- COLUMNA DERECHA: ACCESO ÚNICO AL CENTRO DE GESTIÓN (pulgar derecho) -->
   <aside class="hud-right-management" aria-label="Gestión Urbana">
-    <button class="hub-access-btn" data-open-hub="corp" title="Centro de Gestión: Empresas, Ciencia y Riesgos" aria-label="Centro de Gestión">
-      <span class="hub-access-icons">🏭🔬🌋</span>
-      <small>Gestión</small>
-    </button>
-    <button id="btn-open-inspection" class="hub-access-btn hub-access-inspection" title="Fiscalización: mantenimiento e inspector" aria-label="Fiscalización">
+    <button class="hub-access-btn" data-open-hub="inspector" title="Gestión: inspector, decretos, ciencia, riesgos y mapa" aria-label="Gestión">
       <span class="hub-access-icons">🕵️</span>
-      <small>Fiscaliz.</small>
+      <small>Gestión</small>
       <span id="inspection-badge" class="hub-access-badge" hidden></span>
     </button>
   </aside>
@@ -174,7 +170,7 @@
         </button>
         <button id="btn-focus-cancel" class="btn-focus-cancel" title="Cancelar herramienta (Esc)">
           <span>✕</span>
-          <span class="focus-btn-txt">Cancelar [Esc]</span>
+          <span class="focus-btn-txt">Salir</span>
         </button>
       </div>
     </div>
@@ -200,7 +196,7 @@
 
       <span class="dock-separator-destructive" aria-hidden="true"></span>
 
-      <button id="btn-dock-demolish" class="dock-btn dock-btn-demolish" data-dock-tool="demolish" title="Demoler (D)">
+      <button id="btn-dock-demolish" class="dock-btn dock-btn-demolish" data-dock-tool="demolish" title="Demoler (X)">
         <span class="dock-btn-icon">🚜</span>
         <span class="dock-btn-label">Demoler</span>
       </button>
@@ -213,6 +209,7 @@
 
   <!-- PANTALLA DE INICIO (TITLE SCREEN) -->
   <div id="title-screen" class="title-screen-overlay">
+    <canvas id="title-scene" class="title-scene" aria-hidden="true"></canvas>
     <div class="title-card-container">
       
       <!-- Logo y Encabezado de Título -->
@@ -227,7 +224,7 @@
         </div>
         <h1 class="title-app-name">ISOMETRICA</h1>
         <p class="title-app-tagline">Simulador Urbano 2.5D • El Estado vs. La Empresa Privada</p>
-        <small style="font-size: 0.72rem; color: #94a3b8; text-align: center; max-width: 340px; margin-top: 2px;">
+        <small class="title-app-pitch">
           Eres el Alcalde buscando el bien público y el Magnate que lidera la economía privada. Encuentra el equilibrio para que ninguno quiebre.
         </small>
       </div>

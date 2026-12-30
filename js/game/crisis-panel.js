@@ -6,7 +6,7 @@
 
 import { CRISIS } from './crisis-config.js';
 
-const money = (v) => `$${Math.round(v).toLocaleString()}`;
+import { money, days } from './format.js';
 
 export class CrisisPanel {
   constructor(game, ui) {
@@ -77,7 +77,7 @@ export class CrisisPanel {
 
   _chipText() {
     const c = this.crisis;
-    if (c.phase === 'signs') return `🌊 Crisis en ${this._daysLeft()} días`;
+    if (c.phase === 'signs') return `🌊 Crisis en ${days(this._daysLeft())}`;
     if (c.phase === 'active') return c.response ? `🦑 ${CRISIS.responses[c.response.id].name} en marcha` : '🦑 ¡Elige una respuesta!';
     return '🌅 Ver el balance';
   }
@@ -123,7 +123,7 @@ export class CrisisPanel {
         <span>${def.icon} ${def.name}${count}<small>${def.detail}</small></span><b>${full ? '✅ Listo' : money(cost)}</b></button>`;
     }).join('');
     return `
-      <p class="threat-tip">Faltan <b>${this._daysLeft()} días</b>. Prepararse cuesta dinero, y la respuesta también: guarda algo en el Tesoro.</p>
+      <p class="threat-tip">Queda <b>${days(this._daysLeft())}</b>. Prepararse cuesta dinero, y la respuesta también: guarda algo en el Tesoro.</p>
       ${given}
       ${this._intel()}
       <div class="threat-actions">${options}</div>`;
@@ -138,11 +138,11 @@ export class CrisisPanel {
       const on = !!c.response && c.response.id === id;
       const daily = def.daily ? ` + ${money(c.responseDaily(id))}/día` : '';
       return `<button class="threat-btn ${on ? 'on' : ''}" data-act="respond" data-id="${id}" ${on || cost > funds ? 'disabled' : ''}>
-        <span>${def.icon} ${def.name}${on ? ' · en marcha' : ''}<small>${c.responseDays(id)} días${daily}. ${def.detail}</small></span><b>${money(cost)}</b></button>`;
+        <span>${def.icon} ${def.name}${on ? ' · en marcha' : ''}<small>${days(c.responseDays(id))}${daily}. ${def.detail}</small></span><b>${money(cost)}</b></button>`;
     }).join('');
     const status = c.response
-      ? `<div class="threat-note">${CRISIS.responses[c.response.id].icon} Quedan ${left} días. Cambiar de plan obliga a pagar el nuevo.</div>`
-      : `<div class="threat-note warn">Si no actúas en ${left} días, interviene la región: ${money(CRISIS.region.cost * c._priceMult())}.</div>`;
+      ? `<div class="threat-note">${CRISIS.responses[c.response.id].icon} Queda ${days(left)}. Cambiar de plan obliga a pagar el nuevo.</div>`
+      : `<div class="threat-note warn">Si no actúas en ${days(left)}, interviene la región y cobra hasta ${money(CRISIS.region.cost * c._priceMult())}.</div>`;
     const hit = Object.values(c.stats.hit);
     return `
       <p class="threat-tip">La criatura está en tierra y el tiempo sigue corriendo.</p>
@@ -165,7 +165,7 @@ export class CrisisPanel {
         <div><strong>${rating.name}</strong><small>${why}</small></div></header></section>
       <div class="threat-stats"><span>🏠 ${r.intact} intactos</span><span>💥 ${r.damaged} dañados</span><span>🏚️ ${r.ruins} derrumbes</span></div>
       <div class="threat-stats"><span>Preparación ${money(r.prepSpent)}</span><span>Respuesta ${money(r.responseSpent)}</span><span>Ingresos perdidos ≈ ${money(r.lostIncome)}</span></div>
-      ${r.grant || r.rp ? `<div class="threat-note">🎁 Premio: subvención de ${money(r.grant)} y +${r.rp} RP.</div>` : ''}
+      ${r.grant || r.rp ? `<div class="threat-note">🎁 Premio: subvención de ${money(r.grant)} y +${r.rp} puntos de ciencia.</div>` : ''}
       ${r.damaged || r.ruins ? '<p class="threat-tip">Repara los edificios dañados desde el consejero de la ciudad.</p>' : ''}`;
   }
 

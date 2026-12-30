@@ -18,8 +18,9 @@
 
 import { PixelCanvas, hex, shade, mix, ramp, hash01 } from './pixel-canvas.js';
 import { smooth } from './ground-hd.js';
-import { createLotKit, PAVE, SNOW, STEEL, LEAF_STOPS, lerpStops } from './lot-kit.js';
+import { createLotKit, PAVE, ASPHALT, SNOW, STEEL, LEAF_STOPS, lerpStops } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
+import { polesOf, drawPost } from '../signals.js';
 
 const W = 80;
 const OX = 40;
@@ -94,6 +95,12 @@ export function roadShape(mask) {
   return { N, E, S: So, W: Wd, exits, straight, corner, dead, sdf, center };
 }
 
+/**
+ * Entradas de coches: «lado:desde-hasta» separadas por «;», con el lado 0 = −v, 1 = +u, 2 = +v, 3 = −u y las
+ * medidas en casillas del tramo (0–2) a lo largo de ese lado.
+ */
+export const readCuts = (text) => (text ? text.split(';').map((c) => { const [s, r] = c.split(':'); const [a, b] = r.split('_'); return [+s, +a, +b]; }) : []);
+
 /** ¿Es tablero de puente la casilla (i, j) del tramo (o la vecina por delante, i o j = 2)? */
 const deckAt = (bridge, i, j) => {
   if (i < 2 && j < 2) return !!(bridge & (1 << (j * 2 + i)));
@@ -124,6 +131,12 @@ export function renderRoad(o) {
   const fade = worn === 2 ? 0.55 : worn === 1 ? 0.3 : 0;
   const snow = look.snow || 0;
   const leaves = look.tint > 0.4 ? look.tint * (1 - look.cover * 0.5) * 0.3 : 0;
+  const cuts = readCuts(o.cuts);
+  /** ¿Cae el punto en el rebaje de una entrada? `grow` la abre un poco en el bordillo. */
+  const inCut = (u, v, grow = 0) => cuts.some(([s, a, b]) => {
+    const [along, deep] = s === 0 ? [u, v] : s === 1 ? [v, 2 - u] : s === 2 ? [u, 2 - v] : [v, u];
+    return deep < 0.52 && along > a - grow && along < b + grow;
+  });
   const LW = S >= 2 ? 0.026 : 0.034; // grosor de las marcas (≈ 1 píxel lógico)
   const J = S >= 2 ? 0.05 : 0.08; // juntas de la acera
   const h = (k) => hash01(lot * 7 + k, mask * 3 + bridge, seed + 61);
@@ -181,6 +194,12 @@ export function renderRoad(o) {
     const b = v / 2;
     const d = sh.sdf(a, b);
     const n = hash01(x, y, seed + 1);
+    // entrada de coches: el bordillo baja y la acera se asfalta
+    if (cuts.length && d >= -0.004 && inCut(u, v, Math.max(0, 0.1 - d * 0.8))) {
+      if (snowAt(x, y, 0.6)) return SNOW.light;
+      if (d < 0.02) return shade(CURB, 0.72);
+      return n < 0.06 ? ASPHALT.light : ASPHALT.mid;
+    }
     // acera de losas (con pisadas en la nieve y hojas junto al bordillo)
     if (d >= 0.035) {
       let col = n < 0.07 ? PAVE.light : PAVE.mid;
@@ -214,7 +233,7 @@ export function renderRoad(o) {
       if (paint && ((sh.E && zebra(a, b, 0.83) && stripeU) || (sh.W && zebra(1 - a, b, 0.83) && stripeU)
         || (sh.S && zebra(b, a, 0.83) && stripeV) || (sh.N && zebra(1 - b, a, 0.83) && stripeV))) col = PAINT;
       // línea de detención en el carril que llega (el derecho del sentido de la marcha)
-      const stop = (along, lane) => along > 0.965 && along < 0.965 + LW && lane;
+      const stop = (along, lane) => along > 0.95 && along < 0.99 && lane;
       if (paint && ((sh.E && stop(a, b > SW && b < 0.5)) || (sh.W && stop(1 - a, b > 0.5 && b < 1 - SW))
         || (sh.S && stop(b, a > 0.5 && a < 1 - SW)) || (sh.N && stop(1 - b, a > SW && a < 0.5)))) col = PAINT;
     }
@@ -275,24 +294,22 @@ export function renderRoad(o) {
   else if (mask === 5) lamps.push(flip ? [0.07, 0.4] : [0.93, 0.6]);
   else if (sh.corner) lamps.push([sh.E ? 0.08 : 0.92, sh.S ? 0.08 : 0.92]);
   else if (sh.exits === 3) lamps.push(!sh.N ? [0.5, 0.07] : !sh.E ? [0.93, 0.5] : !sh.S ? [0.5, 0.93] : [0.07, 0.5]);
-  for (const [la, lb] of lamps) kit.lamp(la * 2, lb * 2, 13);
+  for (const [la, lb] of lamps) { // si cae en una entrada de coches, un poco más allá
+    const spot = [0, 0.18, -0.18, 0.3, -0.3].map((q) => (la > 0.8 || la < 0.2 ? [la, lb + q] : [la + q, lb])).find(([a, b]) => a > 0.04 && a < 0.96 && b > 0.04 && b < 0.96 && !inCut(a * 2, b * 2, 0.06));
+    if (spot) kit.lamp(spot[0] * 2, spot[1] * 2, 13);
+  }
   if (sh.exits >= 3) {
     if (o.night) [[0.25, 0.25], [0.75, 0.75]].forEach(([la, lb]) => kit.lightPool(la * 2, lb * 2, 15, 0.3)); // alumbrado del cruce
-    // semáforos en las esquinas del cruce: el eje u en verde y el v en rojo (o al revés según el lote)
-    [[0.11, 0.11, 0], [0.89, 0.11, 1], [0.11, 0.89, 1], [0.89, 0.89, 0]].forEach(([la, lb, k]) => {
-      const green = (k + lot) % 2 === 0;
-      prop(la * 2, lb * 2, () => {
-        const [x, y] = at(la * 2, lb * 2);
-        body.rect(x, y - 12, 1, 12, POLE.mid);
-        body.rect(x - 1, y - 16, 3, 5, hex('#1f2937'));
-        body.set(x, y - 15, green ? hex('#5b2121') : hex('#ef4444'));
-        body.set(x, y - 14, hex('#5a4a1a'));
-        body.set(x, y - 13, green ? hex('#22c55e') : hex('#1d3b26'));
-        if (o.night) {
-          const glow = green ? hex('#86efac') : hex('#fca5a5');
-          body.set(x - 1, green ? y - 13 : y - 15, mix(hex('#1f2937'), glow, 0.6));
-          body.set(x + 1, green ? y - 13 : y - 15, mix(hex('#1f2937'), glow, 0.6));
-        }
+    // en la ciudad los semáforos los ponen los motores (signals.js), para ordenarlos con los coches;
+    // aquí solo se dibujan en la portada y el catálogo, que no se mueven
+    if (o.lit) polesOf(mask).forEach((pole) => {
+      const light = (pole.axis === 'u') === (lot % 2 === 1) ? 'green' : 'red';
+      prop(pole.u, pole.v, () => {
+        const [x, y] = at(pole.u, pole.v);
+        drawPost((bx, by, w, h, c) => {
+          const [x0, y0] = [Math.round((x + bx) * S), Math.round((y + by) * S)];
+          for (let j = 0; j < Math.round(h * S); j++) for (let i = 0; i < Math.round(w * S); i++) body.setPhys(x0 + i, y0 + j, hex(c));
+        }, light, S >= 4, pole.arm);
       });
     });
   }

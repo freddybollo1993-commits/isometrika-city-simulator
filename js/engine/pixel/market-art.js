@@ -14,7 +14,7 @@
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
-import { parasolTop } from './detail-kit.js';
+import { parasolTop, bulbString } from './detail-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, SNOW, STEEL, BIN, textHit, textWidth } from './lot-kit.js';
 
 export const MARKET_LOT_DESIGNS = ['Plaza con fuente', 'Plaza arbolada', 'Carga y descarga', 'Terraza'];
@@ -107,6 +107,7 @@ export function renderMarket(o) {
   });
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // OBJETOS DE LA PLAZA
@@ -135,6 +136,10 @@ export function renderMarket(o) {
       return stripe(u, v) ? a0.light : a1.light;
     });
     body.surface([sv(f + 0.2, l - 0.25, zB), sv(f + 0.2, l + 0.25, zB), sv(f + 0.2, l + 0.25, zB - 1.5), sv(f + 0.2, l - 0.25, zB - 1.5)], (u, v) => (stripe(u, v) ? a0.mid : a1.mid));
+    if (o.shut) { // el género, bajo una lona hasta mañana
+      const tarp = ramp('#7d8aa0');
+      body.surface([sv(f + 0.17, l - 0.22, zB), sv(f + 0.17, l + 0.22, zB), sv(f + 0.17, l + 0.22, 0.6), sv(f + 0.17, l - 0.22, 0.6)], (u, v, z) => (z < 1.2 ? tarp.dark : Math.floor((lOf(u, v) - l) * 16 + z * 0.4) % 3 === 0 ? tarp.dark : tarp.mid));
+    }
     if (night && lit) lightPool(f + 0.15, l, 10, 0.3);
   });
   /** Tendero tras el puesto y clientela delante. */
@@ -191,9 +196,21 @@ export function renderMarket(o) {
     else body.disk(x, y - 9, 4, accent);
   });
   const kiosk = (f, l) => prop(f, l, () => {
+    // quiosco de prensa: mostrador, hueco con marco, baldas de revistas y luz dentro
+    const side = (u0, tone, glass, inner) => (u, v, z) => {
+      const a = (u0 ? v - (l - 0.15) : u - (f - 0.15)) / 0.3; // 0–1 a lo ancho de la cara
+      if (z < 0.6) return accent2.outline || accent2.dark;
+      if (z < 3) return hd && Math.floor(a * 6) % 2 === 0 ? tone.a : tone.b;
+      if (z < 3.5) return WOOD.light;
+      if (z > 7) return tone.b;
+      if (a < 0.1 || a > 0.9) return WHITE.mid;
+      const shelf = z < 4.8 ? 0 : 1;
+      if (hd && (z - 3.5 < 0.95 || (z > 5 && z < 6))) return PRODUCE[(shelf + 1) % 3][Math.floor(hash01(Math.floor(a * 7), shelf, seed + 31) * 3)];
+      return hex(night && lit ? glass : inner);
+    };
     box(f - 0.15, f + 0.15, l - 0.15, l + 0.15, 0, 8, accent2, {
-      left: (u, v, z) => (z > 3 && z < 6.5 ? hex(night && lit ? '#fde68a' : '#a9d4f2') : accent2.mid),
-      right: (u, v, z) => (z > 3 && z < 6.5 ? hex(night && lit ? '#f5b94a' : '#7fb4dd') : accent2.dark),
+      left: side(false, { a: accent2.light, b: accent2.mid }, '#fde68a', '#5b7288'),
+      right: side(true, { a: accent2.mid, b: accent2.dark }, '#f5b94a', '#435a70'),
     });
     box(f - 0.19, f + 0.19, l - 0.19, l + 0.19, 8, 9.5, accent, { top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : accent.light) });
   });
@@ -215,7 +232,7 @@ export function renderMarket(o) {
     crates(1.8, 0.95, types[1], 2);
     if (lotDesign === 0) fountain(1.55, 1.5);
     else if (lotDesign === 1) { kit.tree(1.45, 1.2, 5); kit.tree(1.75, 1.85, 5); }
-    else if (lotDesign === 2) { van(1.55, 1.5); crates(2.2, 1.35, 4, 3); }
+    else if (lotDesign === 2) { crates(1.55, 1.5, types[2], 4); crates(2.2, 1.35, 4, 3); } // sin furgoneta: a esta plaza no llegan coches
     else { table(1.4, 1.25); table(1.75, 1.8); kiosk(2.25, 1.5); }
     if (lotDesign !== 3) kiosk(2.3, 1.5);
     handcart(1.0, 1.95);
@@ -401,18 +418,11 @@ export function renderMarket(o) {
   {
     const [xa, ya] = at(2.66, 0.12, 15);
     const [xb, yb] = at(2.66, 2.88, 15);
-    const n = Math.max(8, Math.round(Math.hypot(xb - xa, yb - ya)));
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const x = Math.round(xa + (xb - xa) * t);
-      const y = Math.round(ya + (yb - ya) * t + 4 * 4 * t * (1 - t));
-      const bulb = i % 3 === 0;
-      body.set(x, y, bulb ? (night && lit ? hex('#fde047') : hex('#fef9c3')) : hex('#475569'));
-    }
+    bulbString(body, xa, ya, xb, yb, night && lit);
     if (night && lit) lightPool(2.5, 1.5, 24, 0.25);
   }
 
-  if (o.closed && tier2) {
+  if (o.closed && !o.shut && tier2) {
     const [x0, y0] = at(F1, lat(2), 6);
     const [x1, y1] = at(F1, lat(Wf - 2), 6);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

@@ -9,6 +9,7 @@
 
 import { CONFIG } from './config.js';
 import { Preferences } from './preferences.js';
+import { portraitTag, fillPortraits } from '../engine/portraits.js';
 
 export const CATALOG_TABS = [
   { id: 'recent', icon: '⭐', name: 'Recientes' },
@@ -80,7 +81,7 @@ export class BuildCatalog {
   }
 
   open(tab = null) {
-    this.tab = tab || this.tab || (this.recent().length ? 'recent' : 'housing');
+    this.tab = tab || this.tab || (this.recent().length >= 3 ? 'recent' : 'housing');
     if (!this.root) {
       const root = document.createElement('div');
       root.className = 'build-catalog';
@@ -143,8 +144,7 @@ export class BuildCatalog {
       const gives = contribution(def);
       return `
         <button class="bc-card ${st.available ? '' : 'locked'}" data-action="build" data-id="${def.id}" ${st.available ? '' : 'aria-disabled="true"'}>
-          <span class="bc-size">${def.variableSize ? '4–16' : `${def.size || 1}×${def.size || 1}`}</span>
-          <span class="bc-icon">${icon}</span>
+          <span class="bc-art bc-${tabOf(def)}">${portraitTag(def.id, icon)}<i class="bc-size">${def.variableSize ? '4–16' : `${def.size || 1}×${def.size || 1}`}</i></span>
           <b class="bc-name">${def.name}</b>
           ${st.lock ? `<span class="bc-lock">🔒 ${st.lock}</span>` : (gives ? `<span class="bc-gives">${gives}</span>` : '')}
           <span class="bc-foot">
@@ -167,6 +167,7 @@ export class BuildCatalog {
 
     const newTrack = this.root.querySelector('.bc-track');
     if (newTrack) newTrack.scrollLeft = scroll;
+    fillPortraits(this.root);
   }
 
   _onClick(e) {

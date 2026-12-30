@@ -113,13 +113,10 @@ test('árboles del mapa: seis especies, sin suelo propio, con estaciones y en lo
   for (let k = 0; k < 6; k++) assert.ok(o(k).body.topRow() >= 1, 'no se corta por arriba');
   assert.ok(!same(o(0).body.data, o(0, AUTUMN).body.data), 'otoño');
   assert.ok(!same(o(0).body.data, o(0, WINTER).body.data), 'invierno');
-  const counts = new Set();
-  for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) counts.add(wildTree(x, y).kind);
-  assert.equal(counts.size, 6, 'el mapa usa todas las especies');
   const st = seasonState(1440, 0.4);
-  const job = wildTreeJob(3, 7, st.look, 2);
+  const job = wildTreeJob(3, 7, 'birch', st.look, 2);
   assert.equal(job.kind, 'wildtree');
   const out = renderPixelJob(job);
   assert.equal(out.S, 2);
-  assert.ok(wildTreeKey(3, 7, st.key, 2).startsWith(`wild${wildTree(3, 7).kind}.`));
+  assert.ok(wildTreeKey(3, 7, 'birch', st.key, 2).startsWith(`wild${wildTree(3, 7, 'birch').kind}.`));
 });

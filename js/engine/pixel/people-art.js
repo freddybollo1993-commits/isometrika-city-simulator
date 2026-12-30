@@ -95,7 +95,7 @@ export function stencil(w, h) {
 const C = {
   steel: hex('#cbd5e1'), dark: hex('#334155'), wood: hex('#9a6a3a'), spark: hex('#fff3b0'), fire: hex('#ffb02e'),
   paper: hex('#f8fafc'), water: hex('#7cc7f2'), screen: hex('#a5f3fc'), red: hex('#dc3b32'), green: hex('#2f9e6a'),
-  cup: hex('#f8fafc'), food: hex('#e2a04a'), book: hex('#3b6fc4'), dirt: hex('#8a6642'), box: hex('#b9843f'), boxTop: hex('#d9a45c'),
+  cup: hex('#f8fafc'), food: hex('#e2a04a'), book: hex('#3b6fc4'), dirt: hex('#8a6642'), box: hex('#b9843f'), boxTop: hex('#d9a45c'), pink: hex('#f2a0b8'),
 };
 const pick = (f, list) => list[f % list.length];
 /** Paso en la fase t (0–1): un pie apoya y va hacia atrás mientras el otro avanza en el aire. */
@@ -215,7 +215,23 @@ export const ACTS = {
     n: 8, fps: 12, at: (f) => { const h = pick(f, [0, 3, 7, 10, 12, 10, 6, 3]); return { R: [8, 3 + (h > 8 ? 2 : 0)], crouch: 1, item: (g, p) => g.oval(p.cx + 10, p.chest + 7 + h * 0.85, 2.6, 2.6, hex('#e8772e')) }; },
   },
   kick: { n: 4, fps: 10, at: (f) => ({ legs: [[-1, 0], pick(f, [[-3, 2], [1, 1], [6, 3], [3, 1]])], L: [-9, 3], R: [8, 4] }) },
+  // gestos con motivo (behavior.js decide cuándo)
+  peek: { n: 8, fps: 4, at: (f) => (f < 6 ? { R: [5, -4], L: [-6, 5], head: [f % 4 < 2 ? 1 : 0, 1], crouch: 1 } : { R: [7, 4], L: [-7, 5], head: [0, 0] }) }, // se asoma con la mano de visera
+  lock: { n: 10, fps: 5, at: (f) => (f < 7 ? { R: [9 + (f % 2), 2 + (f > 3 ? 1 : 0)], L: [6, 4], head: [1, 1], item: (g, p) => { g.rect(p.cx + 11, p.chest + 2, 2, 1, C.spark); if (f % 2) g.set(p.cx + 13, p.chest + 3, C.spark); } } : { R: [8, -2 + (f - 7) * 4], L: [-6, 5], head: [0, f === 7 ? -1 : 0] }) },
+  watch: { n: 6, fps: 5, at: (f) => ({ L: [-1, f < 1 ? 5 : 2], R: [3, f < 1 ? 5 : 3], head: [0, f > 0 && f < 5 ? 1 : 0], blink: f === 3, item: f > 0 ? (g, p) => { g.rect(p.cx, p.chest + 2, 2, 2, C.dark); g.set(p.cx, p.chest + 2, C.screen); } : undefined }) },
+  yawn: { n: 8, fps: 4, at: (f) => ({ sink: f < 2 ? 1 : 0, dy: f > 2 && f < 6 ? -1 : 0, mouth: f > 1 && f < 6, blink: f > 1 && f < 7, R: f > 1 && f < 6 ? [3, -3] : [7, 5], L: f > 2 && f < 6 ? [-8, -5] : [-7, 5], head: [0, f > 1 && f < 6 ? -1 : 0] }) },
+  sweat: { n: 7, fps: 5, at: (f) => ({ R: f > 0 && f < 5 ? [f % 2 ? 4 : 2, -5] : [7, 4], L: [-7, 6], sink: f > 4 ? 1 : 0, blink: f > 0 && f < 5, item: f > 2 ? (g, p) => { g.set(p.cx + 6, p.chest - 4 + (f - 3) * 2, C.water); g.set(p.cx + 8, p.chest - 6 + (f - 3) * 3, C.water); } : undefined }) },
+  shiver: { n: 6, fps: 9, at: (f) => ({ crouch: 1, L: [-2 + (f % 2), 4], R: [2 - (f % 2), 4], head: [f % 2, 0], blink: f === 4, item: f > 1 ? (g, p) => { g.set(p.cx + 6 + f, p.chest - 5, C.paper); g.set(p.cx + 7 + f, p.chest - 6, C.paper); if (f > 3) g.set(p.cx + 5 + f, p.chest - 7, C.paper); } : undefined }) },
+  eat: { n: 10, fps: 4, at: (f) => { const up = f % 5 > 1 && f % 5 < 4; return { R: up ? [4, -2] : [6, 2], L: [-7, 5], mouth: f % 5 === 4 || f % 5 === 3, item: (g, p) => { const [x, y] = [p.cx + (up ? 4 : 7), p.chest + (up ? -6 : -2)]; g.oval(x + 1, y, 1.9, 1.7, C.pink); g.rect(x, y + 2, 3, 1, C.food); g.set(x + 1, y + 3, C.food); } }; } }, // un helado
+  guitar: { n: 8, fps: 8, at: (f) => ({ L: [-7, 0], R: [4, 5 + pick(f, [0, 1, 2, 1, 0, 2, 1, 2])], head: [f % 4 < 2 ? 1 : 0, 0], mouth: f % 4 === 1, sink: f % 4 === 3 ? 1 : 0, item: (g, p) => { g.line(p.cx - 9, p.chest, p.cx, p.chest + 5, C.dark, 2); g.oval(p.cx + 2, p.chest + 6, 4, 3.2, C.wood); g.rect(p.cx + 1, p.chest + 5, 2, 2, C.dark); g.line(p.cx - 3, p.chest + 3, p.cx + 3, p.chest + 6, C.boxTop); g.rect(p.cx - 10, p.chest - 1, 2, 3, C.box); } }) },
+  clap: { n: 4, fps: 8, at: (f) => ({ L: [f % 2 ? 0 : -4, 2], R: [f % 2 ? 2 : 6, 2], mouth: true, dy: f === 1 ? -1 : 0 }) },
+  laugh: { n: 6, fps: 8, at: (f) => ({ mouth: true, blink: f % 3 !== 0, sink: f % 2, L: [-3, 6], R: [4, 6], head: [0, f % 2 ? -1 : 0] }) },
+  shrug: { n: 6, fps: 5, at: (f) => (f < 4 ? { L: [-10, 2], R: [10, 2], sink: -1, head: [1, 0], mouth: f === 1 } : { L: [-7, 5], R: [7, 5] }) },
+  stoop: { n: 8, fps: 5, at: (f) => ({ crouch: pick(f, [1, 3, 4, 4, 4, 4, 3, 1]), L: [1, 9], R: [6, 9], head: [1, 1] }) }, // se ata el zapato o recoge algo
+  lookup: { n: 8, fps: 3, at: (f) => ({ head: [f > 3 ? 1 : 0, -1], R: f > 1 && f < 6 ? [10, -5] : [7, 5], L: [-7, 5], mouth: f === 3 || f === 4 }) },
   // sentados
+  sitLaugh: { n: 6, fps: 8, sit: true, at: (f) => ({ ...ACTS.laugh.at(f) }) },
+  sitYawn: { n: 8, fps: 4, sit: true, at: (f) => ({ ...ACTS.yawn.at(f), dy: 0 }) },
   sit: { n: 12, fps: 3, sit: true, at: (f) => ({ sink: f % 6 > 3 ? 1 : 0, head: [f > 6 && f < 10 ? 1 : 0, 0], blink: f === 4 || f === 11 }) },
   sitTalk: { n: 8, fps: 5, sit: true, at: (f) => ({ ...ACTS.talk.at(f) }) },
   sitListen: { n: 10, fps: 4, sit: true, at: (f) => ({ ...ACTS.listen.at(f) }) },

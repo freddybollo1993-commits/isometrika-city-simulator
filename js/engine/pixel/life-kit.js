@@ -8,6 +8,7 @@
  *   - `nav`: por dónde se puede caminar (0 no, 1 al sol, 2 en sombra), a octavos de casilla;
  *   - `dep`: a qué profundidad está cada píxel del edificio, para que tape a quien pasa por detrás;
  *   - puertas y pistas deportivas.
+ * Un dibujo puede decidir por su cuenta por dónde se camina con `stage.walk(u, v)`.
  */
 
 import { stage } from './pixel-canvas.js';
@@ -19,7 +20,7 @@ export const NAV = 8; // celdas por casilla
 /** Prepara la escena para un dibujo con vecinos vivos (o la apaga). Devuelve cómo restaurarla. */
 export function openStage(on, mute = false) {
   const saved = { ...stage };
-  Object.assign(stage, { on: !!on, mute, tick: 1, key: 0, actors: [], doors: [], courts: [] });
+  Object.assign(stage, { on: !!on, mute, tick: 1, key: 0, actors: [], doors: [], courts: [], walk: null });
   return () => Object.assign(stage, saved);
 }
 
@@ -61,6 +62,7 @@ export function collectLife(out, kind, { w, h, front = 'u' }) {
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     const u = (i + 0.5) / NAV;
     const v = (j + 0.5) / NAV;
+    if (stage.walk) { nav[j * nu + i] = stage.walk(u, v) ? 1 : 0; continue; }
     const px = Math.floor((ox + (u - v) * 16) * S);
     const py = Math.floor((oy + (u + v) * 8) * S);
     if (px < 0 || py < 0 || px >= ground.pw || py >= ground.ph) continue;

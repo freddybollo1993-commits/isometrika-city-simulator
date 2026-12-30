@@ -70,7 +70,7 @@ export function renderVehicle(o) {
   const type = VEHICLES[o.type] ? o.type : 'sedan';
   if (S >= 2 && MODELS[type]) {
     const color = o.color || VEHICLES[type].color || '#3b82f6';
-    return renderCarModel({ type: modelFor(type, color), dir: o.dir, color, night: !!o.night, snow: !!o.snow, S });
+    return renderCarModel({ type: modelFor(type, color), dir: o.dir, color, night: !!o.night, lights: o.lights, snow: !!o.snow, S });
   }
   const pc = new PixelCanvas(VW, VH, VOX, VOY, S);
   const axis = o.dir % 2 === 0 ? 'u' : 'v';
@@ -356,22 +356,28 @@ const COAT = ['#14532d', '#1e3a8a', '#7f1d1d', '#3f3f46', '#78350f'];
 const SCARF = ['#ef4444', '#f59e0b', '#22c55e', '#e11d48'];
 
 /** De cerca, el peatón es la misma figura detallada que la gente de los edificios. */
-function walkerHD({ type, seed = 0, frame = 0, dir, style = 0 }, S) {
-  const [W, H, OX, OY] = [18, 14, 9, 12];
-  const pc = new PixelCanvas(W, H, OX, OY, S);
-  const back = !(dir === 0 || dir === 1 || dir === undefined);
-  const mirror = dir === 1 || dir === 2;
-  const own = Math.floor(hash01(seed, type.length, 17) * 60);
+/** Aspecto de un peatón (el mismo en la calle y dentro de una parcela). */
+export function walkerLook(type, seed = 0, style = 0) {
   const pick1 = (list, k) => list[Math.floor(hash01(seed, k, 5) * list.length) % list.length];
   const look = {
-    seed: own, back, shirt: pick1(style === 1 ? COAT : TOPS, 3), pants: pick1(PANTS, 4), warm: style === 1,
-    child: type === 'child', old: type === 'elder', hold: style === 2,
+    seed: Math.floor(hash01(seed, type.length, 17) * 60), shirt: pick1(style === 1 ? COAT : TOPS, 3), pants: pick1(PANTS, 4), warm: style === 1,
+    child: type === 'child', old: type === 'elder',
   };
   if (type === 'man') look.fem = false;
   if (type === 'woman') look.fem = true;
   if (type === 'woman' && style !== 2 && seed % 2) look.carry = 'bag';
   if (type === 'child') look.pack = '#d9542c';
   if (style === 1 && seed % 2) look.hat = '#c0392b';
+  return look;
+}
+
+function walkerHD({ type, seed = 0, frame = 0, dir, style = 0, look: own }, S) {
+  const [W, H, OX, OY] = [18, 14, 9, 12];
+  const pc = new PixelCanvas(W, H, OX, OY, S);
+  const back = !(dir === 0 || dir === 1 || dir === undefined);
+  const mirror = dir === 1 || dir === 2;
+  const pick1 = (list, k) => list[Math.floor(hash01(seed, k, 5) * list.length) % list.length];
+  const look = { ...(own || walkerLook(type, seed, style)), back, hold: style === 2 };
   const f = frame % WALK_FRAMES;
   const w = W * S;
   const g = drawFigure(look, 'walk6', f, w);
@@ -606,17 +612,17 @@ export function renderWalker(o) {
 
 /** Clave de la imagen de un agente del tráfico (las figuras iguales comparten imagen). */
 export function agentKey(a, night, look, S) {
-  if (a.kind === 'car') return `v|${a.type}|${a.color}|${a.dir}|${night ? 1 : 0}|${look.snow > 0.4 ? 1 : 0}|${S}`;
-  return `w|${a.type}|${a.seed % 8}|${a.dir}|${a.frame}|${walkerStyle(a, look)}|${S}`;
+  if (a.kind === 'car') return `v|${a.type}|${a.color}|${a.dir}|${night ? (a.state === 'parked' ? 2 : 1) : 0}|${look.snow > 0.4 ? 1 : 0}|${S}`;
+  return `w|${a.type}|${a.seed % 8}|${a.dir}|${a.frame}|${walkerStyle(a, look)}|${S}${a.lookKey ? `|${a.lookKey}` : ''}`;
 }
 
-const walkerStyle = (a, look) => (look.snow > 0.3 ? 1 : look.tint > 0.5 && a.seed % 3 === 0 ? 2 : 0);
+export const walkerStyle = (a, look) => (look.snow > 0.3 ? 1 : look.tint > 0.5 && a.seed % 3 === 0 ? 2 : 0);
 
 /** Lo que necesita renderVehicle para dibujar un coche del tráfico. */
-export const vehicleParams = (a, night, look, S) => ({ type: a.type, dir: a.dir, color: a.color, night, snow: look.snow > 0.4, S });
+export const vehicleParams = (a, night, look, S) => ({ type: a.type, dir: a.dir, color: a.color, night, lights: night && a.state !== 'parked', snow: look.snow > 0.4, S });
 
 /** Dibuja un agente del tráfico. */
 export function renderAgent(a, night, look, S) {
   if (a.kind === 'car') return renderVehicle(vehicleParams(a, night, look, S));
-  return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), S });
+  return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), look: a.look, S });
 }

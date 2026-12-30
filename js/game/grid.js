@@ -7,6 +7,7 @@
 import { CONFIG, variantAt, setWorldSeed, getWorldSeed } from './config.js';
 import { zoneConstructionDays } from './recreation-zone.js';
 import { IsoMath } from '../engine/iso.js';
+import { landscapeAt } from '../engine/pixel/landscape.js';
 
 /**
  * Días de obra según la superficie: medio día por cada ~10 casillas (mínimo medio día).
@@ -71,22 +72,27 @@ export class Grid {
           terrain = 'sand';
         }
 
-        let deco = null;
-        if (terrain === 'grass' && (gx + gy * 3) % 13 === 0 && Math.random() > 0.4) {
-          deco = 'tree';
-        }
-
         this.tiles[gy][gx] = {
           gx,
           gy,
           terrain,
           variation,
-          deco,
+          deco: null,
           building: null,
           flooded: false,
           onFire: false,
           damage: 0,
         };
+      }
+    }
+    this.decorate();
+  }
+
+  /** Reparte el paisaje suelto (árboles, rocas, palmeras…) por las casillas sin construir. */
+  decorate() {
+    for (const row of this.tiles) {
+      for (const t of row) {
+        t.deco = t.building ? null : landscapeAt(t.gx, t.gy, t.terrain, { size: this.size, sea: this.shoreRow(t.gx) - t.gy, seed: this.worldSeed || 0 });
       }
     }
   }
@@ -734,6 +740,7 @@ export class Grid {
   newWorldSeed() {
     this.worldSeed = Math.floor(Math.random() * 0x7fffffff);
     setWorldSeed(this.worldSeed);
+    this.decorate();
     return this.worldSeed;
   }
 
@@ -794,6 +801,7 @@ export class Grid {
       }
     }
 
+    this.accessStale = true; // entradas de coches por repasar (road-access.js)
     // Generar tráfico vehicular si es carretera
     if (buildingId === 'road') this._refreshRoadsAround(gx, gy);
 
@@ -892,7 +900,9 @@ export class Grid {
     }
 
     if (rootTile && rootTile.building) {
-      rootTile.building.rotation = ((rootTile.building.rotation || 0) + 1) % 4;
+      rootTile.building.rotation = (rootTile.building.rotation || 0) % 2 ? 0 : 1; // la fachada solo se ve hacia dos lados
+      rootTile.building.turned = true; // girado a mano: ya no se orienta solo
+      this.accessStale = true;
       return true;
     }
     return false;
@@ -956,6 +966,7 @@ export class Grid {
       }
     }
     if (wasRoad) this._refreshRoadsAround(rootGx, rootGy);
+    this.accessStale = true;
 
     return true;
   }
@@ -1018,7 +1029,7 @@ export class Grid {
         const item = { gx, gy };
         if (t.building) {
           // Lo que se recalcula al cargar o en el primer día no se guarda
-          const { residents, supplyChainStatus, serviceLoad, ...building } = t.building;
+          const { residents, supplyChainStatus, serviceLoad, access, cuts, ...building } = t.building;
           item.building = building;
         }
         if (t.flooded) item.flooded = t.flooded;
@@ -1038,9 +1049,9 @@ export class Grid {
 
   deserialize(data) {
     if (!data || !data.tiles) return;
+    this.worldSeed = data.worldSeed || 0; // el paisaje sale de la semilla
     this.initTerrain();
     this.mapLevel = data.mapLevel || 0;
-    this.worldSeed = data.worldSeed || 0;
     setWorldSeed(this.worldSeed);
     this._counts = null;
     this.refreshLocks();
@@ -1067,6 +1078,7 @@ export class Grid {
         }
       }
     });
+    this.accessStale = true;
     // Conexiones de las carreteras para dibujarlas y para el tráfico
     for (let gy = 0; gy < this.size; gy += CONFIG.MAP.ROAD_WIDTH) {
       for (let gx = 0; gx < this.size; gx += CONFIG.MAP.ROAD_WIDTH) this.updateRoadMask(gx, gy);

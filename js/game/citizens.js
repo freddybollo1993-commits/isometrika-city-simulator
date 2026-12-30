@@ -207,7 +207,9 @@ export class CitizenManager {
         if (removed >= toRemove) break;
         const home = this.residentialBuildings.get(c.homeBuildingId);
         if (home) {
-          home.residents = home.residents.filter((id) => id !== c.id);
+          // en el sitio: el edificio del mapa comparte esta misma lista
+          const i = home.residents.indexOf(c.id);
+          if (i >= 0) home.residents.splice(i, 1);
         }
         this.citizens.delete(c.id);
         removed++;
@@ -1031,6 +1033,8 @@ export class CitizenManager {
     if (typeof data.nextCitizenId === 'number') this.nextCitizenId = data.nextCitizenId;
     if (typeof data.publicWageBase === 'number') this.publicWageBase = data.publicWageBase;
     if (typeof data.privateWageBase === 'number') this.privateWageBase = data.privateWageBase;
+
+    if (data.metrics) Object.assign(this.metrics, data.metrics); // las pantallas no se quedan a cero hasta el día siguiente
 
     if (data.housing && Array.isArray(data.housing)) {
       data.housing.forEach((h) => {

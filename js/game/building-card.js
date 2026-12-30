@@ -7,6 +7,7 @@
 
 import { CONFIG, levelDataOf, designOf, variantAt } from './config.js';
 import { CONDITION_LABELS } from './maintenance.js';
+import { portraitTag, portraitOf, fillPortraits } from '../engine/portraits.js';
 
 const CATEGORY_COLOR = {
   residential: '#ca8a04',
@@ -19,7 +20,8 @@ const CATEGORY_COLOR = {
   infra: '#475569',
 };
 
-const money = (v) => `$${Math.round(v || 0).toLocaleString()}`;
+import { money, days } from './format.js';
+import { hoursText } from './hours.js';
 
 export class BuildingCard {
   constructor(game, ui, icons) {
@@ -96,10 +98,13 @@ export class BuildingCard {
     if (building.construction) {
       const pct = Math.round(this.game.constructionProgress(building) * 100);
       const left = Math.max(0, building.construction.start + building.construction.days - this.game.simTime());
-      chips.push(`<i class="warn">🏗️ En obras ${pct}% · ${left < 1 ? 'menos de 1 día' : `${Math.ceil(left)} días`}</i>`);
+      chips.push(`<i class="warn">🏗️ En obras ${pct}% · ${left < 1 ? 'menos de 1 día' : days(Math.ceil(left))}</i>`);
     } else if (building.closed) chips.push(`<i class="neg">${building.closed.kind === 'permanent' ? '🚫 Clausura definitiva' : '🔒 Clausurado'}</i>`);
     else if (building.suspended) chips.push('<i class="warn">⏸ En ahorro</i>');
-    else chips.push('<i class="pos">▶ Operando</i>');
+    else {
+      const hours = hoursText(def.id, this.game.getDayProgress(), { variant: building.variant, gx, gy });
+      chips.push(hours ? `<i class="${hours.open ? 'pos' : ''}">${hours.open ? '▶' : '🌙'} ${hours.text}</i>` : '<i class="pos">▶ Operando</i>');
+    }
     if (building.damage > 0) chips.push(`<i class="neg">🏚️ Daño ${Math.round(building.damage)}%</i>`);
     if (def.category !== 'utility' && (ld.power || ld.water)) {
       const ok = !sim.hasPowerOutage && !sim.hasWaterShortage;
@@ -142,7 +147,7 @@ export class BuildingCard {
       if (ld.powerSupply) tiles.push(this._tile('⚡', 'Genera', `${ld.powerSupply} MW`, 'pos'));
       if (ld.waterSupply) tiles.push(this._tile('💧', 'Bombea', `${ld.waterSupply} kL`, 'pos'));
       if (ld.foodCapacity) tiles.push(this._tile('🌾', 'Alimenta', `${ld.foodCapacity} hab`, 'pos'));
-      if (def.supplies) tiles.push(this._tile(def.supplies === 'materials' ? '🪨' : '⚙️', 'Produce', def.supplies === 'materials' ? 'Materias primas' : 'Componentes', 'pos'));
+      if (def.supplies) tiles.push(this._tile(def.supplies === 'materials' ? '⛏️' : '⚙️', 'Produce', def.supplies === 'materials' ? 'Materias primas' : 'Componentes', 'pos'));
       if (ld.logisticsCapacity) tiles.push(this._tile('🚚', 'Logística', `${money(ld.logisticsCapacity)}/d`, 'pos'));
       if (ld.coverageCapacity) tiles.push(this._tile('🛠️', 'Mantiene', `${ld.coverageCapacity} edif.`, 'pos'));
       if (ld.radius) tiles.push(this._tile('📡', 'Radio', `${ld.radius} casillas`));
@@ -163,7 +168,7 @@ export class BuildingCard {
         tiles.push(this._tile('👥', 'Atiende', `${served}/${cap}`, over ? 'neg' : 'pos',
           over ? `<span class="bk-sub">Saturado: ${level < 3 ? 'súbelo de nivel' : 'construye otro'}</span>` : ''));
       }
-      if (ld.researchPoints || ld.research) tiles.push(this._tile('🔬', 'Ciencia', `+${ld.researchPoints || ld.research} RP/d`, 'info'));
+      if (ld.researchPoints || ld.research) tiles.push(this._tile('🔬', 'Ciencia', `+${ld.researchPoints || ld.research} al día`, 'info'));
       if (building.supplyChainStatus && building.supplyChainStatus.status !== 'n/a') {
         const ok = building.supplyChainStatus.supplied;
         tiles.push(this._tile('🌾', 'Abastecimiento', ok ? 'Granja conectada' : 'Sin granja', ok ? 'pos' : 'neg'));
@@ -182,7 +187,7 @@ export class BuildingCard {
 
     const costs = maint.costs(building, def);
     const maintActions = building.closed && building.closed.kind === 'permanent' ? '' : `
-      <button class="bk-act" data-action="preventive" ${cond.canPreventive ? '' : 'disabled'} title="Mantenimiento preventivo">🧰 ${money(costs.preventive)}</button>
+      ${!cond.canPreventive && cond.canCorrective ? '' : `<button class="bk-act" data-action="preventive" ${cond.canPreventive ? '' : 'disabled'} title="Mantenimiento preventivo">🧰 ${money(costs.preventive)}</button>`}
       ${cond.canCorrective ? `<button class="bk-act bk-warn" data-action="corrective" title="Mantenimiento correctivo">🔧 ${money(costs.corrective)}</button>` : ''}`;
 
     // Acción de mejora
@@ -202,7 +207,7 @@ export class BuildingCard {
     this.root.style.setProperty('--c', color);
     this.root.innerHTML = `
       <header class="bk-head">
-        <span class="bk-icon">${icon}</span>
+        <span class="bk-icon">${portraitTag(building.id, icon, portraitOf(building))}</span>
         <div class="bk-title"><b>${def.name}</b><small>${building.zone ? `${building.zone.w}×${building.zone.h} · diseño único` : `<span class="bk-stars">${'★'.repeat(level)}</span><span class="bk-stars-off">${'★'.repeat(Math.max(0, 3 - level))}</span> Nivel ${level}`}</small></div>
         <button class="bk-close" data-action="close" aria-label="Cerrar ficha">✕</button>
       </header>
@@ -216,6 +221,7 @@ export class BuildingCard {
         ${canRotate ? '<button class="bk-act" data-action="rotate" title="Rotar">🔄</button>' : ''}
         <button class="bk-act bk-danger" data-action="demolish" title="Demoler">🚜</button>
       </footer>`;
+    fillPortraits(this.root);
   }
 
   _onClick(e) {

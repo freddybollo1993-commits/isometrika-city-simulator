@@ -6,6 +6,7 @@
 
 import { mix, hex, hash01 } from './pixel-canvas.js';
 import { createDiorama } from './diorama-kit.js';
+import { textHit } from './lot-kit.js';
 
 const COOL = hex('#2e2468');
 const WARM = hex('#fff1cf');
@@ -93,4 +94,48 @@ export function streetLife(out, p, kind = '') {
     out.comp.draw(out.body);
   }
   return out;
+}
+
+const OPEN_AIR = new Set(['market', 'farm', 'quarry', 'botanical']); // sin fachada a la calle
+
+/** Cartel de «CERRADO» colgado junto a la puerta, inclinado con la fachada (fuera del horario, hours.js). */
+/** Local cerrado: la fachada se apaga para distinguirlo desde lejos, y queda un piloto rojo sobre la puerta. */
+export function dimClosed({ body, life, S }, kind, night, size, front) {
+  if (OPEN_AIR.has(kind)) return;
+  const { data } = body;
+  const k = night ? 0.42 : 0.24;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 255) continue;
+    data[i] += (38 - data[i]) * k;
+    data[i + 1] += (48 - data[i + 1]) * k;
+    data[i + 2] += (77 - data[i + 2]) * k;
+  }
+  if (!night) return;
+  // sin vecinos (de lejos) no se sabe dónde está la puerta: vale el centro de la fachada
+  const [u, v] = (life && life.doors[0]) || (front === 'u' ? [size * 0.85, size * 0.5] : [size * 0.5, size * 0.85]);
+  const cx = Math.round((body.ox + (u - v) * 16) * S);
+  const cy = Math.round((body.oy + (u + v) * 8 - 13) * S);
+  if (body.getPhys(cx, cy)[3] < 255) return;
+  const led = hex('#ff6b6b');
+  for (let j = 0; j < 2 * S; j++) for (let i = 0; i < 2 * S; i++) body.setPhys(cx + i, cy + j, led);
+}
+
+export function closedSign({ body, life, S }) {
+  const door = life.doors[0];
+  if (!door || S < 4 || OPEN_AIR.has(life.kind)) return;
+  const side = life.front === 'u' ? 1 : -1; // hacia dónde sube la fachada en pantalla
+  const cx = Math.round((body.ox + (door[0] - door[1]) * 16 - side * 2.4) * S);
+  const cy = Math.round((body.oy + (door[0] + door[1]) * 8 - 9.5) * S);
+  const [W, H] = [31, 9];
+  if (body.getPhys(cx, cy)[3] < 255) return; // sin pared detrás no hay de dónde colgarlo
+  const [edge, red, ink] = [hex('#f4ead6'), hex('#b3322f'), hex('#fff6e0')];
+  for (let i = 0; i < W; i++) {
+    const x = cx - (W >> 1) + i;
+    const slope = -side * Math.round((i - (W >> 1)) / 2);
+    for (let j = 0; j < H; j++) {
+      const rim = i === 0 || j === 0 || i === W - 1 || j === H - 1;
+      body.setPhys(x, cy - (H >> 1) + j + slope, rim ? edge : textHit('CERRADO', i, j - 2, 2, 1) ? ink : red);
+    }
+    if (i === 4 || i === W - 5) for (let j = 1; j < 5; j++) body.setPhys(x, cy - (H >> 1) - j + slope, hex('#3a3f4c')); // cadenas
+  }
 }

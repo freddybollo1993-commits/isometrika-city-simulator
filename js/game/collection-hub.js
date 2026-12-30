@@ -12,12 +12,13 @@ import { renderCreature, ACTIONS } from '../engine/pixel/creature-model.js';
 import { pixelJob, renderPixelJob, seasonState } from '../engine/pixel/pixel-buildings.js';
 import { VEHICLES, WALKERS, WALK_FRAMES, renderVehicle } from '../engine/pixel/vehicle-art.js';
 import { renderPortrait } from '../engine/pixel/walker-portrait.js';
+import { withPortrait } from '../engine/portraits.js';
 
 const VEHICLE_NAMES = { compact: 'Utilitario', sedan: 'Berlina', hatch: 'Compacto', suv: 'Todoterreno', taxi: 'Taxi', van: 'Furgoneta', pickup: 'Ranchera', truck: 'Camión de reparto', bus: 'Autobús', garbage: 'Camión de basura', moto: 'Moto', bike: 'Bicicleta' };
 const WALKER_NAMES = { man: 'Vecino', woman: 'Vecina', child: 'Niño', elder: 'Persona mayor', dog: 'Paseador de perro' };
 const ACTION_NAMES = { idle: 'Quieta', walk: 'Caminando', roar: 'Rugiendo', slam: 'Golpeando' };
 const THUMB = 96;
-const THUMB_S = { vehicle: 4, creature: 2 }; // densidad de las miniaturas (los edificios, a 1: son muchos)
+const THUMB_S = { vehicle: 4, creature: 2 }; // densidad de las miniaturas (los edificios llegan de portraits.js)
 const DAY = 0.35;
 const NIGHT = 0.85;
 
@@ -71,7 +72,7 @@ export class CollectionHub {
     if (item.type === 'building') {
       const def = CONFIG.BUILDINGS[item.id];
       const look = seasonState(45, 0.5).look; // verano
-      const b = { id: item.id, gx: 0, gy: 0, size: def.size, level: view.level, variant: view.variant, rotation: view.rotation, lot: view.lot };
+      const b = { id: item.id, gx: 0, gy: 0, size: def.size, level: view.level, variant: view.variant, rotation: view.rotation, lot: view.lot, shut: false };
       const out = renderPixelJob(pixelJob(b, def, view.night ? NIGHT : DAY, look, S));
       const ground = out.ground.toCanvas();
       const canvas = document.createElement('canvas');
@@ -128,7 +129,7 @@ export class CollectionHub {
       <div class="col-body">
         ${Object.entries(groups).map(([title, items]) => `<h3>${title}</h3><div class="col-grid">${items.map((i) => `
           <button class="col-card ${i.locked ? 'locked' : ''}" data-act="item" data-type="${i.type}" data-id="${i.id}">
-            <canvas width="${THUMB}" height="${THUMB}"></canvas>
+            <canvas width="${thumbPx()}" height="${thumbPx()}"></canvas>
             <span>${i.locked ? `🔒 ${i.name}` : i.name}</span>
           </button>`).join('')}</div>`).join('')}
       </div>`;
@@ -142,9 +143,15 @@ export class CollectionHub {
       const card = cards.shift();
       if (!card || !card.isConnected || this.el.hidden) return;
       const { type, id } = card.dataset;
+      const canvas = card.querySelector('canvas');
+      if (type === 'building') {
+        withPortrait(id, {}, (p) => { if (card.isConnected) paintFit(canvas, p); }); // el mismo retrato del catálogo
+        setTimeout(next, 0);
+        return;
+      }
       const key = `${type}:${id}`;
       if (!this.thumbs.has(key)) this.thumbs.set(key, this._render({ type, id }, this._view(type), THUMB_S[type] || 1));
-      this._draw(card.querySelector('canvas'), this.thumbs.get(key), 3);
+      this._draw(canvas, this.thumbs.get(key), 3);
       setTimeout(next, 0);
     };
     next();
@@ -264,6 +271,18 @@ export class CollectionHub {
     }
     return this._detail();
   }
+}
+
+const thumbPx = () => Math.round(THUMB * Math.min(3, window.devicePixelRatio || 1));
+
+/** Retrato encajado en la miniatura, suavizado al reducir. */
+function paintFit(canvas, p) {
+  const k = Math.min(canvas.width / p.w, canvas.height / p.h);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = k < 1;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(p.canvas, p.x, p.y, p.w, p.h, (canvas.width - p.w * k) / 2, (canvas.height - p.h * k) / 2, p.w * k, p.h * k);
 }
 
 /** Recorta el margen transparente para que la pieza llene el visor. */

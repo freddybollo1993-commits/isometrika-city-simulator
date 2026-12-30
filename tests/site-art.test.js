@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderSite, siteStageOf, SITE_STAGES, SITE_FAMILY } from '../js/engine/pixel/site-art.js';
 import { pixelJob, pixelKey, renderPixelJob, isPixelBuilding, siteStage } from '../js/engine/pixel/pixel-buildings.js';
+import { PixelCanvas } from '../js/engine/pixel/pixel-canvas.js';
+import { paneMask } from '../js/engine/pixel/light-kit.js';
 import { CONFIG } from '../js/game/config.js';
 import { seasonLook } from '../js/game/calendar.js';
 
@@ -41,11 +43,40 @@ test('obras: ocho etapas que avanzan hacia el edificio terminado en cada familia
 
 test('obras: grúa torre en los edificios altos, focos de noche, lonas y nieve en invierno y obra parada', () => {
   const tall = site('commercial_tower', 3);
-  assert.ok(tall.H > finished('commercial_tower').H, 'la grúa necesita más lienzo por arriba');
+  const rises = (s) => s.H - s.body.topRow(); // desde el borde de abajo del lienzo
+  assert.ok(rises(tall) > rises(finished('commercial_tower')), 'la grúa asoma por encima del edificio terminado');
+  assert.ok(tall.body.topRow() > 0, 'y cabe entera en el lienzo');
   assert.equal(site('residential_low', 3).H, finished('residential_low').H, 'una casa no lleva grúa');
   assert.ok(!same(site('residential_high', 3).comp, site('residential_high', 3, { night: true }).comp), 'focos de noche');
   assert.ok(!same(site('residential_high', 3).comp, site('residential_high', 3, { look: WINTER }).comp), 'invierno');
   assert.ok(!same(site('residential_high', 3).body, site('residential_high', 3, { suspended: true }).body), 'parada: sin operarios y con la puerta cerrada');
+});
+
+test('obras: la cuadrilla crece con la parcela, anda por lo despejado y no trabaja si está parada', () => {
+  const live = (id, stage, over = {}) => {
+    const def = CONFIG.BUILDINGS[id];
+    const job = pixelJob({ id, gx: 5, gy: 7, level: 1, variant: 0, construction: {}, siteStage: stage, ...over }, def, 0.4, SUMMER, 4);
+    job.params.live = { w: def.size, h: def.size };
+    return renderPixelJob(job).life;
+  };
+  const small = live('residential_low', 3);
+  const big = live('industrial_mass', 3);
+  assert.ok(big.staff > small.staff && small.staff >= 2);
+  assert.ok(small.work.includes('hammer') && live('residential_low', 0).work.includes('shovel'));
+  assert.ok(big.nav.some(Boolean) && big.nav.some((n) => !n));
+  assert.ok(live('service_school', 5).actors.some((a) => a.fixed), 'hay gente subida al andamio');
+  assert.ok(!live('industrial_mass', 3, { suspended: true }));
+});
+
+test('daños: un muro pintado de azul no se rompe como un cristal', () => {
+  const pc = new PixelCanvas(8, 24, 0, 0, 4);
+  pc.track();
+  const face = (col) => pc.surface([[0, 0, 0], [0.5, 0, 0], [0.5, 0, -20], [0, 0, -20]], () => col);
+  const count = () => paneMask(pc).reduce((n, q) => n + q, 0);
+  face([47, 111, 208, 255]);
+  assert.equal(count(), 0, 'pintura');
+  face([95, 159, 208, 255]);
+  assert.ok(count() > 0, 'cristal');
 });
 
 test('obras: entran en el pixel art de los motores con su etapa en la firma', () => {

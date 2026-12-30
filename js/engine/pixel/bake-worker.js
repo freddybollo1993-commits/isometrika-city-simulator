@@ -10,6 +10,8 @@ import { renderPixelJob } from './pixel-buildings.js';
 import { paintTerrain } from './terrain-art.js';
 import { renderVehicle } from './vehicle-art.js';
 import { renderCreature } from './creature-model.js';
+import { nightGlow } from './night-glow.js';
+import { paintIsland } from './title-art.js';
 
 const layer = (pc) => ({ w: pc.pw, h: pc.ph, buf: pc.data.buffer });
 
@@ -22,11 +24,17 @@ self.onmessage = (e) => {
       self.postMessage({ id, terrain: { w: t.w, h: t.h, originX: t.originX, buf: t.data.buffer } }, [t.data.buffer]);
       return;
     }
+    if (kind === 'island') {
+      const t = paintIsland(params); // suelo de la portada (title-scene.js)
+      self.postMessage({ id, island: { w: t.w, h: t.h, originX: t.originX, originY: t.originY, buf: t.data.buffer } }, [t.data.buffer]);
+      return;
+    }
     if (kind === 'vehicle') {
       const v = renderVehicle(params);
       const agent = layer(new v.canvas.constructor(v.W, v.H, v.ox, v.oy, v.S)); // copia: el original se queda en la caché
       new Uint8ClampedArray(agent.buf).set(v.canvas.data);
-      self.postMessage({ id, agent, ox: v.ox, oy: v.oy, S: v.S }, [agent.buf]);
+      const glow = params.night ? nightGlow([v.canvas]) : null; // faros
+      self.postMessage({ id, agent, glow, ox: v.ox, oy: v.oy, S: v.S }, glow ? [agent.buf, glow.data.buffer] : [agent.buf]);
       return;
     }
     if (kind === 'creature') {
@@ -41,9 +49,11 @@ self.onmessage = (e) => {
     const comp = layer(out.comp);
     const { life } = out; // vecinos vivos del edificio (life-kit.js)
     const moved = [body.buf, ground.buf, comp.buf];
+    const glow = out.glow || null; // halo de las luces (night-glow.js)
+    if (glow) moved.push(glow.data.buffer);
     if (life) moved.push(life.nav.buffer);
     if (life && life.dep) moved.push(life.dep.buffer);
-    self.postMessage({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints, life }, moved);
+    self.postMessage({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints, life, glow }, moved);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message ? err.message : err) });
   }

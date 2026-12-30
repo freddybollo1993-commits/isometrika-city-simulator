@@ -21,7 +21,9 @@ import { drawWildTree } from './trees-hd.js';
 import { parasolTop, foliage, trunk, parkedCar, slats } from './detail-kit.js';
 import { textHit, textWidth } from './lot-kit.js';
 import { createDiorama } from './diorama-kit.js';
+import { addLamp } from './night-glow.js';
 import { toneRamp, toneAt, toneBand } from './hi-bit.js';
+import { drive, inTheWay, noCar, paintDrive } from './parking-plan.js';
 
 export const SHOP_LOT_DESIGNS = ['Estacionamiento lateral', 'Terraza con mesas', 'Carga y descarga', 'Bicis y jardinera'];
 export const SHOP_KINDS = ['Verdulería', 'Panadería', 'Floristería', 'Kiosco'];
@@ -34,7 +36,7 @@ const SNOW = ramp('#eef4fb');
 const STEEL = ramp('#94a3b8');
 const BIN = ramp('#2f855a');
 const SOIL = ramp('#7a5638');
-const CAR_COLORS = ['#ef4444', '#3b82f6', '#facc15', '#e2e8f0', '#10b981', '#a855f7', '#f97316'];
+const CAR_COLORS = ['#d04a40', '#4577c4', '#e8bc3c', '#e2e8f0', '#3a9080', '#8a93a3', '#46536a'];
 const LEAF_STOPS = [hex('#3f9e55'), hex('#d9b73a'), hex('#d27a2a'), hex('#b04a34')];
 const GOODS = [
   ['#ef4444', '#f97316', '#84cc16', '#facc15'], // verduras y frutas
@@ -151,6 +153,7 @@ export function renderShop(o) {
   // Acera y bordillo en el borde que da a la calle
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => ((front === 'u' ? v : u) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  paintDrive(fl, pave(ASPHALT, null, 0.55));
 
   // Pasos de peatones y bordes del local
   fl(F1, F1 + 0.04, L0, L1, () => PAVE.dark); // junta del frontis
@@ -170,9 +173,8 @@ export function renderShop(o) {
   if (lotDesign === 0) {
     bay(0.35, 1.72);
     [0.35, 0.9, 1.45].forEach(lineAt);
-    if (tier3) fl(1.72, 1.9, 1.5, 1.95, pave(ASPHALT, null, 0.55));
   } else if (lotDesign === 1) {
-    bay(0.35, 0.95);
+    bay(0.35, 1.72);
     lineAt(0.35);
     lineAt(0.92);
   } else if (lotDesign === 2) {
@@ -193,7 +195,7 @@ export function renderShop(o) {
   const prop = (f, l, draw) => { const [u, v] = uv(f, l); props.push({ k: u + v, draw }); };
 
   const planter = (f, l, hs = 0.13) => box(f - hs, f + hs, l - hs, l + hs, 0, 3, WOOD, { top: () => SOIL.mid });
-  const tree = (f, l, r) => prop(f, l, () => {
+  const tree = (f, l, r) => inTheWay(f, l) || prop(f, l, () => {
     planter(f, l);
     const [x, y] = at(f, l, 3);
     if (S >= 4) { // de cerca, el mismo árbol del resto del mapa (con ramas desnudas y nieve en invierno)
@@ -246,7 +248,7 @@ export function renderShop(o) {
     body.rect(x - 1, y - 5, 3, 3, hex('#e2e8f0'));
     body.set(x - 1, y - 5, accent.mid);
   });
-  const bikeRack = (f, l) => prop(f, l, () => {
+  const bikeRack = (f, l) => inTheWay(f, l) || prop(f, l, () => {
     for (let i = 0; i < 3; i++) {
       const [x, y] = at(f, l + (i - 1) * 0.14);
       body.rect(x, y - 3, 1, 3, STEEL.mid);
@@ -258,7 +260,7 @@ export function renderShop(o) {
     box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 0, 6, rp);
     box(f - 0.09, f + 0.09, l - 0.09, l + 0.09, 6, 7, rp, { top: () => rp.light });
   });
-  const car = (f, l, color) => prop(f, l, () => {
+  const car = (f, l, color) => noCar(f, l) || prop(f, l, () => {
     if (body.S >= 2) {
       parkedCar(body, ...uv(f, l), front === 'u' ? 'u' : 'v', color, { night: o.night, snow: look.snow > 0.4 });
       return;
@@ -323,12 +325,12 @@ export function renderShop(o) {
       const [x, y] = at(f, l);
       const on = night && !o.suspended;
       body.rect(x, y - 14, 1, 14, ramp('#334155').mid);
-      body.line(x, y - 14, x + 2, y - 15, ramp('#334155').mid);
-      body.rect(x + 2, y - 15, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
+      // el brazo, hacia la tienda
+      body.line(x, y - 14, x - 2, y - 15, ramp('#334155').mid);
+      body.rect(x - 4, y - 15, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
       if (on) {
-        body.set(x + 1, y - 14, hex('#fcd34d'));
-        body.set(x + 5, y - 14, hex('#fcd34d'));
-        body.set(x + 3, y - 16, hex('#fcd34d'));
+        addLamp(body, x - 2.5, y - 14, 14);
+        for (const [i, j] of [[-1, -14], [-5, -14], [-3, -16]]) body.set(x + i, y + j, hex('#fcd34d'));
       }
     });
     if (night && !o.suspended) lightPool(f, l, 17, 0.4);
@@ -345,7 +347,7 @@ export function renderShop(o) {
   if (rich) body.track();
   const dio = rich ? createDiorama(ground, body) : null;
   const busy = !o.closed && !o.suspended && !(night && look.snow > 0.3);
-  const piece = (f, l, draw) => prop(f, l, () => draw(...at(f, l)));
+  const piece = (f, l, draw) => inTheWay(f, l, 0) || prop(f, l, () => draw(...at(f, l)));
   /** Cajonera inclinada de fruta: patas, tablas, fruta redonda con brillo y aristas en tinta. */
   const fruitStand = (f, l, df, dl, palette) => prop(f, l, () => {
     const ink = hex('#3a2516');
@@ -434,22 +436,17 @@ export function renderShop(o) {
   // Lotes
   const slotCar = (f, k) => car(f, 1.73, carColor(k));
   if (lotDesign === 0) {
-    slotCar(0.625, 1);
+    if (!drive.hidden) slotCar(0.625, 1); // en la ciudad no: quedaría encerrado tras la plaza de delante
     slotCar(1.175, 2);
-    if (tier3) slotCar(1.7, 3);
-    else if (rich) piece(1.74, 1.72, (x, y) => drawWildTree(ground, body, x, y, 0, seed % 900, look, 0.8));
-    else tree(1.62, 1.6, 5);
   } else if (lotDesign === 1) {
     slotCar(0.65, 1);
     table(F1 + 0.35, 0.4, ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'][Math.floor(hash01(seed, 2, 2) * 4)]);
     table(F1 + 0.35, 0.95, ['#3b82f6', '#10b981', '#ef4444', '#f59e0b'][Math.floor(hash01(seed, 4, 2) * 4)]);
-    tree(1.62, 1.75, 5);
     if (tier2) bench(1.5, 1.45);
   } else if (lotDesign === 2) {
     van(0.9, 1.73);
-    crate(1.45, 1.62, 0.1, 5, false);
-    crate(1.45, 1.82, 0.1, 5, false);
-    crate(1.62, 1.62, 0.1, 4, false);
+    crate(0.3, 1.62, 0.1, 5, false);
+    crate(0.3, 1.83, 0.1, 4, false);
   } else {
     if (rich) {
       piece(1.5, 0.3, (x, y) => dio.bicycle(x, y));
@@ -608,12 +605,12 @@ export function renderShop(o) {
   props.filter((p) => p.k < centerKey).forEach((p) => atDepth(p.k, p.draw));
 
   const roofTone = (u, v, z, x, y) => {
-    let col = hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255];
+    let col = hash01(x, y, seed + 82) < 0.08 ? [184, 191, 202, 255] : [170, 178, 190, 255];
     if (rich) {
       const f = front === 'u' ? u : v;
       const l = front === 'u' ? v : u;
       const edge = Math.min(f - F0, l - L0); // sombra que dan los pretiles de atrás
-      const t = toneRamp([196, 202, 211, 255]);
+      const t = toneRamp([176, 184, 196, 255]);
       col = edge < 0.11 ? t[1] : edge < 0.16 ? mix(t[1], t[2], 0.5) : hash01(x >> 2, y >> 2, seed + 82) < 0.05 ? t[3] : t[2];
     }
     if (rich ? hash01(x >> 3, y >> 2, seed + 7) < look.snow * 1.25 : snowAt(x, y, 1.15, 7)) col = SNOW.light;
@@ -657,7 +654,10 @@ export function renderShop(o) {
   const aw1 = lat(13.4);
   const awnStripe = (u, v) => Math.floor((front === 'u' ? v : u) * 16 / 2.2) % 2 === 0;
   const awnOut = 0.22;
-  if (!(o.closed && false)) {
+  if (o.shut) {
+    // fuera de horario el toldo queda recogido en su cajón
+    box(F1, F1 + 0.05, Math.min(aw0, aw1), Math.max(aw0, aw1), awnZ - 1.6, awnZ, accent);
+  } else {
     body.surface([sv(F1, aw0, awnZ), sv(F1, aw1, awnZ), sv(F1 + awnOut, aw1, awnZ - 3.5), sv(F1 + awnOut, aw0, awnZ - 3.5)], (u, v, z, x, y) => {
       if (snowAt(x, y, 1.0, 11)) return SNOW.light;
       if (rich) {
@@ -764,7 +764,7 @@ export function renderShop(o) {
   if (night && lit && !o.closed) lightPool(F1 + 0.3, lat(7), 14, 0.3);
 
   // Cerrado: cinta de clausura sobre la fachada; sin servicio: se apaga el color
-  if (o.closed) {
+  if (o.closed && !o.shut) {
     const [x0, y0] = at(F1, lat(0.5), 8);
     const [x1, y1] = at(F1, lat(Wf - 0.5), 8);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

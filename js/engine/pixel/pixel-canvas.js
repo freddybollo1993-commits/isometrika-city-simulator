@@ -124,7 +124,7 @@ function makeInverse(verts, ox, oy) {
  * Escena con vecinos vivos (life-kit.js): `tick` numera a cada persona apuntada y `key` es la profundidad
  * del objeto que se está pintando.
  */
-export const stage = { on: false, mute: false, tick: 1, key: 0, actors: [], doors: [], courts: [] };
+export const stage = { on: false, mute: false, tick: 1, key: 0, actors: [], doors: [], courts: [], walk: null };
 
 /** Pinta con la profundidad `key` (u + v) para todo lo que no sea una cara plana. */
 export function atDepth(key, draw) {
@@ -355,10 +355,18 @@ export class PixelCanvas {
     }
   }
 
-  /** Pone `other` encima de este lienzo (mismo tamaño, origen y densidad). */
+  /** Pone `other` encima de este lienzo (mismo tamaño, origen y densidad); lo translúcido se mezcla. */
   draw(other) {
     for (let i = 0; i < other.data.length; i += 4) {
-      if (other.data[i + 3] === 0) continue;
+      const a = other.data[i + 3];
+      if (a === 0) continue;
+      if (a < 255) {
+        const under = this.data[i + 3];
+        const k = under ? a / 255 : 1; // sobre vacío (la sombra que sale de la parcela) conserva su alfa
+        for (let q = 0; q < 3; q++) this.data[i + q] += (other.data[i + q] - this.data[i + q]) * k;
+        this.data[i + 3] = under + ((255 - under) * a) / 255;
+        continue;
+      }
       this.data[i] = other.data[i];
       this.data[i + 1] = other.data[i + 1];
       this.data[i + 2] = other.data[i + 2];

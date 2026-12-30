@@ -271,6 +271,7 @@ export function renderMaintenance(o) {
   if (tier3) for (const l of [2.25, 2.62]) fl(1.5, 2.3, l - 0.18, l - 0.165, yellowLine); // plazas de carga
   fl(2.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // VEHÍCULOS
@@ -581,8 +582,8 @@ export function renderMaintenance(o) {
     barrier(2.45, 1.25);
     if (!tier2) pallet(1.95, 0.55, 'bricks');
   } else if (lotDesign === 1) {
-    kit.car(2.45, 0.45, CAR_COLORS[Math.floor(hash01(seed, 1, 67) * CAR_COLORS.length)]);
-    if (!night) kit.car(2.45, 0.85, CAR_COLORS[Math.floor(hash01(seed, 2, 67) * CAR_COLORS.length)]);
+    kit.car(2.35, 0.45, CAR_COLORS[Math.floor(hash01(seed, 1, 67) * CAR_COLORS.length)]);
+    if (!night) kit.car(2.35, 0.85, CAR_COLORS[Math.floor(hash01(seed, 2, 67) * CAR_COLORS.length)]);
   } else if (lotDesign === 2) {
     kit.tree(2.42, 0.4, 4, false);
     kit.planter(2.45, 1.0);

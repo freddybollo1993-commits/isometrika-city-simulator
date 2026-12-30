@@ -294,9 +294,10 @@ export class CrisisSystem {
     const events = [];
     if (byRegion) {
       const cost = Math.round(CRISIS.region.cost * this._priceMult());
-      // La región actúa sin preguntar: el Estado paga aunque se endeude
-      this.stats.responseSpent += this.sim.economy.ledger.transfer('state', 'external', cost, 'Crisis: intervención regional');
-      events.push({ type: 'crisis', text: `🚁 La región ha intervenido: el Estado paga $${cost.toLocaleString()}.` });
+      // La región actúa sin preguntar: el Estado paga aunque se endeude (hasta un límite)
+      const paid = this.sim.economy.chargeRegion(cost, 'Crisis: intervención regional');
+      this.stats.responseSpent += paid;
+      events.push({ type: 'crisis', text: `🚁 La región ha intervenido: el Estado paga $${Math.round(paid).toLocaleString()}${paid < cost - 1 ? ' y la región asume el resto' : ''}.` });
     }
 
     let total = 0;

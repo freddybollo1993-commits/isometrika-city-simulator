@@ -5,14 +5,16 @@
  */
 
 import { variantAt, designOf } from '../../game/config.js';
-import { seasonLook, seasonPhase } from '../../game/calendar.js';
+import { hasPlan, openDrive, parkingPlan } from './parking-plan.js';
+import { sun, isDark, darkness, isShut, closing } from '../../game/hours.js';
+import { seasonLook, seasonPhase, DAYS_PER_YEAR } from '../../game/calendar.js';
 import { hash01 } from './pixel-canvas.js';
 import { stage, openStage, collectLife } from './life-kit.js';
 import { renderHouse } from './house-art.js';
 import { renderShop } from './shop-art.js';
 import { plot } from './ground-hd.js';
-import { streetLife } from './rich-kit.js';
-import { relight } from './light-kit.js';
+import { streetLife, closedSign, dimClosed } from './rich-kit.js';
+import { relight, paneMask } from './light-kit.js';
 import { renderSupermarket } from './super-art.js';
 import { renderMarket } from './market-art.js';
 import { renderStall } from './stall-art.js';
@@ -39,8 +41,10 @@ import { renderRadar, renderDike } from './infra-art.js';
 import { renderTower, renderSocial } from './tower-art.js';
 import { renderSolar, renderPowerPlant, renderWaterTower, renderWaterPlant } from './utility-art.js';
 import { renderRoad } from './road-art.js';
+import { WILD_KINDS } from './landscape.js';
 import { renderSite, siteStageOf, SITE_FAMILY } from './site-art.js';
 import { applyDamage, damageTier } from './effects-art.js';
+import { nightGlow, sleepWindows } from './night-glow.js';
 
 /** Edificios con arte en pixel art (dos capas: suelo y volumen); el resto sigue con el dibujo procedural. */
 export const PIXEL_ART_IDS = new Set(['residential_tiny', 'residential_low', 'commercial_store', 'commercial_super', 'commercial_market', 'commercial_stall', 'commercial_gastronomy', 'commercial_tower', 'industrial_mass', 'industrial_tech', 'industrial_agro', 'commercial_distribution', 'supply_quarry', 'supply_components', 'commercial_maintenance', 'farm_organic', 'service_police', 'service_fire', 'service_hospital', 'service_school', 'service_university', 'service_research',
@@ -69,7 +73,9 @@ export function siteStage(building) {
  * las imágenes horneadas se reutilizan entre fotogramas.
  */
 export function seasonState(day, dayProgress) {
-  const raw = seasonLook(day ? seasonPhase(day, dayProgress) : 0.375);
+  // La ciudad se funda en primavera sin invierno previo: el primer año empieza ya verde, sin restos de nieve
+  const thaw = day && day <= DAYS_PER_YEAR ? 0.1 : 0;
+  const raw = seasonLook(day ? Math.max(thaw, seasonPhase(day, dayProgress)) : 0.375);
   const lawn = seasonLook(Math.round(raw.phase * 40) / 40).lawn;
   return {
     look: {
@@ -83,6 +89,18 @@ export function seasonState(day, dayProgress) {
   };
 }
 
+/** Plano de accesos y aparcamiento de un edificio (parking-plan.js), o null si no lleva. */
+export function planOf(building, def) {
+  if (!def || !hasPlan(def.id)) return null;
+  const variant = building.variant !== undefined ? building.variant : variantAt(def, building.gx || 0, building.gy || 0);
+  const design = designOf(def, variant);
+  const level = building.level || 1;
+  return parkingPlan({
+    id: def.id, w: def.size || 1, variant, lot: lotOf(building), level, front: (building.rotation || 0) % 2 === 0 ? 'u' : 'v',
+    garage: level >= 2 && !!design && design.annex === 'garage', parkingYard: def.id === 'residential_social' && variant % 3 === 1,
+  });
+}
+
 export function lotOf(building) {
   if (building.lot !== undefined) return building.lot;
   return Math.floor(hash01(building.gx || 0, building.gy || 0, 9) * 4);
@@ -92,10 +110,12 @@ export function lotOf(building) {
 export function pixelKey(building, seasonKey, S) {
   const wear = building.wear || 0;
   const road = building.roadMask !== undefined ? `:r${building.roadMask}.${building.bridgeMask || 0}` : ''; // uniones y puente
+  const way = building.access ? `:a${building.access}` : ''; // por dónde le llegan los coches
+  const cuts = building.cuts ? `:c${building.cuts}` : ''; // bordillo rebajado ante las entradas
   const site = building.construction ? `:o${siteStage(building)}` : ''; // etapa de la obra
   const dmg = damageTier(building);
   const damage = dmg || building.burnt ? `:d${dmg}${building.burnt ? 'q' : ''}` : ''; // daños y hollín
-  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${site}${damage}`;
+  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}`;
 }
 
 /**
@@ -108,22 +128,23 @@ export function detailFor(zoom, dpr, max) {
 }
 
 /**
- * Árbol suelto del mapa: especie (más árboles que matorrales) y una de tres semillas según la casilla,
- * para que se repitan pocas imágenes y aun así el bosque no parezca clonado.
+ * Elemento suelto del mapa (landscape.js): especie y una de tres semillas según la casilla, para que se
+ * repitan pocas imágenes y aun así el bosque no parezca clonado.
  */
-export function wildTree(gx, gy) {
-  const h = hash01(gx, gy, 21);
-  const kind = h < 0.3 ? 0 : h < 0.55 ? 1 : h < 0.72 ? 2 : h < 0.82 ? 3 : h < 0.92 ? 4 : 5;
-  return { kind, v: Math.floor(hash01(gx, gy, 22) * 3) };
+export function wildTree(gx, gy, deco) {
+  return { kind: Math.max(0, WILD_KINDS.indexOf(deco)), v: Math.floor(hash01(gx, gy, 22) * 3) };
 }
 
-export function wildTreeKey(gx, gy, seasonKey, S) {
-  const t = wildTree(gx, gy);
+/** Cuánto se aparta del centro de la casilla (píxeles de mundo): un bosque alineado parecería un huerto. */
+export const wildOffset = (gx, gy) => [Math.round((hash01(gx, gy, 23) - 0.5) * 15), Math.round((hash01(gx, gy, 24) - 0.5) * 7)];
+
+export function wildTreeKey(gx, gy, deco, seasonKey, S) {
+  const t = wildTree(gx, gy, deco);
   return `wild${t.kind}.${t.v}|${seasonKey}|s${S}`;
 }
 
-export function wildTreeJob(gx, gy, look, S) {
-  const t = wildTree(gx, gy);
+export function wildTreeJob(gx, gy, deco, look, S) {
+  const t = wildTree(gx, gy, deco);
   return { kind: 'wildtree', params: { S, kind: t.kind, season: look, seed: 101 + t.kind * 7 + t.v * 977 } };
 }
 
@@ -136,14 +157,15 @@ export function pixelJob(building, def, dayProgress, look, S) {
     return {
       kind: 'site',
       params: {
-        inner, w: building.w || size, h: building.h || size, stage: siteStage(building), family: SITE_FAMILY[def.id] || 'concrete',
-        S: inner.params.S, season: look, night: dayProgress >= 0.78, suspended: !!(building.suspended || building.closed),
+        inner, id: def.id, w: building.w || size, h: building.h || size, stage: siteStage(building), family: SITE_FAMILY[def.id] || 'concrete',
+        S: inner.params.S, season: look, night: isNight(dayProgress), suspended: !!(building.suspended || building.closed),
         seed: Math.floor(hash01(building.gx || 0, building.gy || 0, 5) * 1e6) % 97,
       },
     };
   }
   const level = building.level || 1;
   const variant = building.variant !== undefined ? building.variant : variantAt(def, building.gx || 0, building.gy || 0);
+  const shut = shutNow(building, def, dayProgress);
   const design = designOf(def, variant);
   const common = {
     S,
@@ -152,14 +174,19 @@ export function pixelJob(building, def, dayProgress, look, S) {
     lot: lotOf(building),
     level,
     rotation: building.rotation || 0,
-    night: dayProgress >= 0.78,
+    size: def.size || 1,
+    night: isNight(dayProgress),
     wear: building.wear || 0,
-    closed: !!building.closed,
+    closed: !!building.closed || shut,
+    closes: closing(def.id, variant), // hora a la que echa la persiana, si la tiene
+    shut: shut && !building.closed && !building.suspended, // fuera de horario: persianas y luces apagadas, sin cinta
     suspended: !!building.suspended,
     season: look,
     seed: Math.floor(hash01(building.gx || 0, building.gy || 0, 5) * 1e6),
     damage: damageTier(building), // grietas, ventanas rotas y derrumbe (effects-art.js)
     burnt: !!building.burnt, // hollín tras un incendio
+    plan: planOf(building, def),
+    access: building.access, // 'f' de frente, 'a'/'b' por el costado, 'n' sin calle; sin él, con los coches dibujados
   };
   if (def.id === 'recreation_zone' && building.zone) {
     // las zonas grandes no pasan de Alto: una de 16×16 en Ultra pesaría decenas de megas
@@ -170,7 +197,7 @@ export function pixelJob(building, def, dayProgress, look, S) {
   }
   if (def.id === 'road') {
     // misma imagen para todos los tramos iguales: la semilla sale del lote, no de la casilla
-    return { kind: 'road', params: { ...common, rotation: 0, mask: building.roadMask || 0, bridge: building.bridgeMask || 0, seed: 37 + common.lot * 131 } };
+    return { kind: 'road', params: { ...common, rotation: 0, mask: building.roadMask || 0, bridge: building.bridgeMask || 0, cuts: building.cuts || '', lit: !!building.lit, seed: 37 + common.lot * 131 } };
   }
   if (def.id === 'utility_power_solar') return { kind: 'solar', params: { ...common, kind: variant } };
   if (def.id === 'utility_power_plant') return { kind: 'powerplant', params: { ...common, kind: variant } };
@@ -251,20 +278,31 @@ export function renderPixelJob(job) {
   // `live` (medidas en casillas): las personas se entregan aparte, en out.life, para que se muevan
   const wanted = p.live && !LIFELESS.has(job.kind);
   const live = wanted && (p.damage || 0) < 2 ? p.live : null; // en ruinas no queda nadie
+  const shutDrive = openDrive(p.plan || null, p.access);
   const close = wanted || stage.on ? openStage(true, !live) : null; // el edificio de dentro de una obra, sin gente
   try {
     const out = withDamage(job);
     // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
     if (!CALM.has(job.kind)) streetLife(out, p, job.kind);
-    if (live && !p.closed && !p.suspended) {
+    if (live && (!p.closed || p.shut) && !p.suspended) {
       const base = p.inner ? p.inner.params : p;
       out.life = collectLife(out, job.kind, { ...live, front: (base.rotation || 0) % 2 === 0 ? 'u' : 'v' });
+      if (out.crew) Object.assign(out.life, out.crew); // obras: la cuadrilla depende del tamaño y la etapa
       out.life.night = !!p.night;
+      out.life.shut = !!p.shut;
+      out.life.closes = p.closes;
       out.life.snow = p.season ? p.season.snow : 0;
+      if (p.plan && p.access) out.life.bays = p.plan.bays.filter((b) => !b.sink).map((b) => (out.life.front === 'u' ? [b.f, b.l] : [b.l, b.f])); // donde aparcan los coches no se pasea
     }
+    if (p.shut) {
+      dimClosed(out, job.kind, !!p.night, p.size || 2, (p.rotation || 0) % 2 === 0 ? 'u' : 'v');
+      if (out.life) closedSign(out);
+    }
+    if (p.night && p.shut) out.glow = nightGlow([out.body, out.ground]); // el piloto rojo de los locales cerrados
     return out;
   } finally {
     if (close) close();
+    shutDrive();
   }
 }
 
@@ -275,11 +313,18 @@ const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone
 /** Suelos y obras: sin el paso de luz de los edificios (la obra ya envuelve a uno iluminado). */
 const UNLIT = new Set(['road', 'site', 'wildtree', 'lamp', 'zone']);
 
+/** Parte de las ventanas que duerme de noche. */
+const ASLEEP = { house: 0.3, tower: 0.42, social: 0.4, office: 0.45 };
+
 function withDamage(job) {
   const out = drawArt(job);
   const p = job.params || {};
+  const hurt = job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt);
+  const panes = hurt ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
+  if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
+  if (p.night && !p.shut && (p.damage || 0) < 2) out.glow = nightGlow([out.body, out.ground]);
   if (out.S >= 4 && !UNLIT.has(job.kind)) relight(out, p);
-  return job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt) ? applyDamage(out, p) : out;
+  return hurt ? applyDamage(out, p, panes) : out;
 }
 
 function drawArt(job) {
@@ -323,11 +368,27 @@ function drawArt(job) {
   return job.kind === 'shop' ? renderShop(job.params) : renderHouse(job.params);
 }
 
-/** Velo de color sobre la ciudad según la hora: atardecer dorado, noche azul y un amanecer corto. */
+/** Con luces encendidas: del anochecer hasta que clarea el día siguiente. */
+export const isNight = isDark;
+
+/** ¿Toca dibujarlo con la persiana echada? `building.shut` lo fuerza (portada y galería). */
+export function shutNow(building, def, dayProgress) {
+  if (building.shut !== undefined) return building.shut;
+  const gx = building.gx || 0;
+  const gy = building.gy || 0;
+  return isShut(def.id, dayProgress, { gx, gy, variant: building.variant !== undefined ? building.variant : variantAt(def, gx, gy) });
+}
+
+/**
+ * Color del cielo sobre la ciudad según la hora: atardecer dorado, noche azul y un amanecer corto. El de la
+ * noche se MULTIPLICA (oscurece sin velar los colores) y encima se suman los halos de las luces (night-glow.js).
+ */
+const NIGHT = 0x2c4a98; // sin pasarse de azul: el mar y los paneles solares no deben brillar
+const DARK = 0.72;
 export function skyTint(dayProgress) {
   if (!(dayProgress > 0)) return null;
-  if (dayProgress < 0.06) return { color: 0x14204f, alpha: 0.3 * (1 - dayProgress / 0.06) };
-  if (dayProgress < 0.65) return null;
-  if (dayProgress < 0.8) return { color: 0xf97316, alpha: Math.sin(((dayProgress - 0.65) / 0.15) * Math.PI) * 0.12 };
-  return { color: 0x14204f, alpha: 0.3 * Math.min(1, (dayProgress - 0.8) / 0.08) };
+  const night = Math.max(0, darkness(dayProgress));
+  if (night > 0) return { color: NIGHT, alpha: DARK * night, night };
+  const gold = (dayProgress - sun.dusk + 0.09) / 0.09; // el rato dorado antes de ponerse el sol
+  return gold > 0 && gold < 1 ? { color: 0xf97316, alpha: Math.sin(gold * Math.PI) * 0.14 } : null;
 }

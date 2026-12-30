@@ -9,6 +9,7 @@ import { renderHouse } from '../engine/pixel/house-art.js';
 import { renderShop } from '../engine/pixel/shop-art.js';
 import { CONFIG, designOf } from './config.js';
 import { APP_BUILD } from '../version.js';
+import { openReport } from './report.js';
 import { recentErrors, gpuFailure, clearGpuFailure, ENGINES, engineName, engineChoice, resolveEngine, engineResults, getCurrentEngine } from './diagnostics.js';
 
 const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra' };
@@ -213,6 +214,8 @@ export class SettingsHub {
             <button class="st-btn" data-action="export">📤 Exportar</button>
             <button class="st-btn" data-action="import">📥 Importar</button>
           </div>
+          <button class="st-btn" data-action="guide">🧭 Repetir los primeros pasos</button>
+          <button class="st-btn" data-action="report">🐞 Informar de un problema</button>
           <button class="st-btn" data-action="title">🏠 Menú principal</button>
           <button class="st-btn st-danger" data-action="reset">⚠️ Nueva ciudad</button>
         </div>
@@ -305,6 +308,15 @@ export class SettingsHub {
     } else if (action === 'cloud') {
       this.close();
       ui.cloudHub.open();
+      return;
+    } else if (action === 'guide') {
+      this.close();
+      if (ui.isTitleOpen()) ui.hideTitleScreen();
+      ui.guide.start();
+      return;
+    } else if (action === 'report') {
+      this.close();
+      openReport(game, ui);
       return;
     } else if (action === 'export') {
       game.storage.exportToFile();

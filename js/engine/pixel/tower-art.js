@@ -140,6 +140,7 @@ export function renderTower(o) {
   hedgeRun(kit, 0.12, 0.2, 0.2, 2.6);
   fl(3.72, 4, 0, 4, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(3.95, 4, 0, 4, () => hex('#e9edf2'));
+  kit.apron();
 
   const T = {
     key: 1, F0: 0.95, F1: 2.55, L0: 1.0, L1: 2.6, h: floors * floorH, floorH,
@@ -364,6 +365,7 @@ export function renderSocial(o) {
   }
   fl(3.72, 4, 0, 4, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(3.95, 4, 0, 4, () => hex('#e9edf2'));
+  kit.apron();
 
   const wall = ramp(st.wall);
   const base = (over) => ({

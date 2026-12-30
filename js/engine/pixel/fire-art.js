@@ -66,9 +66,10 @@ export function renderFire(o) {
     fl(M.F1, 2.7, l1 - 0.02, l1 + 0.02, yellow);
   }
   if (lotDesign === 0) fl(0.8, 2.66, 2.4, 2.9, lawnShade);
-  if (lotDesign === 1) ck.parking(0.8, 2.66, 2.4, 2.9, false);
+  if (lotDesign === 1) fl(1.1, 2.72, 2.42, 2.88, pave(ramp('#4b5563'), null, 0.7));
   fl(2.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIO
@@ -167,8 +168,8 @@ export function renderFire(o) {
     kit.tree(2.3, 2.7, 4, false);
     kit.bench(1.9, 2.75);
   } else if (lotDesign === 1) {
-    for (const [f, i] of [[2.47, 1], [2.09, 2], [1.71, 3]]) {
-      if (hash01(seed, i, 68) < (o.night ? 0.4 : 0.85)) kit.car(f, 2.65, CAR_COLORS[Math.floor(hash01(seed, i, 67) * CAR_COLORS.length)], true);
+    for (const [f, i] of [[2.25, 1], [1.45, 2]]) { // en fila: el de dentro, de guardia, no sale hasta el relevo
+      if (hash01(seed, i, 68) < (o.night ? 0.4 : 0.85)) kit.car(f, 2.65, CAR_COLORS[Math.floor(hash01(seed, i, 67) * CAR_COLORS.length)]);
     }
   } else if (lotDesign === 2) {
     // campana antigua sobre un pedestal

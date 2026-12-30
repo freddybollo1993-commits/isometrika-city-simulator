@@ -14,6 +14,7 @@
  */
 
 import { PixelCanvas, hex, shade, mix, ramp, hash01 } from './pixel-canvas.js';
+import { paneMask } from './light-kit.js';
 
 // ---------------------------------------------------------------------------
 // Fuego
@@ -143,13 +144,12 @@ export function damageTier(building) {
   return dmg >= 80 ? 3 : dmg >= 50 ? 2 : dmg >= 20 ? 1 : 0;
 }
 
-const isGlass = (c) => c[2] > c[0] + 25 && c[2] > 120 && c[3] === 255;
-
 /**
  * Aplica grietas, ventanas rotas, derrumbes, escombros y hollín a las capas de un edificio ya
- * dibujado (`out` de cualquier familia). Devuelve el mismo `out` con la composición rehecha.
+ * dibujado (`out` de cualquier familia). `panes` marca qué píxeles son cristal (paneMask): un muro azul
+ * no lo es. Devuelve el mismo `out` con la composición rehecha.
  */
-export function applyDamage(out, o) {
+export function applyDamage(out, o, panes = paneMask(out.body, !!o.night)) {
   const tier = o.damage || 0;
   const burnt = !!o.burnt;
   if (!tier && !burnt) return out;
@@ -176,7 +176,7 @@ export function applyDamage(out, o) {
     for (let y = 0; y < ph; y++) {
       for (let x = 0; x < pw; x++) {
         const i = (y * pw + x) * 4;
-        if (!isGlass([body.data[i], body.data[i + 1], body.data[i + 2], body.data[i + 3]])) continue;
+        if (!panes[y * pw + x] || !body.data[i + 3]) continue;
         soot[y * pw + x] = -1; // ventana quemada
         const wide = hash01(Math.floor(x / (3 * S)), 1, seed + 1) * 0.25;
         for (let d = 1; d <= reach && y - d >= 0; d++) {
@@ -197,17 +197,26 @@ export function applyDamage(out, o) {
     }
   }
 
-  // ventanas rotas (oscuras) o tapiadas con tablones
+  // ventanas rotas (un agujero en estrella con esquirlas en el marco) o tapiadas con tablones
   if (tier >= 2) {
     const blk = 3 * S;
+    const HOLE = hex('#1f2937');
+    const EDGE = hex('#dff1fb');
     for (let y = 0; y < ph; y++) {
       for (let x = 0; x < pw; x++) {
         const i = (y * pw + x) * 4;
-        const c = [body.data[i], body.data[i + 1], body.data[i + 2], body.data[i + 3]];
-        if (!isGlass(c)) continue;
-        const h = hash01(Math.floor(x / blk), Math.floor(y / blk), seed + 3);
+        if (!panes[y * pw + x] || !body.data[i + 3]) continue;
+        const [bx, by] = [Math.floor(x / blk), Math.floor(y / blk)];
+        const h = hash01(bx, by, seed + 3);
         if (h > (tier === 3 ? 0.6 : 0.4)) continue;
-        const col = h < 0.12 ? (Math.floor(y / B) % 2 ? hex('#8a5a2b') : hex('#6b4423')) : hash01(x, y, seed + 4) < 0.15 ? hex('#9fc9e8') : hex('#1f2937');
+        let col = Math.floor(y / B) % 2 ? hex('#8a5a2b') : hex('#6b4423');
+        if (h >= 0.12) {
+          const [dx, dy] = [x + 0.5 - (bx + 0.5) * blk, y + 0.5 - (by + 0.5) * blk];
+          const ray = Math.floor(((Math.atan2(dy, dx) / Math.PI + 1) / 2) * 7);
+          const d = Math.hypot(dx, dy) - blk * (0.38 + hash01(bx * 7 + ray, by, seed + 4) * 0.4);
+          if (d > 1) continue; // esquirla que aún aguanta en el marco
+          col = d > 0 && S > 1 ? EDGE : HOLE;
+        }
         body.data[i] = col[0]; body.data[i + 1] = col[1]; body.data[i + 2] = col[2];
       }
     }

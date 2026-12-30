@@ -1,272 +1,193 @@
 /**
- * PANTALLA CIUDAD: bienestar y servicios a pantalla completa.
- * Explica de dónde sale cada indicador (felicidad, seguridad, polución…) para que el
- * jugador sepa qué tocar. Complementa a Finanzas (dinero) y Gestión (empresas, ciencia, riesgos).
+ * PANTALLA CIUDAD: qué necesitan los vecinos y por qué están como están.
+ * Cada fila dice cuánto falta y lleva a arreglarlo. El dinero está en Finanzas; las normas, la ciencia
+ * y los riesgos, en Gestión.
  */
 
-import { FullscreenHub } from './fullscreen-hub.js';
+import { FullscreenHub, toneOf, days } from './fullscreen-hub.js';
 import { CONFIG } from './config.js';
 
-const toneOf = (good, warn) => (good ? 'pos' : warn ? '' : 'neg');
-const colorOf = { good: '#15803d', warn: '#a16207', danger: '#b91c1c' };
-
 const MIGRATION_TEXT = {
-  growing: ['🟢 Llegan nuevos vecinos', 'La felicidad supera el 50 %'],
-  trickle: ['🟡 Llegan familias poco a poco', 'Sube la felicidad por encima del 50 % para crecer más rápido'],
-  blocked: ['🔴 Inmigración bloqueada', 'Hace falta más felicidad o menos paro'],
-  exodus: ['🔴 Los vecinos se marchan', 'Felicidad por debajo del 20 %'],
-  demands: ['🔴 Se marchan por exigencias sin atender', 'Revisa la sección Exigencias'],
-  full: ['🏠 Viviendas llenas', 'Construye más casas para seguir creciendo'],
-  stable: ['⚖️ Población estable', ''],
+  growing: 'Llegan nuevos vecinos.',
+  trickle: 'Llegan pocos vecinos: sube la felicidad por encima del 50 %.',
+  blocked: 'No llega nadie: hace falta más felicidad o menos paro.',
+  exodus: 'Los vecinos se marchan: la felicidad está por debajo del 20 %.',
+  demands: 'Se marchan por exigencias vencidas: atiéndelas cuanto antes.',
+  full: 'Viviendas llenas: construye más casas para seguir creciendo.',
+  stable: 'Población estable.',
 };
+
+const PROBLEM_TEXT = {
+  missing: 'No hay ninguno en la ciudad',
+  coverage: 'Muchos vecinos lo tienen lejos',
+  overloaded: 'Está saturado: amplíalo o haz otro',
+};
+
+/** Qué construir o ajustar para mejorar cada factor de la felicidad o de la seguridad. */
+const FIXES = {
+  'Paro elevado': { do: 'build', id: 'commercial_store', label: 'Tienda' },
+  Paro: { do: 'build', id: 'commercial_store', label: 'Tienda' },
+  'Falta de alimentos': { do: 'build', id: 'farm_organic', label: 'Granja' },
+  Apagones: { do: 'build', id: 'utility_power_solar', label: 'Parque solar' },
+  'Cortes de agua': { do: 'build', id: 'utility_water_tower', label: 'Torre de agua' },
+  'Hidrantes sin presión': { do: 'build', id: 'utility_water_tower', label: 'Torre de agua' },
+  Polución: { do: 'build', id: 'deco_park', label: 'Parque' },
+  'Impuesto ciudadano': { do: 'quick', panel: 'taxes', label: 'Tributos' },
+  'Hogares endeudados': { do: 'quick', panel: 'wages', label: 'Sueldos' },
+  'Exigencias sin atender': { do: 'tab', id: 'demands', label: 'Ver' },
+  'Edificios dañados': { do: 'upkeep', label: 'Reparar' },
+  'Edificios deteriorados': { do: 'upkeep', label: 'Reparar' },
+  'Calles en mal estado': { do: 'upkeep', label: 'Reparar' },
+};
+
+const pts = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
 
 export class CityHub extends FullscreenHub {
   constructor(game, ui) {
     super(game, ui, {
       title: 'CIUDAD',
       sections: [
-        { id: 'summary', icon: '🏙️', name: 'Resumen', feat: 'linear-gradient(160deg, #60a5fa 0%, #1d4ed8 55%, #0b1440 100%)' },
-        { id: 'demands', icon: '📢', name: 'Exigencias', feat: 'linear-gradient(160deg, #f472b6 0%, #9d174d 55%, #2a0716 100%)' },
-        { id: 'happiness', icon: '😊', name: 'Felicidad', feat: 'linear-gradient(160deg, #facc15 0%, #ca8a04 55%, #2a1d03 100%)' },
-        { id: 'population', icon: '👥', name: 'Población', feat: 'linear-gradient(160deg, #34d399 0%, #047857 55%, #052e1f 100%)' },
-        { id: 'jobs', icon: '💼', name: 'Empleo', feat: 'linear-gradient(160deg, #fb923c 0%, #c2410c 55%, #2c0f04 100%)' },
-        { id: 'safety', icon: '🛡️', name: 'Seguridad', feat: 'linear-gradient(160deg, #818cf8 0%, #4338ca 55%, #140f3d 100%)' },
-        { id: 'services', icon: '⚡', name: 'Servicios', feat: 'linear-gradient(160deg, #22d3ee 0%, #0e7490 55%, #062a33 100%)' },
-        { id: 'environment', icon: '🌿', name: 'Ambiente', feat: 'linear-gradient(160deg, #86efac 0%, #15803d 55%, #052e14 100%)' },
+        { id: 'demands', icon: '📢', name: 'Prioridades', badge: () => (this.game.simulation.demands.status || []).filter((d) => d.problem).length },
+        { id: 'wellbeing', icon: '😊', name: 'Bienestar' },
+        { id: 'people', icon: '👥', name: 'Gente y empleo' },
+        { id: 'services', icon: '⚡', name: 'Luz, agua y comida' },
       ],
+      aliases: { summary: 'demands', happiness: 'wellbeing', safety: 'wellbeing', environment: 'wellbeing', population: 'people', jobs: 'people' },
     });
   }
 
   renderSection(s) {
-    const fn = {
-      summary: this._summary, demands: this._demands, happiness: this._happiness, population: this._population, jobs: this._jobs,
-      safety: this._safety, services: this._services, environment: this._environment,
-    }[s.id];
+    const fn = { demands: this._demands, wellbeing: this._wellbeing, people: this._people, services: this._services }[s.id];
     return fn.call(this, s, this.game.simulation);
   }
 
-  onAction(action, btn) {
-    if (action === 'goto') this.goTo(btn.dataset.id);
-    else if (action === 'build') {
-      // Cierra la pantalla y deja el edificio listo para colocar
-      this.close();
-      this.ui.activateFocusTool(btn.dataset.id);
-    }
+  onAction(action) {
+    if (action === 'upkeep') this.ui.managementHub.open('inspector');
   }
 
   _demands(s, sim) {
     const list = sim.demands.status || [];
-    const active = list.filter((d) => d.problem);
-    const overdue = active.filter((d) => d.overdue);
-    const urgent = active.filter((d) => !d.overdue).sort((a, b) => a.daysLeft - b.daysLeft)[0];
-    const grace = sim.difficulty.demandGrace;
-
-    const feat = this.feat(active.length ? `${active.length}` : '✅', active.length ? 'exigencias sin atender' : 'Todas las exigencias atendidas', [
-      overdue.length ? `🔴 ${overdue.length} vencidas: baja la felicidad y la gente se marcha` : `⏳ Tienes ${grace} días para atender cada exigencia nueva`,
-      urgent ? `Más urgente: ${urgent.icon} ${urgent.name} (${urgent.daysLeft} días)` : 'Cada servicio atiende a un número de vecinos según su nivel',
-    ]);
-
-    const problemText = {
-      missing: 'No hay ninguno',
-      coverage: 'Muchos vecinos lo tienen lejos',
-      overloaded: 'Saturado: amplíalo o construye otro',
-    };
-    const cards = list.map((d) => {
-      let chip = ['💤 Aún no lo piden', ''];
-      if (d.required && !d.problem) chip = ['✅ Atendida', 'pos'];
-      else if (d.overdue) chip = [`🔴 Vencida hace ${-d.daysLeft} d`, 'neg'];
-      else if (d.problem) chip = [`⏳ ${d.daysLeft} días`, 'warn'];
+    const problems = list.filter((d) => d.problem).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
+    const fine = list.filter((d) => d.required && !d.problem);
+    const later = list.filter((d) => !d.required && !d.problem);
+    const buildOf = (d) => {
       const def = CONFIG.BUILDINGS[d.buildings[0]];
-      return this.card({
-        icon: d.icon, title: d.name, sub: `Lo exigen desde ${d.threshold} hab`,
-        color: d.overdue ? '#b91c1c' : d.problem ? '#b45309' : d.required ? '#15803d' : '#475569',
-        chips: [chip],
-        desc: d.problem ? problemText[d.problem] : '',
-        rows: [
-          [`${d.providers} edif. · capacidad`, `${d.capacity}/${sim.population}`, d.capacity >= sim.population ? 'pos' : 'warn'],
-          ['Vecinos cubiertos', `${Math.round(Math.min(1, d.coverage) * 100)}%`, d.coverage >= 0.6 ? 'pos' : 'warn'],
-          ...d.overloaded.slice(0, 1).map((o) => [`⚠️ Saturado (N${o.level})`, `${o.served}/${o.cap}`, 'neg']),
-        ],
-        footer: `<div class="hub-card-foot"><span></span><button class="hub-btn" data-action="build" data-id="${d.buildings[0]}" title="${def ? def.name : ''}">Construir</button></div>`,
-      });
-    });
-    return this.section(s, feat, cards);
-  }
-
-  _count(id) {
-    return this.game.grid.countBuildings ? this.game.grid.countBuildings(id) : 0;
-  }
-
-  /** Tarjeta con la lista de factores (+/−) que componen un indicador. */
-  _factorsCard(icon, title, base, factors, color) {
-    const sorted = [...factors].sort((a, b) => a.value - b.value);
-    return this.card({
-      icon, title, sub: `Base ${base} y factores`, color,
-      rows: sorted.map((f) => [`${f.icon} ${f.label}`, `${f.value > 0 ? '+' : ''}${f.value}`, f.value >= 0 ? 'pos' : 'neg']),
-    });
-  }
-
-  _summary(s, sim) {
+      return { do: 'build', id: d.buildings[0], label: 'Construir', title: def ? `Construir ${def.name}` : '' };
+    };
     const services = this._serviceRatios(sim);
-    const occupancy = sim.housingCapacity > 0 ? sim.population / sim.housingCapacity : 0;
     const unemp = Math.round(sim.unemploymentRate || 0);
     const indicators = [
-      { id: 'happiness', icon: '😊', title: 'Felicidad', value: `${sim.happiness}%`, level: sim.happiness >= 60 ? 'good' : sim.happiness >= 40 ? 'warn' : 'danger' },
-      { id: 'population', icon: '👥', title: 'Población', value: `${sim.population}/${sim.housingCapacity}`, level: occupancy < 0.97 || sim.migration?.status === 'growing' ? 'good' : 'warn' },
-      { id: 'jobs', icon: '💼', title: 'Paro', value: `${unemp}%`, level: unemp <= 8 ? 'good' : unemp <= 20 ? 'warn' : 'danger' },
-      { id: 'safety', icon: '🛡️', title: 'Seguridad', value: `${sim.security}%`, level: sim.security >= 60 ? 'good' : sim.security >= 40 ? 'warn' : 'danger' },
-      { id: 'services', icon: '⚡', title: 'Servicios', value: `${Math.round(services.worst * 100)}%`, level: services.worst >= 0.99 ? 'good' : services.worst >= 0.9 ? 'warn' : 'danger' },
-      { id: 'environment', icon: '🌿', title: 'Polución', value: `${sim.pollution} ppm`, level: sim.pollution <= 20 ? 'good' : sim.pollution <= 45 ? 'warn' : 'danger' },
+      { icon: '😊', title: 'Felicidad', value: `${Math.round(sim.happiness)}%`, ratio: sim.happiness / 100, tone: toneOf(sim.happiness >= 60, sim.happiness > 50), id: 'wellbeing' },
+      { icon: '💼', title: 'Paro', value: `${unemp}%`, ratio: unemp / 50, tone: toneOf(unemp <= 8, unemp <= 25), id: 'people' },
+      { icon: '🛡️', title: 'Seguridad', value: `${sim.security}%`, ratio: sim.security / 100, tone: toneOf(sim.security >= 60, sim.security >= 40), id: 'wellbeing' },
+      { icon: '⚡', title: 'Luz, agua y comida', value: `${Math.round(services.worst * 100)}%`, ratio: services.worst, tone: toneOf(services.worst >= 0.99, services.worst >= 0.9), id: 'services' },
+      { icon: '🌫️', title: 'Polución', value: `${sim.pollution} ppm`, ratio: sim.pollution / 80, tone: toneOf(sim.pollution <= 20, sim.pollution <= 45), id: 'wellbeing' },
     ];
-    const score = Math.round(indicators.reduce((acc, i) => acc + (i.level === 'good' ? 100 : i.level === 'warn' ? 55 : 10), 0) / indicators.length);
-    const issues = indicators.filter((i) => i.level !== 'good');
-    const [migTitle] = MIGRATION_TEXT[sim.migration?.status || 'stable'];
+    const urgent = problems[0];
+    const watch = indicators.filter((i) => i.tone !== 'pos');
+    const key = {
+      value: problems.length || '✓',
+      meta: problems.length ? (problems.length === 1 ? 'exigencia sin atender' : 'exigencias sin atender') : `Día ${sim.day} · ${sim.population} habitantes`,
+      tone: problems.some((d) => d.overdue) ? 'neg' : problems.length || watch.length ? 'warn' : 'pos',
+      tip: urgent
+        ? urgent.overdue ? `${urgent.name} venció: los vecinos se marchan hasta que lo atiendas.` : `Empieza por ${urgent.name.toLowerCase()}: quedan ${days(urgent.daysLeft)}.`
+        : watch.length ? `Todo atendido. Vigila: ${watch.map((i) => i.title.toLowerCase()).join(', ')}.` : 'Todo en orden. Buen momento para crecer.',
+    };
+    // Si falla un edificio concreto, sus números; si no, los de toda la ciudad
+    const load = (d) => (d.problem === 'overloaded' && d.overloaded[0] ? [d.overloaded[0].served, d.overloaded[0].cap] : [sim.population, d.capacity]);
+    const demandRow = (d) => this.row({
+      icon: d.icon, title: d.name,
+      sub: d.problem ? `${PROBLEM_TEXT[d.problem]} · ${d.overdue ? `venció hace ${days(-d.daysLeft)}` : `quedan ${days(d.daysLeft)}`}` : `Llega a ${Math.round(Math.min(1, d.coverage) * 100)}% de los vecinos`,
+      ratio: load(d)[1] ? load(d)[0] / load(d)[1] : 1, value: `${load(d)[0]}/${load(d)[1]}`,
+      tone: d.overdue ? 'neg' : d.problem ? 'warn' : 'pos', actions: d.problem ? [buildOf(d)] : [],
+    });
+    return this.section(s, key, [
+      ...(problems.length ? [this.group('Piden ya'), ...problems.map(demandRow)] : []),
+      this.group('Cómo va la ciudad'),
+      ...indicators.map((i) => this.row({ ...i, actions: [{ do: 'tab', id: i.id, label: 'Por qué', alt: 'alt' }] })),
+      ...(fine.length ? [this.group('Atendidas', fine.length, 'pos'), ...fine.map(demandRow)] : []),
+      ...(later.length ? [this.group('Lo pedirán más adelante'), ...later.map((d) => this.row({ icon: d.icon, title: d.name, value: `${d.threshold} hab`, sub: `Tienes ${d.providers}` }))] : []),
+    ]);
+  }
 
-    const feat = this.feat(`${score}/100`, `Día ${sim.day} · ${sim.population} habitantes`, [
-      issues.length ? `⚠️ A vigilar: ${issues.map((i) => i.title.toLowerCase()).join(', ')}` : '✅ Todo en verde',
-      migTitle,
-    ], this.meter(score / 100));
-    const cards = indicators.map((i) => this.card({
-      icon: i.icon, title: i.title, sub: i.level === 'good' ? 'En buen estado' : i.level === 'warn' ? 'A vigilar' : 'Necesita atención',
-      color: colorOf[i.level],
-      rows: [['Valor actual', i.value, i.level === 'good' ? 'pos' : i.level === 'danger' ? 'neg' : '']],
-      footer: `<div class="hub-card-foot"><span></span><button class="hub-btn" data-action="goto" data-id="${i.id}">Ver por qué</button></div>`,
+  /** Filas de los factores que suman o restan, de peor a mejor, con su arreglo. */
+  _factors(factors) {
+    if (!factors.length) return [this.row({ icon: '⏳', title: 'Se calcula al terminar el día' })];
+    const max = Math.max(10, ...factors.map((f) => Math.abs(f.value)));
+    return [...factors].sort((a, b) => a.value - b.value).map((f) => this.row({
+      icon: f.icon, title: f.label, value: pts(f.value), ratio: Math.abs(f.value) / max, tone: f.value < 0 ? 'neg' : 'pos',
+      actions: f.value < 0 && FIXES[f.label] ? [FIXES[f.label]] : [],
     }));
-    return this.section(s, feat, cards);
   }
 
-  _happiness(s, sim) {
-    const bd = sim.happinessBreakdown || { base: 55, factors: [] };
-    const pos = bd.factors.filter((f) => f.value > 0).sort((a, b) => b.value - a.value);
-    const neg = bd.factors.filter((f) => f.value < 0).sort((a, b) => a.value - b.value);
-    const worst = neg[0];
-    const m = sim.citizens.metrics || {};
-
-    const feat = this.feat(`${sim.happiness}%`, 'Felicidad de la ciudad', [
-      worst ? `Lo que más resta: ${worst.icon} ${worst.label} (${worst.value})` : '✅ Ningún factor resta',
-      sim.happiness > 50 ? '🟢 Atrae nuevos vecinos' : '🔴 Por debajo del 50 % no llegan vecinos',
-    ], this.meter(sim.happiness / 100));
-    const cards = [
-      this.card({
-        icon: '➕', title: 'Lo que suma', sub: `Base ${bd.base}`, color: '#15803d',
-        rows: pos.length ? pos.map((f) => [`${f.icon} ${f.label}`, `+${f.value}`, 'pos']) : [['Nada por ahora', '—']],
-      }),
-      this.card({
-        icon: '➖', title: 'Lo que resta', sub: 'Toca aquí para mejorar', color: '#b91c1c',
-        rows: neg.length ? neg.map((f) => [`${f.icon} ${f.label}`, `${f.value}`, 'neg']) : [['Nada resta', '✅', 'pos']],
-      }),
-      this.card({
-        icon: '🏘️', title: 'Hogares', sub: 'Felicidad de cada vecino', color: '#ca8a04',
-        rows: [
-          ['Felicidad media', `${m.avgHappiness || 0}%`],
-          ['Ahorro medio', `$${m.avgSavings || 0}`],
-          ['Remanente diario', `${(m.avgRemaining || 0) >= 0 ? '+' : ''}$${m.avgRemaining || 0}`, (m.avgRemaining || 0) >= 0 ? 'pos' : 'neg'],
-          ['En apuros', m.inFinancialStressCount || 0, (m.inFinancialStressCount || 0) ? 'neg' : 'pos'],
-        ],
-      }),
-    ];
-    return this.section(s, feat, cards);
+  _wellbeing(s, sim) {
+    const happy = sim.happinessBreakdown || { base: 47, factors: [] };
+    const safe = sim.securityBreakdown || { base: 50, factors: [] };
+    const src = sim.pollutionSources || {};
+    const worst = [...happy.factors].sort((a, b) => a.value - b.value)[0];
+    const h = Math.round(sim.happiness);
+    const air = [
+      ['🏭', 'Fábricas masivas', src.massGross], ['⛏️', 'Canteras y talleres', src.suppliers], ['👥', 'Población', src.population],
+      ['🔬', 'Tecnología limpia', -(src.techOffset || 0)], ['🌳', 'Parques y plazas', src.parks],
+    ].filter(([, , v]) => v);
+    return this.section(s, {
+      value: `${h}%`, meta: 'Felicidad', ratio: h / 100, tone: toneOf(h >= 60, h > 50),
+      tip: worst && worst.value < 0 ? `Lo que más resta: ${worst.label.toLowerCase()} (${pts(worst.value)}).` : h > 50 ? 'Nada resta: atrae nuevos vecinos.' : 'Hacen falta más servicios, parques y empleo.',
+    }, [
+      this.group('Felicidad', `${h}%`, toneOf(h >= 60, h > 50)),
+      ...this._factors(happy.factors),
+      this.group('Seguridad', `${sim.security}%`, toneOf(sim.security >= 60, sim.security >= 40)),
+      ...this._factors(safe.factors),
+      this.group('Polución del aire', `${sim.pollution} ppm`, toneOf(sim.pollution <= 20, sim.pollution <= 45)),
+      ...air.map(([icon, title, v]) => this.row({ icon, title, value: `${pts(v)} ppm`, ratio: Math.abs(v) / 60, tone: v > 0 ? 'neg' : 'pos' })),
+    ]);
   }
 
-  _population(s, sim) {
-    const status = sim.migration?.status || 'stable';
-    const [migTitle, migHint] = MIGRATION_TEXT[status];
-    const free = Math.max(0, sim.housingCapacity - sim.population);
-    const housing = (sim.citizens.metrics || {}).housingBreakdown || {};
-
-    const feat = this.feat(`${sim.population}`, `Habitantes de ${sim.housingCapacity} plazas`, [
-      migTitle,
-      migHint || `${free} viviendas libres`,
-    ], this.meter(sim.housingCapacity ? sim.population / sim.housingCapacity : 0));
-    const cards = [
-      this.card({
-        icon: '🏠', title: 'Vivienda', sub: `${free} plazas libres`, color: '#047857',
-        rows: [
-          ['🏡 Casas', this._count('residential_low')],
-          ['🏢 Edificios altos', this._count('residential_high')],
-          ['🏘️ Vivienda social', this._count('residential_social')],
-          ['Ocupación', `${sim.housingCapacity ? Math.round((sim.population / sim.housingCapacity) * 100) : 0}%`],
-        ],
-      }),
-      this.card({
-        icon: '📈', title: 'Movimiento', sub: 'Último día', color: status === 'exodus' || status === 'blocked' ? '#b91c1c' : '#15803d',
-        rows: [
-          ['Cambio', `${(sim.migration?.change || 0) >= 0 ? '+' : ''}${sim.migration?.change || 0} hab`, (sim.migration?.change || 0) >= 0 ? 'pos' : 'neg'],
-          ['Felicidad', `${sim.happiness}%`, sim.happiness > 50 ? 'pos' : 'neg'],
-          ['Paro', `${Math.round(sim.unemploymentRate || 0)}%`, (sim.unemploymentRate || 0) < 25 ? '' : 'neg'],
-        ],
-      }),
-      this.card({
-        icon: '⭐', title: 'Nivel de los hogares', sub: 'Suben con ahorro, bajan con deudas', color: '#7c2d12',
-        rows: [['Nivel 3', housing.level3 || 0], ['Nivel 2', housing.level2 || 0], ['Nivel 1', housing.level1 || 0]],
-      }),
-    ];
-    return this.section(s, feat, cards);
-  }
-
-  _jobs(s, sim) {
+  _people(s, sim) {
     const m = sim.citizens.metrics || {};
     const edu = m.educationDistribution || {};
+    const status = sim.migration?.status || 'stable';
+    const change = sim.migration?.change || 0;
+    const free = Math.max(0, sim.housingCapacity - sim.population);
+    const used = sim.housingCapacity ? sim.population / sim.housingCapacity : 0;
     const unemp = Math.round(sim.unemploymentRate || 0);
-    const privateFree = Math.max(0, (m.privateNeededCount || 0) - (m.privateWorkersCount || 0));
-    const publicFree = Math.max(0, (m.publicNeededCount || 0) - (m.publicWorkersCount || 0));
-
-    const feat = this.feat(`${unemp}%`, 'Paro', [
-      `${m.unemployedCount || 0} sin empleo · ${privateFree + publicFree} vacantes`,
-      unemp > 12 && privateFree + publicFree === 0 ? '💡 Faltan puestos: construye comercios o fábricas' : unemp > 12 ? '💡 Hay vacantes: revisa estudios y distancias' : '✅ Empleo sano',
-    ], this.meter(1 - unemp / 100));
-    const cards = [
-      this.card({
-        icon: '🏛️', title: 'Empleo público', sub: 'Plantas, escuelas, policía…', color: '#0369a1',
-        rows: [
-          ['Ocupados', `${m.publicWorkersCount || 0}/${m.publicNeededCount || 0}`],
-          ['Vacantes', publicFree, publicFree ? 'neg' : 'pos'],
-          ['Sueldo base', `$${sim.citizens.publicWageBase}/d`],
-        ],
+    const openPublic = Math.max(0, (m.publicNeededCount || 0) - (m.publicWorkersCount || 0));
+    const openPrivate = Math.max(0, (m.privateNeededCount || 0) - (m.privateWorkersCount || 0));
+    const total = Math.max(1, (edu.superior || 0) + (edu.basic || 0) + (edu.noStudies || 0));
+    const poor = m.inFinancialStressCount || 0;
+    const bad = ['blocked', 'exodus', 'demands'].includes(status);
+    return this.section(s, {
+      value: sim.population, meta: `habitantes · ${change >= 0 ? '+' : '−'}${Math.abs(change)} hoy`, ratio: used,
+      tone: bad ? 'neg' : status === 'growing' || status === 'stable' ? 'pos' : 'warn', tip: MIGRATION_TEXT[status],
+    }, [
+      this.group('Vivienda'),
+      this.row({
+        icon: '🏠', title: 'Plazas ocupadas', sub: free ? `${free} libres` : 'Todas llenas', value: `${sim.population}/${sim.housingCapacity}`,
+        ratio: used, tone: toneOf(used < 0.9, used < 1), actions: [{ do: 'build', id: 'residential_low', label: 'Casa' }],
       }),
-      this.card({
-        icon: '💼', title: 'Empleo privado', sub: 'Comercios, fábricas, granjas', color: '#b45309',
-        rows: [
-          ['Ocupados', `${m.privateWorkersCount || 0}/${m.privateNeededCount || 0}`],
-          ['Vacantes', privateFree],
-          ['Sueldo base', `$${sim.citizens.privateWageBase}/d`],
-        ],
+      this.row({
+        icon: '💰', title: 'Hogares en apuros', sub: `Ahorro medio $${m.avgSavings || 0} · les queda ${(m.avgRemaining || 0) >= 0 ? '+' : '−'}$${Math.abs(m.avgRemaining || 0)} al día`,
+        value: poor, tone: toneOf(poor === 0, poor <= 3), actions: poor ? [{ do: 'quick', panel: 'wages', label: 'Sueldos' }] : [],
       }),
-      this.card({
-        icon: '🎓', title: 'Estudios', sub: `Nivel educativo ${sim.education}%`, color: '#4338ca',
-        rows: [['Superior', edu.superior || 0], ['Técnica', edu.basic || 0], ['Sin estudios', edu.noStudies || 0]],
+      this.group('Empleo', `${unemp}% de paro`, toneOf(unemp <= 8, unemp <= 25)),
+      this.row({
+        icon: '🔎', title: 'Buscan trabajo', sub: openPublic + openPrivate ? `Hay ${openPublic + openPrivate} vacantes: mira los estudios y las distancias` : 'No hay vacantes: abre comercios o fábricas',
+        value: m.unemployedCount || 0, ratio: unemp / 50, tone: toneOf(unemp <= 8, unemp <= 25), actions: unemp > 8 ? [{ do: 'build', id: 'commercial_store', label: 'Tienda' }] : [],
       }),
-      this.card({
-        icon: '🚌', title: 'Desplazamientos', sub: 'Coste de ir al trabajo', color: '#334155',
-        rows: [
-          ['Transporte medio', `$${m.avgTransportCost || 0}/d`],
-          ['Terminales de bus', this._count('transit_bus_terminal')],
-        ],
+      this.row({
+        icon: '🏛️', title: 'Puestos públicos', sub: openPublic ? `Faltan ${openPublic}: sin personal, los servicios fallan` : 'Plantilla completa',
+        value: `${m.publicWorkersCount || 0}/${m.publicNeededCount || 0}`, ratio: m.publicStaffingRatio ?? 1, tone: toneOf(openPublic === 0, (m.publicStaffingRatio ?? 1) >= 0.7),
+        actions: openPublic ? [{ do: 'quick', panel: 'wages', label: 'Sueldos' }] : [],
       }),
-    ];
-    return this.section(s, feat, cards);
-  }
-
-  _safety(s, sim) {
-    const bd = sim.securityBreakdown || { base: 50, factors: [] };
-    const worst = [...bd.factors].sort((a, b) => a.value - b.value)[0];
-    const feat = this.feat(`${sim.security}%`, 'Seguridad y salud', [
-      worst && worst.value < 0 ? `Lo que más resta: ${worst.icon} ${worst.label} (${worst.value})` : '✅ Ningún factor resta',
-      sim.security >= 60 ? '🟢 Ciudad segura' : '💡 Más policía y hospitales la suben',
-    ], this.meter(sim.security / 100));
-    const cards = [
-      this._factorsCard('🧮', 'Cómo se calcula', bd.base, bd.factors, '#4338ca'),
-      this.card({
-        icon: '🏢', title: 'Servicios de emergencia', sub: 'Edificios en la ciudad', color: '#1e40af',
-        rows: [
-          ['👮 Comisarías', this._count('service_police')],
-          ['🚒 Bomberos', this._count('service_fire')],
-          ['🏥 Hospitales', this._count('service_hospital')],
-          ['📡 Radares sísmicos', this._count('service_seismic_radar')],
-        ],
+      this.row({
+        icon: '💼', title: 'Puestos privados', sub: openPrivate ? `${openPrivate} vacantes` : 'Plantilla completa', value: `${m.privateWorkersCount || 0}/${m.privateNeededCount || 0}`,
+        ratio: m.privateStaffingRatio ?? 1, tone: toneOf((m.privateStaffingRatio ?? 1) >= 0.8, (m.privateStaffingRatio ?? 1) >= 0.5),
       }),
-    ];
-    return this.section(s, feat, cards);
+      this.group('Estudios'),
+      this.row({ icon: '🎓', title: 'Superior', value: edu.superior || 0, ratio: (edu.superior || 0) / total, tone: 'info', actions: [{ do: 'build', id: 'service_university', label: 'Universidad', alt: 'alt' }] }),
+      this.row({ icon: '🛠️', title: 'Técnica', value: edu.basic || 0, ratio: (edu.basic || 0) / total, tone: 'info', actions: [{ do: 'build', id: 'service_school', label: 'Academia', alt: 'alt' }] }),
+      this.row({ icon: '📕', title: 'Sin estudios', value: edu.noStudies || 0, ratio: (edu.noStudies || 0) / total, tone: 'info' }),
+    ]);
   }
 
   _serviceRatios(sim) {
@@ -277,58 +198,29 @@ export class CityHub extends FullscreenHub {
   }
 
   _services(s, sim) {
-    const r = this._serviceRatios(sim);
-    const reserve = (supply, demand) => (demand > 0 ? Math.round(((supply - demand) / demand) * 100) : 100);
-    const line = (supply, demand, unit) => [
-      ['Producción', `${supply} ${unit}`],
-      ['Consumo', `${demand} ${unit}`],
-      ['Reserva', `${reserve(supply, demand)}%`, toneOf(supply >= demand * 1.15, supply >= demand)],
-    ];
-    const card = (icon, title, ratio, rows, tip) => this.card({
-      icon, title, sub: ratio >= 1 ? 'Abastecido' : `Cubre el ${Math.round(ratio * 100)}%`,
-      color: ratio >= 1 ? '#15803d' : ratio >= 0.9 ? '#a16207' : '#b91c1c',
-      rows,
-      footer: ratio < 1 ? `<div class="hub-card-foot"><span class="hub-tip">💡 ${tip}</span></div>` : '',
-    });
+    const lines = [
+      ['⚡', 'Electricidad', sim.powerDemand, sim.powerSupply, 'MW', 'utility_power_solar', 'Parque solar'],
+      ['💧', 'Agua potable', sim.waterDemand, sim.waterSupply, 'kL', 'utility_water_tower', 'Torre de agua'],
+      ['🌾', 'Alimentos', sim.population, sim.foodCapacity || 0, 'raciones', 'farm_organic', 'Granja'],
+    ].map(([icon, title, need, have, unit, id, label]) => ({ icon, title, need, have, unit, id, label, use: have > 0 ? need / have : need > 0 ? 2 : 0 }));
+    const worst = [...lines].sort((a, b) => b.use - a.use)[0];
     const season = sim.season;
-
-    const feat = this.feat(`${Math.round(r.worst * 100)}%`, 'Servicios básicos', [
-      r.worst >= 1 ? '✅ Luz, agua y comida cubiertas' : '⚠️ Algún servicio no llega a todos',
-      season ? `${season.icon} ${season.name}: luz ${season.powerDemand > 1 ? '+' : ''}${Math.round((season.powerDemand - 1) * 100)}% · cosechas ${Math.round((season.farmYield - 1) * 100)}%` : '',
-    ], this.meter(r.worst));
-    const cards = [
-      card('⚡', 'Electricidad', r.power, line(sim.powerSupply, sim.powerDemand, 'MW'), 'Construye un Parque Solar'),
-      card('💧', 'Agua potable', r.water, line(sim.waterSupply, sim.waterDemand, 'kL'), 'Construye una Torre de Agua'),
-      card('🌾', 'Alimentos', r.food, line(sim.foodCapacity || 0, sim.population, 'raciones'), 'Construye una Granja'),
-    ];
-    return this.section(s, feat, cards);
-  }
-
-  _environment(s, sim) {
-    const src = sim.pollutionSources || {};
-    const parks = ['deco_plaza', 'deco_park', 'deco_botanical'].reduce((acc, id) => acc + this._count(id), 0);
-    const feat = this.feat(`${sim.pollution} ppm`, 'Polución del aire', [
-      `Resta ${Math.round(Math.min(35, sim.pollution * 0.45))} puntos de felicidad`,
-      sim.pollution > 20 ? '💡 Parques, tecnología limpia o decretos verdes' : '✅ Aire limpio: las granjas rinden +20 %',
-    ], this.meter(Math.min(1, sim.pollution / 80), 'warm'));
-    const cards = [
-      this.card({
-        icon: '🏭', title: 'Fuentes', sub: 'Lo que contamina', color: '#7c2d12',
-        rows: [
-          ['🏭 Fábricas masivas', `+${src.massGross || 0}`, 'neg'],
-          ['🪨 Canteras y talleres', `+${src.suppliers || 0}`, 'neg'],
-          ['👥 Población', `+${src.population || 0}`, 'neg'],
-        ],
-      }),
-      this.card({
-        icon: '🌳', title: 'Mitigación', sub: 'Lo que limpia', color: '#15803d',
-        rows: [
-          ['🔬 Tecnología limpia', `−${src.techOffset || 0}`, 'pos'],
-          ['🌳 Parques y plazas', `${src.parks || 0}`, 'pos'],
-          ['Zonas verdes', parks],
-        ],
-      }),
-    ];
-    return this.section(s, feat, cards);
+    const pct = (v) => (Math.round((v - 1) * 100) ? `${v > 1 ? '+' : '−'}${Math.abs(Math.round((v - 1) * 100))}%` : 'Normal');
+    const tone = (l) => toneOf(l.use <= 0.85, l.use <= 1);
+    return this.section(s, {
+      value: `${Math.round(worst.use * 100)}%`, meta: `Lo más justo: ${worst.title.toLowerCase()}`, ratio: worst.use, tone: tone(worst),
+      tip: worst.use > 1 ? 'No llega a todos: baja la felicidad y paran edificios.' : worst.use > 0.85 ? 'Queda poca reserva: amplía antes de crecer.' : 'Hay reserva de sobra para crecer.',
+    }, [
+      this.group('En uso de lo que se produce'),
+      ...lines.map((l) => this.row({
+        icon: l.icon, title: l.title, sub: `Usa ${l.need} de ${l.have} ${l.unit}`, value: `${Math.round(l.use * 100)}%`, ratio: l.use, tone: tone(l),
+        actions: [{ do: 'build', id: l.id, label: l.label, alt: l.use > 0.85 ? '' : 'alt' }],
+      })),
+      ...(season ? [
+        this.group(`${season.icon} ${season.name}`),
+        this.row({ icon: '⚡', title: 'Consumo de luz', value: pct(season.powerDemand), tone: season.powerDemand > 1 ? 'neg' : 'pos' }),
+        this.row({ icon: '🌾', title: 'Cosechas', value: pct(season.farmYield), tone: season.farmYield < 1 ? 'neg' : 'pos' }),
+      ] : []),
+    ]);
   }
 }

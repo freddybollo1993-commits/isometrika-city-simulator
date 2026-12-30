@@ -150,10 +150,13 @@ export function drawWildTree(ground, body, x, y, kind, seed, look, scale = 1) {
   else if (kind === 1) pine(g, look, seed, v === 2 ? 74 : 84 - v * 10, v === 2 ? 9 : 19 - v * 2, v === 2);
   else if (kind === 2) birch(g, look, seed);
   else if (kind === 3) {
-    const rock = hex('#8d96a6');
-    g.oval(17, BASE - 5, 9, 6, rock);
-    g.oval(22, BASE - 3, 6, 4, shade(rock, 0.85));
-    bush(g, look, seed, 34, BASE, 10 + v);
+    // matorral: solo, en pareja o al pie de una piedra
+    if (v === 1) {
+      const rock = hex('#8d96a6');
+      g.oval(17, BASE - 5, 9, 6, rock);
+      g.oval(22, BASE - 3, 6, 4, shade(rock, 0.85));
+    } else if (v === 2) bush(g, look, seed + 5, 18, BASE - 2, 7);
+    bush(g, look, seed, 34 - (v === 0 ? 6 : 0), BASE, 10 + v);
   } else if (kind === 4) {
     pine(g, look, seed, 70 - v * 4, 17);
   } else {
@@ -171,7 +174,9 @@ export function drawWildTree(ground, body, x, y, kind, seed, look, scale = 1) {
       const py = Math.round(y * S + j);
       const under = ground.getPhys(px, py);
       // sobre el pavimento o el césped de la parcela se oscurece lo que hay; fuera, sombra translúcida
-      ground.setPhys(px, py, under[3] ? mix(under, [27, 32, 56, under[3]], 0.24) : [27, 32, 56, 62]);
+      // (donde ya cae la sombra de otro árbol no se suma)
+      if (under[3] && under[3] < 255) continue;
+      ground.setPhys(px, py, under[3] ? mix(under, [27, 32, 56, 255], 0.24) : [27, 32, 56, 62]);
     }
   }
   dio.stamp(g, x, y, false, (S / 4) * scale);

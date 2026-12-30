@@ -108,7 +108,8 @@ export function renderFactory(o) {
   // Acera y entrada de camiones
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
-  fl(fenceF, w, 1.85, 2.85, pave(ASPHALT, null, 0.6));
+  kit.apron();
+  fl(fenceF, sidewalkF, 1.85, 2.85, pave(ASPHALT, null, 0.6));
   // Banda amarilla de los muelles de carga
   fl(F1, F1 + 0.06, L0 + 0.1, L1 - 0.1, paint(hex('#eab308')));
 
@@ -142,7 +143,7 @@ export function renderFactory(o) {
     });
     box(fenceF - 0.46, fenceF - 0.06, 1.34, 1.76, 6, 7, ramp('#475569'), { top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : ramp('#475569').light) });
     const [xa, ya] = at(fenceF + 0.05, 1.85, 3);
-    const [xb, yb] = at(fenceF + 0.05, 2.75, 3);
+    const [xb, yb] = o.closed ? at(fenceF + 0.05, 2.75, 3) : at(fenceF + 0.05, 1.98, 15); // levantada mientras se trabaja
     for (let i = 0; i <= 8; i++) {
       body.set(Math.round(xa + ((xb - xa) * i) / 8), Math.round(ya + ((yb - ya) * i) / 8), i % 2 ? WHITE.light : hex('#ef4444'));
     }

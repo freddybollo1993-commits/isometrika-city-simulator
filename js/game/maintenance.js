@@ -7,7 +7,7 @@
  *   periodo o con él vencido. Quita un poco de desgaste y reinicia el plazo.
  * - Mantenimiento correctivo: caro (proporcional al desgaste). Deja el edificio como nuevo, salvo
  *   la antigüedad, y reabre los clausurados de forma temporal.
- * - Nada es automático: el jugador busca los edificios (ficha o pantalla Fiscalización) y paga.
+ * - Nada es automático: el jugador busca los edificios (ficha o pantalla Gestión) y paga.
  * - El inspector visita cada pocos días una muestra de edificios (más probable los peores) y
  *   multa, clausura de forma temporal o definitiva según el estado que encuentre.
  *
@@ -15,6 +15,7 @@
  */
 
 import { CONFIG } from './config.js';
+import { days } from './format.js';
 
 export const MAINTENANCE = {
   PERIOD: 30, // días entre mantenimientos preventivos de un edificio
@@ -39,7 +40,7 @@ const CATEGORY_WEAR = {
 
 export const CONDITION_LABELS = {
   ok: { icon: '🟢', name: 'En buen estado', tone: 'pos' },
-  due: { icon: '🟡', name: 'Preventivo pendiente', tone: 'warn' },
+  due: { icon: '🟡', name: 'Toca preventivo', tone: 'warn' },
   worn: { icon: '🟠', name: 'Desgastado', tone: 'warn' },
   damaged: { icon: '🔴', name: 'Deteriorado', tone: 'neg' },
   critical: { icon: '⛔', name: 'Estado crítico', tone: 'neg' },
@@ -104,7 +105,8 @@ export class MaintenanceSystem {
     return {
       wear: Math.round(wear), age, old, period, dueIn, overdue, score, level,
       canPreventive: !b.closed && dueIn <= MAINTENANCE.EARLY_WINDOW,
-      canCorrective: !(b.closed && b.closed.kind === 'permanent') && wear >= MAINTENANCE.CORRECTIVE_MIN_WEAR,
+      // Una clausura temporal siempre se puede levantar, aunque el edificio esté poco desgastado
+      canCorrective: b.closed ? b.closed.kind !== 'permanent' : wear >= MAINTENANCE.CORRECTIVE_MIN_WEAR,
     };
   }
 
@@ -113,7 +115,7 @@ export class MaintenanceSystem {
     const base = this.sim.getBuildingCost(def, b.level || 1, b);
     return {
       preventive: Math.max(5, Math.round(base * MAINTENANCE.PREVENTIVE_COST)),
-      corrective: Math.max(10, Math.round(base * MAINTENANCE.CORRECTIVE_COST * (b.wear || 0) / 100)),
+      corrective: Math.max(10, Math.round(base * MAINTENANCE.CORRECTIVE_COST * Math.max(b.wear || 0, b.closed ? MAINTENANCE.CORRECTIVE_MIN_WEAR : 0) / 100)),
       base,
     };
   }
@@ -147,7 +149,7 @@ export class MaintenanceSystem {
     const def = CONFIG.BUILDINGS[b.id];
     const c = this.condition(b, def);
     if (b.closed) return { ok: false, reason: 'Clausurado: necesita mantenimiento correctivo' };
-    if (!c.canPreventive) return { ok: false, reason: `Aún no toca: faltan ${c.dueIn} días` };
+    if (!c.canPreventive) return { ok: false, reason: `Aún no toca: queda ${days(c.dueIn)}` };
     const cost = this.costs(b, def).preventive;
     if (!this._pay(def, cost, 'Mantenimiento preventivo')) return { ok: false, reason: `Faltan fondos ($${cost})` };
     b.wear = Math.max(0, b.wear - MAINTENANCE.PREVENTIVE_RELIEF);
@@ -219,7 +221,7 @@ export class MaintenanceSystem {
 
     if (this.nextInspectionDay === null) this.nextInspectionDay = day + diff.inspectionEvery;
     if (this.nextInspectionDay - day === MAINTENANCE.WARN_DAYS) {
-      events.push({ type: 'inspection', text: `🕵️ El inspector llega en ${MAINTENANCE.WARN_DAYS} días: revisa tus edificios en Fiscalización.` });
+      events.push({ type: 'inspection', text: `🕵️ El inspector llega en ${MAINTENANCE.WARN_DAYS} días: revisa tus edificios en «Gestión».` });
     }
     if (day >= this.nextInspectionDay) {
       const report = this.inspect(day);
@@ -275,7 +277,7 @@ export class MaintenanceSystem {
           this.sim.economy.ledger.transfer('state', 'external', fine, 'Sanción de la contraloría regional');
         }
         if (verdict === 'temporary' || verdict === 'permanent') {
-          b.closed = { day, kind: verdict, reason: c.wear >= 40 ? `Desgaste ${c.wear}%` : `Preventivo vencido hace ${c.overdue} días` };
+          b.closed = { day, kind: verdict, reason: c.wear >= 40 ? `Desgaste ${c.wear}%` : `Preventivo vencido hace ${days(c.overdue)}` };
         }
       }
       return { id: b.id, name: def.name, gx, gy, verdict, fine, wear: c.wear, overdue: c.overdue };
@@ -296,9 +298,9 @@ export class MaintenanceSystem {
     return report;
   }
 
-  /** Resumen de la ciudad para la pantalla Fiscalización y la felicidad. */
+  /** Resumen de la ciudad para la pantalla Gestión y la felicidad. */
   summary() {
-    const s = { buildings: 0, roads: 0, byLevel: {}, wornRoads: 0, dueRoads: 0, badBuildings: 0, closed: 0 };
+    const s = { buildings: 0, roads: 0, byLevel: {}, wornRoads: 0, dueRoads: 0, badBuildings: 0, closed: 0, overdue: 0, failing: 0 };
     this._forEachRoot((b, def) => {
       const c = this.condition(b, def);
       if (def.id === 'road') {
@@ -311,6 +313,8 @@ export class MaintenanceSystem {
       s.byLevel[c.level] = (s.byLevel[c.level] || 0) + 1;
       if (c.wear >= 60) s.badBuildings++;
       if (b.closed) s.closed++;
+      if (c.overdue > 0 && !b.closed) s.overdue++;
+      if (b.closed || c.wear >= 50) s.failing++;
     });
     return s;
   }

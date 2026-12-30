@@ -8,7 +8,9 @@ import { toneRamp } from './hi-bit.js';
 
 const WHITE = [244, 248, 251, 255];
 const SNOW_SHADOW = [204, 219, 238, 255];
-const PETALS = [[255, 251, 235, 255], [253, 224, 71, 255], [249, 168, 212, 255]];
+const PETALS = [[238, 238, 208, 255], [253, 224, 71, 255], [249, 168, 212, 255]];
+
+export const FIELD_PETALS = [[216, 104, 88, 255], [238, 203, 98, 255], [180, 150, 214, 255], [244, 238, 222, 255]]; // amapola, colza, lavanda y margarita
 
 /**
  * ¿Hay nieve cuajada en este píxel? De cerca va a manchas de borde irregular: suelta, píxel a píxel,
@@ -31,16 +33,99 @@ export function smooth(u, v, seed) {
   return a * (1 - fy) + b * fy;
 }
 
-/** Color de fondo del césped (manchas suaves), igual a cualquier densidad. */
-export function grassPatch(tones, u, v, seed = 0) {
-  const patch = smooth(u * 2.6, v * 2.6, seed + 1) * 0.7 + smooth(u * 7, v * 7, seed + 2) * 0.3;
-  const col = patch < 0.36 ? tones.low : patch > 0.66 ? tones.high : tones.t[2];
-  return { col, patch };
+/**
+ * Ruido suave de zonas grandes (scale: casillas por celda). Recuerda la última celda: al recorrer píxeles
+ * vecinos casi nunca cambia, así que cuesta mucho menos que smooth().
+ */
+function zoneField(scale, seed) {
+  let cx = NaN;
+  let cy = NaN;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  let d = 0;
+  return (u, v) => {
+    const pu = u / scale;
+    const pv = v / scale;
+    const x = Math.floor(pu);
+    const y = Math.floor(pv);
+    if (x !== cx || y !== cy) {
+      cx = x;
+      cy = y;
+      a = hash01(x, y, seed);
+      b = hash01(x + 1, y, seed);
+      c = hash01(x, y + 1, seed);
+      d = hash01(x + 1, y + 1, seed);
+    }
+    const fx = (pu - x) * (pu - x) * (3 - 2 * (pu - x));
+    const fy = (pv - y) * (pv - y) * (3 - 2 * (pv - y));
+    return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+  };
 }
 
-export function grassTones(lawn) {
+const patchBig = zoneField(1 / 2.6, 1);
+const patchSmall = zoneField(1 / 7, 2);
+const wildBig = zoneField(10, 41);
+const wildSmall = zoneField(3.7, 42);
+const bloomField = zoneField(6, 43);
+const bareBig = zoneField(2.3, 44);
+const bareSmall = zoneField(0.8, 45);
+
+/** Repite el valor en los píxeles pegados: estos campos cambian tan despacio que no se nota. */
+function coarse(field) {
+  let u0 = NaN;
+  let v0 = NaN;
+  let last = 0;
+  return (u, v) => {
+    if (Math.abs(u - u0) + Math.abs(v - v0) < 0.07) return last;
+    u0 = u;
+    v0 = v;
+    last = field(u, v);
+    return last;
+  };
+}
+
+/** Zonas del campo: de pradera seca (0) a bosque húmedo (1). La siguen el césped y los árboles sueltos. */
+export const wildness = coarse((u, v) => wildBig(u, v) * 0.72 + wildSmall(u, v) * 0.28);
+/** Campos de flores silvestres (por encima de 0,6). */
+export const blooming = coarse(bloomField);
+const bareness = coarse(bareBig);
+
+const ZONES = 5; // pasos de color entre la pradera y el bosque
+
+/** Color de fondo del césped (zonas del mapa y manchas suaves), igual a cualquier densidad. */
+export function grassPatch(tones, u, v, seed = 0) {
+  const patch = seed ? smooth(u * 2.6, v * 2.6, seed + 1) * 0.7 + smooth(u * 7, v * 7, seed + 2) * 0.3 : patchBig(u, v) * 0.7 + patchSmall(u, v) * 0.3;
+  const w = wildness(u, v);
+  const z = tones.zones[Math.max(0, Math.min(ZONES - 1, Math.floor((w - 0.25) * 10 + (patch - 0.5) * 1.6)))];
+  if (tones.wild && w < 0.56) {
+    // calvas de tierra en la pradera, con el borde comido por la hierba
+    const big = bareness(u, v);
+    const bare = big > 0.6 ? big * 0.65 + bareSmall(u, v) * 0.35 + (patch - 0.5) * 0.12 : 0;
+    if (bare > 0.8) return { col: bare > 0.84 ? (patch > 0.6 ? tones.soil[2] : tones.soil[1]) : tones.soil[0], patch, w, bare: true };
+  }
+  return { col: patch < 0.36 ? z.low : patch > 0.66 ? z.high : z.mid, patch, w };
+}
+
+const DRY = [214, 196, 108, 255];
+const DAMP = [38, 112, 92, 255];
+
+/** @param {boolean} wild campo abierto: con calvas de tierra y campos de flores (las parcelas van cuidadas) */
+export function grassTones(lawn, wild = false) {
   const t = toneRamp(lawn);
-  return { t, low: mix(t[2], t[1], 0.2), high: mix(t[2], t[3], 0.3) };
+  const zones = [];
+  for (let k = 0; k < ZONES; k++) {
+    const mid = k < 2 ? mix(t[2], DRY, 0.2 - k * 0.1) : k === 2 ? t[2] : mix(t[2], DAMP, (k - 2) * 0.13);
+    zones.push({ mid, low: mix(mid, t[1], 0.2), high: mix(mid, t[3], 0.3) });
+  }
+  const earth = mix([186, 150, 104, 255], t[2], 0.18);
+  return { t, zones, wild, soil: [mix(earth, t[2], 0.45), earth, mix(earth, [226, 200, 156, 255], 0.35)] };
+}
+
+/** Terreno sin comprar: el mismo paisaje, apagado y azulado, como a la sombra de una nube. */
+export function dimmed(r, g, b) {
+  const grey = (r + g + b) / 3;
+  return [(grey + (r - grey) * 0.72) * 0.6 + 16, (grey + (g - grey) * 0.72) * 0.6 + 24, (grey + (b - grey) * 0.72) * 0.6 + 38];
 }
 
 /** Manto de nieve sobre (u, v): null si ahí asoma el césped. */
@@ -67,15 +152,21 @@ export function grassAt(lawn, look, u, v, px, py, seed = 0, tones = grassTones(l
   const qx = px + Math.floor(hash01(cy, 0, seed + 7) * 11); // filas desplazadas: sin cuadrícula a la vista
   const cx = Math.floor(qx / 11);
   const h = hash01(cx, cy, seed + 3);
+  if (base.bare) {
+    // guijarros sueltos en la tierra
+    if (h < 0.2 && py - cy * 7 === 3 && qx - cx * 11 > 3 && qx - cx * 11 < 6) col = h < 0.1 ? tones.soil[2] : [150, 142, 132, 255];
+    return snowCover(look, u, v, patch, seed) || col;
+  }
+  const field = tones.wild && base.w < 0.56 && patch > 0.52 ? Math.max(0, blooming(u, v) - 0.6) * 1.4 * (1 - (look.tint || 0)) : 0; // campo de flores: se agosta en otoño
   const x = qx - cx * 11 - Math.floor(hash01(cx, cy, seed + 4) * 5);
   const y = py - cy * 7;
-  if (h < 0.24) {
+  if (h < (base.w > 0.58 ? 0.4 : 0.24)) {
     if ((y === 4 && x === 2) || (y === 5 && (x === 2 || x === 3)) || (y === 3 && x === 4) || (y === 4 && x === 4)) col = t[1];
     else if ((y === 3 && x === 2) || (y === 2 && x === 4)) col = t[3];
-  } else if (h > 0.975 && look.cover > 0.4) {
+  } else if (h > (field ? 0.985 : 0.988) - field * 1.3 && look.cover > 0.4) {
     const d = Math.abs(x - 3) + Math.abs(y - 3);
     if (d === 0) return [232, 150, 40, 255];
-    if (d === 1) return PETALS[Math.floor(hash01(cx, cy, seed + 5) * PETALS.length)];
+    if (d === 1) return field && h < 0.985 ? FIELD_PETALS[Math.floor(hash01(Math.floor(u / 12), Math.floor(v / 12), 46) * FIELD_PETALS.length)] : PETALS[Math.floor(hash01(cx, cy, seed + 5) * PETALS.length)];
     if (y === 5 && x === 3) col = t[0];
   }
   // nieve en mantos: el césped asoma en claros, no en puntos sueltos
@@ -111,7 +202,7 @@ export function paintGrassChunk(d, look, cx, cy, S) {
   const h = CHUNK * 16 * S;
   const data = new Uint8ClampedArray(w * h * 4);
   const lawn = (look.lawn || [127, 192, 130]).concat(255);
-  const tones = grassTones(lawn);
+  const tones = grassTones(lawn, true);
   const ox = ((cx - cy) * 16 - CHUNK * 16) * S;
   const oy = (cx + cy) * 8 * S;
   for (let py = 0; py < h; py++) {
@@ -130,8 +221,7 @@ export function paintGrassChunk(d, look, cx, cy, S) {
       if (fu < 0.02 || fv < 0.02) { r *= 0.97; g *= 0.97; b *= 0.97; } // rejilla apenas insinuada
       const i = Math.floor(v) * n + Math.floor(u);
       if (d.locked[i]) {
-        const gr = (r + g + b) / 3;
-        r = gr + (51 - gr) * 0.42; g = gr + (65 - gr) * 0.42; b = gr + (85 - gr) * 0.42;
+        [r, g, b] = dimmed(r, g, b);
       }
       const o = (py * w + px) * 4;
       data[o] = r;

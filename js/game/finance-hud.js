@@ -14,7 +14,7 @@ const TAXES = [
   { key: 'industrial', icon: '🏭', label: 'Impuesto a empresas', hint: 'Pagan las fábricas', green: 8, yellow: 12, income: 'industrialTax' },
 ];
 
-const money = (v) => `$${Math.round(v || 0).toLocaleString()}`;
+import { money } from './format.js';
 const signed = (v) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`;
 
 export class FinanceHUD {
@@ -141,7 +141,6 @@ export class FinanceHUD {
       const pct = Math.round(eco.taxRates[t.key] * 100);
       const zone = pct <= t.green ? 'good' : pct <= t.yellow ? 'warn' : 'danger';
       const yieldDay = income[t.income] || 0;
-      const share = total > 0 ? Math.round((yieldDay / total) * 100) : 0;
       return `
         <div class="qp-row">
           <div class="qp-row-top">
@@ -156,7 +155,7 @@ export class FinanceHUD {
               <div class="qp-zones"><i style="flex:${t.green}"></i><i style="flex:${t.yellow - t.green}"></i><i style="flex:${25 - t.yellow}"></i></div>
               <div class="qp-pin" style="transform: translateX(${(pct / 25) * 100}%)"><b></b></div>
             </div>
-            <span class="qp-yield">${share}% · <b class="qp-pos">+${money(yieldDay)}/d</b></span>
+            <span class="qp-yield"><b class="qp-pos">+${money(yieldDay)}/d</b></span>
           </div>
         </div>`;
     }).join('');

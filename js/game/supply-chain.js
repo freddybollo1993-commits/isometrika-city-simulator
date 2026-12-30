@@ -14,7 +14,7 @@ export const COMMODITIES = {
   materials: {
     id: 'materials',
     name: 'Materias primas',
-    icon: '🪨',
+    icon: '⛏️',
     producers: 'Cantera y Aserradero',
     consumers: 'Fábricas masivas y talleres de componentes',
   },

@@ -13,7 +13,7 @@
  */
 
 import { hash01 } from './pixel-canvas.js';
-import { grassTones, grassPatch, snowCover } from './ground-hd.js';
+import { grassTones, grassPatch, snowCover, blooming, dimmed, FIELD_PETALS } from './ground-hd.js';
 
 export const TERRAIN_TYPES = { grass: 0, sand: 1, water: 2 };
 
@@ -97,7 +97,7 @@ export function paintTerrain(d, look, seed = 0) {
   for (let k = 0; k < 65536; k++) RT[k] = hash01(k, 77, seed + 11);
   const rnd = (x, y, s) => RT[(Math.imul(x, 7919) + Math.imul(y, 104729) + s * 40503) & 65535];
 
-  const tones = grassTones([lr, lg, lb, 255]);
+  const tones = grassTones([lr, lg, lb, 255], true);
   const autumn = [tr, tg, tb];
 
   // Orillas: en vez de seguir el borde de cada casilla (en escalera), el tipo de cada píxel sale de
@@ -163,16 +163,18 @@ export function paintTerrain(d, look, seed = 0) {
           let g;
           let b;
           if (ty === 2) {
-            const k = Math.min(1, shore / 3.5);
+            // el fondo baja por franjas, no en degradado
+            const deep = Math.min(1, shore / 3.5) * 6 + (nz - 0.5) * 0.7;
+            const k = Math.max(0, Math.min(6, Math.floor(deep + 0.5))) / 6;
             r = SH[0] + (DP[0] - SH[0]) * k; g = SH[1] + (DP[1] - SH[1]) * k; b = SH[2] + (DP[2] - SH[2]) * k;
-            if (shore < 0.07 + nz * 0.08 || h < 0.004) { r = fr; g = fg; b = fb; } // rompiente, destellos fijos y ondas cortas
+            if (shore < 0.07 + nz * 0.08) { r = fr; g = fg; b = fb; } // rompiente y ondas cortas
             else if (shore < 0.16 + nz * 0.08 && h < 0.4) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; }
             else if (Math.abs(shore - 0.55 - (nz - 0.5) * 0.3) < 0.05 && h < 0.7) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; } // segunda ola
             else if (py % 5 === 0 && rnd(px >> 2, py, 3) < 0.16 - k * 0.06) { r += (fr - r) * 0.25; g += (fg - g) * 0.25; b += (fb - b) * 0.25; }
           } else if (ty === 1) {
             const ripple = Math.sin((u * 1.3 + v * 0.7) * 14 + nz * 5) > 0.82;
             r = ripple ? sdr : sr; g = ripple ? sdg : sg; b = ripple ? sdb : sb;
-            if (shore > -0.06) { r += (SH[0] - r) * 0.18; g += (SH[1] - g) * 0.18; b += (SH[2] - b) * 0.18; } // arena mojada
+            if (shore > -0.17 - nz * 0.1) { r = shore > -0.07 ? 176 : 198; g = shore > -0.07 ? 152 : 174; b = shore > -0.07 ? 116 : 132; } // arena mojada
             if (h < 0.0025) { r = 245; g = 208; b = 197; } // conchas
             else if (h > 0.985) { r += (255 - r) * 0.25; g += (255 - g) * 0.25; b += (255 - b) * 0.25; }
             if (snow > 0.05 && rnd(px >> 1, py >> 1, 1) < snow * 0.95) {
@@ -183,10 +185,14 @@ export function paintTerrain(d, look, seed = 0) {
             // las mismas manchas suaves que el césped en alta densidad, con matas escasas
             const base = grassPatch(tones, u, v);
             r = base.col[0]; g = base.col[1]; b = base.col[2];
-            const tuft = h < 0.012;
+            const tuft = h < (base.bare ? 0 : base.w > 0.58 ? 0.03 : 0.012);
             if (tuft) { r = autumn[0]; g = autumn[1]; b = autumn[2]; }
-            if (spring && h > 0.996) {
-              if ((px + py) % 2) { r = 255; g = 251; b = 235; } else { r = 253; g = 224; b = 71; }
+            const field = !base.bare && base.w < 0.56 && base.patch > 0.52 && look.cover > 0.4 ? (blooming(u, v) - 0.58) * (1 - tint) : 0;
+            if (field > 0 && h > 1 - field * 0.2) {
+              const petal = FIELD_PETALS[Math.floor(hash01(Math.floor(u / 12), Math.floor(v / 12), 46) * FIELD_PETALS.length)];
+              r += (petal[0] - r) * 0.7; g += (petal[1] - g) * 0.7; b += (petal[2] - b) * 0.7;
+            } else if (spring && h > 0.9985) {
+              if ((px + py) % 2) { r = 236; g = 238; b = 200; } else { r = 240; g = 216; b = 96; }
             }
             if (tint > 0.3 && h > 1 - tint * 0.02) {
               if (px % 3) { r = 217; g = 119; b = 6; } else { r = 180; g = 83; b = 9; }
@@ -197,8 +203,8 @@ export function paintTerrain(d, look, seed = 0) {
           // rejilla apenas insinuada en tierra firme, para orientar al construir
           if (ty !== 2 && (fu < 0.02 || fv < 0.02)) { r *= 0.97; g *= 0.97; b *= 0.97; }
           if (isLocked) {
-            const gr = (r + g + b) / 3;
-            r = gr + (51 - gr) * 0.42; g = gr + (65 - gr) * 0.42; b = gr + (85 - gr) * 0.42;
+            const dim = dimmed(r, g, b); // sin desestructurar: se ejecuta en cada píxel
+            r = dim[0]; g = dim[1]; b = dim[2];
             if ((fu < 0.03 && edgeU) || (fv < 0.03 && edgeV)) { r += (255 - r) * 0.3; g += (255 - g) * 0.3; b += (255 - b) * 0.3; }
           }
           const o = (py * W + px) * 4;
@@ -214,27 +220,27 @@ export function paintTerrain(d, look, seed = 0) {
 }
 
 /**
- * Destellos del agua en 4 fotogramas: cada reflejo nace como un punto, se alarga, avanza con la
+ * Destellos del agua en 4 fotogramas: cada reflejo nace como una raya corta, se alarga, avanza con la
  * corriente y se apaga. Son los mismos puntos en todos, así se ven moverse en vez de parpadear.
  */
 export function waterGlints(seed = 0) {
   const w = 32;
   const h = 18;
   const points = [];
-  for (let k = 0; k < 60 && points.length < 3; k++) {
+  for (let k = 0; k < 60 && points.length < 2; k++) {
     const x = 6 + Math.floor(hash01(k, 0, seed + 15) * 20);
     const y = 3 + Math.floor(hash01(k, 3, seed + 15) * 12);
     if (Math.abs(x - 16) / 16 + Math.abs(y - 9) / 8 > 0.6) continue; // lejos del borde de la casilla (la orilla)
     points.push([x, y]);
   }
   // [desplazamiento, semilargo, opacidad] de cada fotograma
-  const frames = [[-1, 0, 170], [0, 1, 230], [1, 2, 210], [2, 0, 120]].map(([shift, half, alpha]) => {
+  const frames = [[-1, 1, 90], [0, 2, 150], [1, 3, 130], [2, 1, 70]].map(([shift, half, alpha]) => {
     const data = new Uint8ClampedArray(w * h * 4);
     for (const [x, y] of points) {
       for (let dx = -half; dx <= half; dx++) {
         const o = (y * w + x + shift + dx) * 4;
-        data[o] = 255; data[o + 1] = 255; data[o + 2] = 255;
-        data[o + 3] = dx === 0 ? alpha : Math.round(alpha * 0.6);
+        data[o] = 206; data[o + 1] = 234; data[o + 2] = 250;
+        data[o + 3] = Math.abs(dx) < half ? alpha : Math.round(alpha * 0.6);
       }
     }
     return data;
@@ -244,6 +250,7 @@ export function waterGlints(seed = 0) {
 
 /** Fotograma del destello de una casilla (−1: sin brillo). La onda recorre el mar en diagonal. */
 export function glintFrame(tick, gx, gy) {
+  if (hash01(gx, gy, 27) > 0.45) return -1; // solo brillan algunas casillas, sin formar filas
   const p = tick * 0.3 - (gx + gy) * 0.11 + ((gx * 7 + gy * 13) % 5) * 0.2;
   const phase = p - Math.floor(p);
   return phase < 0.6 ? Math.floor(phase / 0.15) : -1;

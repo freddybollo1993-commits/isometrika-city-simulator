@@ -832,6 +832,16 @@ html, body {
   font-size: 1.2rem;
 }
 
+.focus-tool-icon .portrait {
+  width: 56px;
+  height: 40px;
+}
+
+.dock-btn-suggest .portrait {
+  width: 40px;
+  height: 28px;
+}
+
 .focus-tool-info {
   display: flex;
   flex-direction: column;
@@ -854,6 +864,14 @@ html, body {
   font-size: 0.66rem;
   color: #fcd34d;
   font-weight: 700;
+}
+
+@media (max-height: 480px) {
+  /* móvil tumbado: el nombre en una línea y botones solo con su dibujo (las flechas ya traen «Construir») */
+  .hud-focus-bar:not(.focus-demolish) .focus-btn-txt { display: none; }
+  .focus-tool-name, .focus-tool-cost { white-space: nowrap; }
+  .hud-focus-bar:not(.focus-demolish) .btn-focus-action,
+  .hud-focus-bar:not(.focus-demolish) .btn-focus-cancel { min-width: 38px; min-height: 34px; justify-content: center; }
 }
 
 /* Construcción por área: textos en una línea cada uno */
@@ -1056,7 +1074,7 @@ html, body {
   position: fixed;
   bottom: 60px;
   left: 20px;
-  z-index: 110; /* por encima de la pantalla de inicio (100): ahí también se avisa, p. ej. cómo instalar */
+  z-index: 420; /* por encima de la pantalla de inicio (100), las pantallas completas y las ventanas (400) */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1164,58 +1182,6 @@ html, body {
   color: #facc15;
 }
 
-/* Indicador de Soberanía Alimentaria en HUD Bar */
-.sum-item-food {
-  transition: all 0.25s ease;
-}
-
-.sum-item-food strong {
-  color: #86efac;
-  font-weight: 700;
-  transition: color 0.25s ease;
-}
-
-.sum-item-food small {
-  font-size: 0.68rem;
-  color: #cbd5e1;
-  margin-left: 1px;
-}
-
-.sum-item-food.food-good strong {
-  color: #4ade80;
-}
-
-.sum-item-food.food-tight strong {
-  color: #facc15;
-}
-
-.sum-item-food.food-warn strong {
-  color: #fb923c;
-}
-
-.sum-item-food.food-deficit strong {
-  color: #f87171;
-  text-shadow: 0 0 6px rgba(248, 113, 113, 0.7);
-}
-
-.sum-item-food.food-deficit small {
-  color: #fca5a5;
-}
-
-.sum-item-food.food-deficit {
-  animation: famine-pulse 1.8s infinite ease-in-out;
-}
-
-@keyframes famine-pulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.06);
-    filter: drop-shadow(0 0 5px rgba(239, 68, 68, 0.7));
-  }
-}
-
 /* ==========================================================================
    PANTALLA DE INICIO (TITLE SCREEN)
    ========================================================================== */
@@ -1226,10 +1192,19 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, rgba(15, 23, 42, 0.8) 0%, rgba(10, 15, 29, 0.96) 100%);
+  background: #193a66;
   opacity: 1;
   visibility: visible;
   transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.35s ease;
+}
+
+/* Ciudad de muestra (title-scene.js), con un velo detrás del menú para que se lea */
+.title-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
 }
 
 .title-screen-overlay.hidden {
@@ -1253,6 +1228,48 @@ html, body {
   align-items: center;
   gap: 16px;
   animation: popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.title-app-pitch {
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  max-width: 340px;
+  margin-top: 2px;
+}
+
+/* Apaisado: el menú a la izquierda y la ciudad a la derecha */
+@media (orientation: landscape) {
+  .title-screen-overlay { justify-content: flex-start; }
+  .title-screen-overlay::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(560px, 60%);
+    background: linear-gradient(90deg, rgba(9, 18, 38, 0.92) 0%, rgba(9, 18, 38, 0.78) 62%, rgba(9, 18, 38, 0) 100%);
+    pointer-events: none;
+  }
+  .title-card-container {
+    z-index: 1;
+    width: min(440px, 46%);
+    max-height: 100vh;
+    margin: 0;
+    padding: 20px 14px 20px max(24px, env(safe-area-inset-left));
+    align-items: stretch;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    scrollbar-width: none;
+  }
+  .title-card-container::-webkit-scrollbar { display: none; }
+  .title-screen-overlay .title-brand { align-items: flex-start; text-align: left; }
+}
+
+/* De pie: la ciudad arriba y el menú abajo */
+@media (orientation: portrait) {
+  .title-screen-overlay { align-items: flex-end; }
+  .title-card-container { z-index: 1; width: 100%; max-width: 520px; max-height: 66vh; border-radius: 24px 24px 0 0; }
+  .title-logo-badge, .title-app-pitch { display: none; }
 }
 
 /* Marca y Logo */
@@ -1680,7 +1697,7 @@ body.threat-panel-open .crisis-chip { display: none; }
 .col-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
 .col-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid #334155; border-radius: 10px; background: #1e293b; color: inherit; cursor: pointer; }
 .col-card canvas { width: 96px; height: 96px; image-rendering: pixelated; }
-.col-card.locked canvas { filter: brightness(0); opacity: 0.55; }
+.col-card.locked canvas { filter: brightness(0) invert(0.45); opacity: 0.5; }
 .col-stage { flex: 1; min-height: 0; padding: 0 12px; }
 .col-stage canvas { width: 100%; height: 100%; image-rendering: pixelated; }
 .col-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 12px; }
@@ -1690,3 +1707,33 @@ body.threat-panel-open .crisis-chip { display: none; }
 .title-footer { flex-wrap: wrap; gap: 8px; }
 .title-footer-actions { flex-wrap: wrap; justify-content: center; }
 .title-fs-btn { white-space: nowrap; }
+
+/* Teléfono apaisado: el menú entero cabe sin desplazar */
+@media (orientation: landscape) and (max-height: 480px) {
+  .title-card-container { justify-content: center; gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+  .title-screen-overlay .title-brand { display: grid; grid-template-columns: 44px 1fr; column-gap: 10px; align-items: center; width: 100%; }
+  .title-logo-badge { grid-row: 1 / 3; width: 44px; height: 44px; margin: 0; }
+  .title-app-name { font-size: 1.45rem; line-height: 1.1; }
+  .title-app-tagline { font-size: 0.68rem; }
+  .title-app-pitch { display: none; }
+  .title-menu-actions { gap: 6px; }
+  .title-btn { min-height: 48px; padding: 5px 12px; gap: 11px; }
+  .title-btn-icon { width: 32px; height: 32px; font-size: 1.25rem; }
+  .t-btn-title { font-size: 0.88rem; }
+  .t-btn-subtitle { font-size: 0.66rem; }
+  .title-footer { flex-wrap: nowrap; padding-top: 6px; }
+  .title-badge-version { display: none; }
+  .title-footer-actions { flex-wrap: nowrap; justify-content: flex-start; }
+  .title-fs-btn { min-height: 34px; }
+}
+
+/* Pantallas pequeñas: con el mando de flechas abierto (gira, confirma y cancela), la barra solo informa y no se tapan */
+@media (max-width: 1100px) {
+  .ghost-manipulator:not(.hidden) ~ .city-dock-container .hud-focus-bar:not(.focus-demolish) .focus-bar-actions { display: none; }
+}
+@media (max-height: 480px) {
+  .dock-btn-label { font-size: 0.56rem; letter-spacing: 0; }
+}
+
+/* Los rótulos largos caben dentro de su botón */
+.dock-btn-catalog, .dock-btn-demolish { width: 66px; }

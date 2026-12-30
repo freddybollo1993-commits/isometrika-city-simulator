@@ -278,6 +278,7 @@ export function renderFarm(o) {
   }
   fl(5.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hx('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIOS

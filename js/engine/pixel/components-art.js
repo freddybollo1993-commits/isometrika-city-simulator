@@ -16,6 +16,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
+import { createDressing } from './dress-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
 
 export const COMPONENTS_LOT_DESIGNS = ['Palés', 'Aparcamiento', 'Jardín', 'Contenedor'];
@@ -62,6 +63,7 @@ export function renderComponents(o) {
   const emitters = [];
   const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
   const { sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop } = kit;
+  const { roof, onRoof, yard } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
   // la fachada a la calle es la cara derecha si la calle está en u: es la que queda en sombra
@@ -269,6 +271,7 @@ export function renderComponents(o) {
   }
   fl(2.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // OBJETOS DEL PATIO
@@ -459,6 +462,16 @@ export function renderComponents(o) {
     if (tier2) { battery(1.56, 2.56); cableDrum(0.8, 2.75); }
     if (tier3) { charger(2.45, 1.25); charger(2.45, 1.75); }
   }
+  // almacén al aire libre: estantería, bidones y carretilla entre líneas pintadas
+  if (kind !== 1 || !tier2) {
+    fl(1.35, 2.05, 2.2, 2.24, paint(hex('#eab308')));
+    fl(1.35, 2.05, 2.9, 2.94, paint(hex('#eab308')));
+    yard.drums(0.34, 2.6, 3, st.crate);
+    if (kind !== 2) yard.rack(1.45, 2.55, 0.34, ['#c8a165', st.crate, '#ece7da', '#6fae72']);
+    if (lit) yard.forklift(1.85, kind === 2 ? 2.7 : 2.5);
+    yard.skip(2.05, 2.8, st.van);
+  }
+  kit.hedge(0.06, 0.12, 0.1, 2.9);
   kit.lamp(2.62, 0.08, 14);
   kit.lamp(2.62, 2.9, 14);
   if (on) {
@@ -508,6 +521,7 @@ export function renderComponents(o) {
     } else {
       const c = (M.L0 + M.L1) / 2;
       acUnit(M.F0 + 0.35, c, M.h + M.peak - 1.5, 0.13);
+      acUnit(M.F0 + 0.95, c, M.h + M.peak - 1.5, 0.13);
     }
   } else if (kind === 1) {
     // chimeneas de extracción
@@ -521,8 +535,12 @@ export function renderComponents(o) {
     }
   } else {
     // vents y máquinas en la cubierta plana
-    acUnit(0.6, 0.55, M.h, 0.14);
-    if (!M.solar) acUnit(0.6, 1.45, M.h, 0.12);
+    onRoof([
+      roof.hut(0.55, 0.5, M.h, '#e4e9ee'),
+      !M.solar && roof.chiller(0.6, 1.5, M.h, 2),
+      !M.solar && roof.duct(0.95, 0.95, 0.95, 1.65, M.h),
+      !M.solar && roof.skylight(1.28, 1.25, M.h, 0.14, 0.3),
+    ]);
     for (const f of [1.1, 1.3]) {
       const [x, y] = at(f, 0.5, M.h);
       body.rect(x, y - 3, 1, 3, STEEL.mid);

@@ -16,7 +16,12 @@ import { DemandSystem, SERVICE_DEMANDS } from './demands.js';
 import { MissionSystem } from './missions.js';
 import { ThreatSystem } from './threats.js';
 import { CrisisSystem } from './crisis.js';
+import { RecoverySystem } from './recovery.js';
+import { money } from './format.js';
 import { levelDataOf } from './config.js';
+
+/** Datos del último día cerrado que enseñan las pantallas. */
+const VIEWS = ['happinessBreakdown', 'securityBreakdown', 'pollutionSources', 'serviceCoverage', 'migration', 'lastIncome', 'lastExpenses', 'netCashflow'];
 
 export class Simulation {
   constructor(grid, corporations, research, disasters, audio, economy = null) {
@@ -64,6 +69,7 @@ export class Simulation {
     this.lastIncome = 0;
     this.lastExpenses = 0;
     this.netCashflow = 0;
+    this.sponsored = 0; // veces que la Empresa ha patrocinado la ciencia
 
     this.policies = JSON.parse(JSON.stringify(CONFIG.POLICIES));
     this.speed = 1;
@@ -74,6 +80,7 @@ export class Simulation {
     this.missions = new MissionSystem(this);
     this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
     this.crisis = new CrisisSystem(this); // la gran crisis anunciada
+    this.recovery = new RecoverySystem(this); // salida de una ciudad en quiebra o abandonada
     this.quiet = false; // avanzando días de prueba: sin avisos en pantalla
   }
 
@@ -261,12 +268,30 @@ export class Simulation {
     }
 
     // 1. Quiebra inminente o déficit público / holding
+    if (this.recovery.available) {
+      return {
+        icon: '🤝',
+        level: 'danger',
+        label: 'Rescate disponible',
+        text: `La región ofrece cubrir la deuda del Estado (${money(this.economy.stateFunds)}). Toca para verlo.`,
+        action: 'recovery',
+      };
+    }
+    if (this.recovery.abandoned) {
+      return {
+        icon: '🏚️',
+        level: 'danger',
+        label: 'Ciudad vacía',
+        text: 'No queda nadie. Toca para construir viviendas: los primeros vecinos llegan enseguida.',
+        solveTool: 'residential_low',
+      };
+    }
     if (this.economy && this.economy.stateFunds <= 0) {
       return {
         icon: '💸',
         level: 'danger',
         label: 'Quiebra Municipal',
-        text: 'Tesorería en $0. Toca para abrir Finanzas, subir tributos o inyectar fondos del holding.',
+        text: `Tesorería en ${money(this.economy.stateFunds)}. Toca para abrir Finanzas, subir tributos o inyectar fondos de la Empresa.`,
         action: 'economy',
       };
     }
@@ -275,12 +300,24 @@ export class Simulation {
         icon: '🏢',
         level: 'danger',
         label: 'Holding en Deuda',
-        text: `Capital empresarial en números rojos ($${Math.round(this.economy.corporateFunds).toLocaleString()}). Toca para abrir Finanzas y emitir un rescate público.`,
+        text: `Capital empresarial en números rojos (${money(this.economy.corporateFunds)}). Toca para abrir Finanzas y emitir un rescate público.`,
         action: 'economy',
       };
     }
 
-    // 2. Apagón o corte de agua severo
+    // 2. Edificios que ya fallan por falta de mantenimiento: suelen ser la causa del apagón o del hambre
+    const care = this.maintenance.summary();
+    if (care.failing > 0) {
+      return {
+        icon: '🧰',
+        level: 'danger',
+        label: 'Falta mantenimiento',
+        text: `${care.failing === 1 ? 'Un edificio clausurado o deteriorado' : `${care.failing} edificios clausurados o deteriorados`}. Toca para repararlos antes de que se hundan.`,
+        action: 'maintenance',
+      };
+    }
+
+    // Apagón o corte de agua severo
     if (this.hasPowerOutage) {
       return {
         icon: '⚡',
@@ -321,13 +358,33 @@ export class Simulation {
         action: 'economy',
       };
     }
-    if (this.happiness < 50) {
+    if (this.happiness <= 50) {
+      // Lo que más resta manda: el consejo lleva a lo que de verdad lo arregla
+      const worst = [...((this.happinessBreakdown && this.happinessBreakdown.factors) || [])].sort((a, b) => a.value - b.value)[0];
+      const jobs = this.unemploymentRate > 25;
+      const why = jobs ? `el paro (${Math.round(this.unemploymentRate)} %)` : worst && worst.value < 0 ? worst.label.toLowerCase() : 'pocos servicios y parques';
+      const fix = jobs
+        ? { solveTool: 'commercial_store', hint: 'Abre tiendas o una fábrica: toca para construir.' }
+        : worst && worst.label === 'Falta de alimentos'
+          ? { solveTool: 'farm_organic', hint: 'Toca para construir una granja.' }
+          : { solveTool: 'deco_plaza', hint: 'Toca para construir una plaza o revisa los tributos.' };
       return {
         icon: '😟',
         level: 'warning',
-        label: 'Inmigración Bloqueada',
-        text: `Felicidad baja (${Math.round(this.happiness)}% < 50%). Toca para ajustar tributos en Finanzas o construir parques.`,
-        action: 'economy',
+        label: 'No llegan vecinos',
+        text: `Felicidad al ${Math.round(this.happiness)} % (hace falta más del 50 %). Lo que más pesa: ${why}. ${fix.hint}`,
+        solveTool: fix.solveTool,
+      };
+    }
+
+    // Mantenimiento vencido: todavía es barato arreglarlo
+    if (care.overdue > 0) {
+      return {
+        icon: '🧰',
+        level: 'warning',
+        label: 'Mantenimiento vencido',
+        text: `${care.overdue === 1 ? 'Un edificio lo necesita' : `${care.overdue} edificios lo necesitan`} ya: se desgastan más deprisa. Toca para atenderlos.`,
+        action: 'maintenance',
       };
     }
 
@@ -420,7 +477,31 @@ export class Simulation {
       };
     }
 
-    // 9. Ciudad armónica y próspera
+    // 9. Recién fundada, sin vecinos todavía
+    if (this.population === 0) {
+      return {
+        icon: '🌱',
+        level: 'info',
+        label: 'Ciudad fundada',
+        text: 'Los primeros vecinos llegan mañana. Mientras, puedes construir más viviendas.',
+        solveTool: 'residential_low',
+      };
+    }
+
+    // 10. Todo en orden, pero el Estado gasta más de lo que ingresa
+    const net = this.economy ? this.economy.stateBreakdown.netCashflow : 0;
+    if (net < 0) {
+      const days = Math.floor(this.economy.stateFunds / -net);
+      return {
+        icon: '🏛️',
+        level: days < 60 ? 'warning' : 'info',
+        label: 'Ciudad en orden',
+        text: `Servicios estables, pero el Estado gasta más de lo que ingresa (${money(net)}/d). Toca para ver sus cuentas.`,
+        action: 'economy',
+      };
+    }
+
+    // 11. Ciudad armónica y próspera
     return {
       icon: '🌟',
       level: 'success',
@@ -813,7 +894,7 @@ export class Simulation {
       }
     }
 
-    // El bacheo de carreteras ya no es automático: se hace desde Fiscalización (maintenance.js)
+    // El bacheo de carreteras ya no es automático: se hace desde Gestión (maintenance.js)
 
     // Punto 4: Contratos de Mantenimiento Capturados por la Empresa Privada
     const totalMaintenanceDemand = baseUpkeep;
@@ -1105,14 +1186,17 @@ export class Simulation {
     // Fondo de contingencia
     // Con la criatura en la ciudad las brigadas no pueden reparar
     if (!this.crisis.isActive && this.policies.emergencyReliefFund && this.policies.emergencyReliefFund.active) {
+      const damaged = [];
       for (let gy = 0; gy < this.grid.size; gy++) {
         for (let gx = 0; gx < this.grid.size; gx++) {
           const t = this.grid.tiles[gy][gx];
           if (t && t.building && t.building.isRoot && t.damage > 0) {
-            this.grid.repairTile(gx, gy, 14);
+            damaged.push({ gx, gy });
           }
         }
       }
+      this.economy.ledger.transfer('state', 'external', this.difficulty.repair * priceIndex * damaged.length, 'Reparaciones del fondo de contingencia');
+      for (const { gx, gy } of damaged) this.grid.repairTile(gx, gy, 14);
     }
 
     // 9. DESASTRES
@@ -1138,6 +1222,8 @@ export class Simulation {
 
     // AMENAZAS: criaturas del Instituto, de las zonas sin población o del mar
     this.events.push(...this.threats.update(this.day));
+
+    this.events.push(...this.recovery.update(this.day));
 
     // Cierre contable del día
     const householdsTotal = this.citizens.getTotalSavings();
@@ -1167,15 +1253,38 @@ export class Simulation {
     return next ? Math.round(next.cost * this.difficulty.expansion * this.region.priceIndex) : null;
   }
 
-  /** Compra la siguiente ampliación con fondos del Estado: el terreno se paga al Exterior. */
-  buyExpansion() {
+  /**
+   * Compra la siguiente ampliación: el terreno se paga al Exterior. A medias (`shared`), la Empresa pone
+   * la mitad: también ella gana suelo donde invertir.
+   */
+  buyExpansion(shared = false) {
     const cost = this.expansionCost();
     if (cost === null) return { ok: false, reason: 'El mapa ya tiene su tamaño máximo' };
-    if (!this.economy.ledger.transfer('state', 'external', cost, 'Compra de terreno (ampliación del mapa)', { requireFunds: true })) {
-      return { ok: false, reason: `Faltan fondos del Estado: cuesta $${cost.toLocaleString()}` };
-    }
+    const half = shared ? Math.round(cost / 2) : 0;
+    if (this.economy.stateFunds < cost - half) return { ok: false, reason: `Faltan fondos del Estado: pone $${(cost - half).toLocaleString()}` };
+    if (this.economy.corporateFunds < half) return { ok: false, reason: `Faltan fondos de la Empresa: pone $${half.toLocaleString()}` };
+    this.economy.ledger.transfer('state', 'external', cost - half, 'Compra de terreno (ampliación del mapa)');
+    this.economy.ledger.transfer('corporate', 'external', half, 'Compra de terreno (ampliación del mapa)');
     this.grid.expand();
     return { ok: true, cost, size: this.grid.unlockedSize };
+  }
+
+  /** Lo que cuesta hoy que la Empresa patrocine la ciencia: cada vez más. */
+  sponsorCost() {
+    const s = CONFIG.ECONOMY.SPONSOR;
+    return Math.round(s.COST * Math.pow(s.GROWTH, this.sponsored) * this.region.priceIndex / 50) * 50;
+  }
+
+  /** La Empresa paga laboratorios de fuera a cambio de puntos de investigación. */
+  sponsorScience() {
+    const cost = this.sponsorCost();
+    const { POINTS } = CONFIG.ECONOMY.SPONSOR;
+    if (!this.economy.ledger.transfer('corporate', 'external', cost, 'Patrocinio de la ciencia', { requireFunds: true })) {
+      return { ok: false, reason: `Faltan fondos de la Empresa: cuesta $${cost.toLocaleString()}` };
+    }
+    this.sponsored++;
+    this.research.addPoints(POINTS);
+    return { ok: true, cost, points: POINTS };
   }
 
   /** Los edificios cuya obra ya cumplió su plazo empiezan a funcionar hoy. */
@@ -1260,6 +1369,9 @@ export class Simulation {
       missions: this.missions.serialize(),
       threats: this.threats.serialize(),
       crisis: this.crisis.serialize(),
+      recovery: this.recovery.serialize(),
+      sponsored: this.sponsored,
+      views: Object.fromEntries(VIEWS.map((k) => [k, this[k]])),
     };
   }
 
@@ -1294,8 +1406,14 @@ export class Simulation {
     this.missions.deserialize(data.missions);
     this.threats.deserialize(data.threats);
     this.crisis.deserialize(data.crisis);
+    this.recovery.deserialize(data.recovery);
     this.season = Calendar.seasonForDay(this.day);
     this.citizens.priceIndex = this.region.priceIndex;
     this.citizens.wageIndex = this.region.wageIndex;
+    // Lo que se calculó en el último día cerrado, para que las pantallas digan lo mismo al volver
+    this.unemploymentRate = this.citizens.metrics.unemploymentRate || 0;
+    this.sponsored = data.sponsored || 0;
+    const views = data.views || {};
+    for (const k of VIEWS) if (views[k] !== undefined) this[k] = views[k];
   }
 }

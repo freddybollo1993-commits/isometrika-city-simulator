@@ -59,6 +59,7 @@ export function renderCityHall(o) {
   beds.slice(0, tier2 || lotDesign === 0 ? 4 : 2).forEach(([a, b, c0, c1, col]) => pk.flowerBed(a, b, c0, c1, col));
   fl(4.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // PALACIO

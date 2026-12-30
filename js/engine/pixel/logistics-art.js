@@ -14,6 +14,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
+import { createDressing } from './dress-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
 
 export const LOGISTICS_LOT_DESIGNS = ['Contenedores', 'Remolques en espera', 'Aparcamiento grande', 'Zona verde'];
@@ -87,6 +88,7 @@ export function renderLogistics(o) {
   }
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // OBJETOS DEL PATIO
@@ -120,7 +122,7 @@ export function renderLogistics(o) {
   for (const [la, lb] of [[1.0, 2.2], [3.85, 4.9]]) {
     prop(fenceF, la, () => {
       const [xa, ya] = at(fenceF + 0.04, la, 3);
-      const [xb, yb] = at(fenceF + 0.04, lb, 3);
+      const [xb, yb] = o.closed ? at(fenceF + 0.04, lb, 3) : at(fenceF + 0.04, la + 0.12, 16); // levantada mientras se trabaja
       for (let i = 0; i <= 8; i++) body.set(Math.round(xa + ((xb - xa) * i) / 8), Math.round(ya + ((yb - ya) * i) / 8), i % 2 ? WHITE.light : hex('#ef4444'));
     });
   }
@@ -164,7 +166,11 @@ export function renderLogistics(o) {
     else truck(doorL(i), true, kind === 2);
   });
   // remolques en espera (lote 1) y furgonetas de reparto en el patio (mensajería)
-  if (lotDesign === 1) [0.75, 1.55].forEach((l) => prop(4.0, l, () => trailer(3.6, 4.4, l, kind === 2)));
+  if (lotDesign === 1) {
+    // esquina despejada y verde, para que el patio respire
+    kit.hedge(4.3, 4.42, 0.75, 1.9, 3);
+    kit.bench(4.1, 1.3);
+  }
   if (kind === 1) { van(3.95, 2.7); van(3.95, 3.05); }
   // cinta de clasificación de paquetes (mensajería, nivel 2+)
   if (kind === 1 && tier2) {
@@ -206,15 +212,24 @@ export function renderLogistics(o) {
   }
   // coches del personal
   let ci = 0;
-  for (let l = OL[0] + 0.16; l < OL[1]; l += 0.32) {
+  for (let l = OL[0] + 0.16; l < 4.25; l += 0.32) {
     if (hash01(seed, ci, 68) < (night ? 0.3 : 0.8)) kit.car(3.28, l, CAR_COLORS[Math.floor(hash01(seed, ci, 69) * CAR_COLORS.length)]);
     ci++;
   }
-  if (lotDesign === 2) for (let l = 1.2; l < 2.1; l += 0.32) kit.car(4.2, l, CAR_COLORS[Math.floor(hash01(seed, Math.round(l * 10), 70) * CAR_COLORS.length)]);
+  if (lotDesign === 2 && kind !== 1) for (let l = 2.75; l < 3.5; l += 0.32) kit.car(4.24, l, CAR_COLORS[Math.floor(hash01(seed, Math.round(l * 10), 70) * CAR_COLORS.length)]);
   if (lotDesign === 3) { kit.tree(fenceF - 0.12, 0.4, 5, false); kit.tree(0.35, 4.75, 5, false); }
   kit.lamp(fenceF - 0.08, 0.95, 20);
   kit.lamp(fenceF - 0.08, 3.9, 20);
   kit.lamp(0.25, 4.75, 20);
+  // lateral de la nave: estanterías, bidones y contenedores
+  const { roof, onRoof, yard } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+  if (!tier2) yard.rack(0.6, L1 + 0.75, 0.42);
+  yard.rack(1.05, L1 + (tier2 ? 0.75 : 0.95), tier2 ? 0.3 : 0.42);
+  yard.drums(0.35, 4.6, 4);
+  yard.skip(0.75, 4.7);
+  if (lit) yard.forklift(3.95, 4.3);
+  kit.tree(4.35, 4.72, 5, false);
+  kit.tree(4.35, 0.3, 5, false);
 
   // -------------------------------------------------------------------------
   // VOLUMEN
@@ -254,9 +269,13 @@ export function renderLogistics(o) {
     if (snowAt(x, y, 1.15, 7)) return SNOW.light;
     const f = fOf(u, v);
     const l = lOf(u, v);
-    if (tier3 && f > F0 + 0.2 && f < F1 - 0.2 && (l * 3) % 1 > 0.1 && (f * 4) % 1 > 0.12) return ((x + y) % 3 === 0) ? ramp('#3b5bdb').light : ramp('#1e3a8a').mid;
-    if (Math.abs(f - (F0 + F1) / 2) < 0.12 && l > L0 + 0.5 && l < L1 - 0.5) return night && lit ? glassLit[0] : hex('#bfe3f7'); // lucernario corrido
-    return hash01(x, y, seed + 82) < 0.07 ? [214, 219, 226, 255] : [200, 205, 213, 255];
+    if (tier3 && Math.abs(f - (F0 + F1) / 2) < 0.12 && l > L0 + 0.5 && l < L1 - 0.5) return night && lit ? glassLit[0] : hex('#bfe3f7'); // lucernario corrido
+    if (tier3 && f > F0 + 0.3 && f < F1 - 0.3 && l > L0 + 0.35 && l < L1 - 0.35 && Math.abs(f - (F0 + F1) / 2) > 0.24) {
+      // placas solares: juntas en azul medio, sin damero
+      if ((l * 3) % 1 < 0.08 || (f * 4) % 1 < 0.1) return hex('#5674ad');
+      return (l * 3) % 1 + (f * 4) % 1 < 0.75 ? hex('#3557a0') : hex('#263f78');
+    }
+    return hash01(x, y, seed + 82) < 0.07 ? [176, 184, 196, 255] : [162, 171, 184, 255];
   };
 
   const centerKey = (F0 + F1) / 2 + (L0 + L1) / 2;
@@ -271,7 +290,21 @@ export function renderLogistics(o) {
   box(F1 - 0.05, F1, L0, L1, nave, nave + 1, rim, rimFn);
   box(F0, F1, L1 - 0.05, L1, nave, nave + 1, rim, rimFn);
   // climatización en la cubierta
-  for (const [df, dl] of [[0.4, 0.5], [0.4, L1 - L0 - 0.6]]) {
+  const mid = (F0 + F1) / 2;
+  if (!tier3) {
+    onRoof([
+      roof.hut(F0 + 0.35, L0 + 0.35, nave, walls[0]),
+      roof.chiller(F0 + 0.42, L0 + 1.15, nave, 3),
+      roof.chiller(F0 + 0.42, L1 - 0.6, nave, 3),
+      roof.duct(F0 + 0.42, L0 + 1.7, F0 + 0.42, L1 - 1.15, nave),
+      ...[0, 1, 2, 3].map((i) => roof.skylight(mid, L0 + 0.55 + (i * (L1 - L0 - 1.1)) / 3, nave, 0.16, 0.26)),
+      roof.panels(F1 - 0.8, F1 - 0.15, L0 + 0.3, L0 + 1.35, nave),
+      roof.vent(F1 - 0.3, L1 - 0.35, nave, 5),
+      roof.vent(F1 - 0.3, L1 - 0.6, nave, 5),
+      roof.vent(F1 - 0.3, L1 - 0.85, nave, 5),
+    ]);
+  }
+  for (const [df, dl] of tier3 ? [[0.4, 0.5], [0.4, L1 - L0 - 0.6]] : []) {
     box(F0 + df - 0.12, F0 + df + 0.12, L0 + dl - 0.15, L0 + dl + 0.15, nave + 1, nave + 3.5, STEEL, { top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : ((x + y) % 3 === 0 ? STEEL.dark : STEEL.light)) });
   }
   // oficinas de dos plantas
@@ -281,7 +314,7 @@ export function renderLogistics(o) {
     for (const zz of [2, 7]) if (z > zz && z < zz + 3.2 && a % 4 > 0.8) return night ? (lit && hash01(Math.floor(a / 4), zz, seed + 79) < 0.75 ? glassLit[0] : hex('#2a3856')) : glassDay[dark ? 1 : 0];
     return cladding(dark ? sideW : frontW, a, z, x, y, officeH);
   };
-  frontBox(OF[0], OF[1], OL[0], OL[1], 0, officeH, wL, { front: officeFn(false), side: officeFn(true), top: (u, v, z, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : [196, 202, 211, 255]) });
+  frontBox(OF[0], OF[1], OL[0], OL[1], 0, officeH, wL, { front: officeFn(false), side: officeFn(true), top: (u, v, z, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : [160, 169, 182, 255]) });
 
   kit.drawProps((k) => k >= centerKey);
 

@@ -17,6 +17,7 @@
  */
 
 import { CONFIG } from './config.js';
+import { days } from './format.js';
 
 const SCALE = (CONFIG.MAP && CONFIG.MAP.SCALE) || 1;
 
@@ -391,9 +392,9 @@ export class ThreatSystem {
       || this.ruinsCaused(t) >= R.REGION_MAX_RUINS
       || t.contaminated.length >= R.REGION_MAX_CONTAMINATION;
     if (!outOfControl) return null;
-    // La región actúa sin preguntar: el Estado paga aunque se endeude
+    // La región actúa sin preguntar: el Estado paga aunque se endeude (hasta un límite)
     const cost = R.REGION_COST * t.size * this._priceIndex();
-    const paid = this.sim.economy.ledger.transfer('state', 'external', cost, 'Intervención regional de emergencia');
+    const paid = this.sim.economy.chargeRegion(cost, 'Intervención regional de emergencia');
     t.spent += paid;
     return this._resolve(t, 'region', paid);
   }
@@ -409,7 +410,7 @@ export class ThreatSystem {
     if (how === 'region') {
       return { type: 'threat', text: `🚁 La región ha intervenido contra ${t.icon} ${t.name}: el Estado paga $${Math.round(paid).toLocaleString()}.` };
     }
-    return { type: 'threat', text: `✅ ${t.icon} ${t.name} contenida en ${t.daysFree} días${rp ? `: las muestras dan +${rp} RP` : ''}.` };
+    return { type: 'threat', text: `✅ ${t.icon} ${t.name} contenida en ${days(t.daysFree)}${rp ? `: las muestras dan +${rp} puntos de ciencia` : ''}.` };
   }
 
   /**

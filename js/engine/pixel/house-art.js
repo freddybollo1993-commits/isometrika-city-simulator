@@ -19,6 +19,7 @@ import { foliage, trunk, parkedCar, parasolTop } from './detail-kit.js';
 import { createDiorama } from './diorama-kit.js';
 import { toneRamp } from './hi-bit.js';
 import { grassAt, snowOnPixel } from './ground-hd.js';
+import { inTheWay, noCar, paintDrive } from './parking-plan.js';
 
 export const HOUSE_LOT_DESIGNS = ['Jardín con cerca', 'Entrada de coches', 'Patio', 'Huerto'];
 
@@ -30,7 +31,7 @@ const SIDEWALK = ramp('#cfd8e3');
 const ASPHALT = ramp('#5b6574');
 const SOIL = ramp('#7a5638');
 const SNOW = ramp('#eef4fb');
-const CAR_COLORS = ['#ef4444', '#3b82f6', '#facc15', '#e2e8f0', '#10b981', '#a855f7', '#f97316'];
+const CAR_COLORS = ['#d04a40', '#4577c4', '#e8bc3c', '#e2e8f0', '#3a9080', '#8a93a3', '#46536a'];
 const LEAF_STOPS = [hex('#3f9e55'), hex('#d9b73a'), hex('#d27a2a'), hex('#b04a34')]; // verde → amarillo → naranja → rojo
 
 const lerpStops = (stops, t) => {
@@ -202,6 +203,7 @@ export function renderHouse(o) {
   };
 
   const tree = (f, l, r) => {
+    if (inTheWay(f, l)) return;
     prop(f, l, () => {
       if (rich) {
         drawWildTree(ground, body, ...at(f, l), 0, (seed + Math.round(f * 97 + l * 53)) % 900, look, 0.72);
@@ -234,6 +236,7 @@ export function renderHouse(o) {
   };
 
   const bush = (f, l, r = 2, color = '#4ba35d') => {
+    if (inTheWay(f, l)) return;
     prop(f, l, () => {
       const [x, y] = at(f, l);
       const tt = Math.max(0, Math.min(1, look.tint * 1.2));
@@ -249,6 +252,7 @@ export function renderHouse(o) {
       const f = f0 + ((f1 - f0) * i) / n;
       const l = l0 + ((l1 - l0) * i) / n;
       if (gap && Math.abs(l - gap[0]) < gap[1] && Math.abs(f - gap[2]) < 0.4) continue;
+      if (inTheWay(f, l, 0)) continue; // la valla se abre en la entrada de coches
       pts.push([f, l]);
     }
     pts.forEach(([f, l], i) => {
@@ -266,14 +270,14 @@ export function renderHouse(o) {
     });
   };
 
-  const mailbox = (f, l) => prop(f, l, () => {
+  const mailbox = (f, l) => inTheWay(f, l, 0) || prop(f, l, () => {
     const [x, y] = at(f, l);
     body.rect(x, y - 5, 1, 5, WOOD.dark);
     body.rect(x - 1, y - 8, 4, 3, ramp('#e11d48').mid);
     body.set(x - 1, y - 8, ramp('#e11d48').light);
   });
 
-  const car = (f, l, color) => prop(f, l, () => {
+  const car = (f, l, color) => noCar(f, l) || prop(f, l, () => {
     if (body.S >= 2) {
       parkedCar(body, ...uv(f, l), front === 'u' ? 'u' : 'v', color, { night: o.night, snow: look.snow > 0.4 });
       return;
@@ -314,12 +318,20 @@ export function renderHouse(o) {
     flowerBed(A1, A1 + d, A0 + 0.06, c - gap);
     flowerBed(A1, A1 + d, c + gap, A1 - 0.06);
   }
-  // Entrada del garaje (cruza la acera)
+  // Entrada del garaje (sobre la acera la pinta paintDrive)
   if (hasGarage) {
     const [gu0, gv0] = uv(A1, A1 + 0.03);
-    const [gu1, gv1] = uv(w, A1 + 0.47);
+    const [gu1, gv1] = uv(w - 0.35, A1 + 0.47);
     ground.floor(Math.min(gu0, gu1), Math.max(gu0, gu1), Math.min(gv0, gv1), Math.max(gv0, gv1), 0, paved(ASPHALT, () => false));
   }
+
+  paintDrive((f0, f1, l0, l1, fn) => {
+    const [ua, va] = uv(f0, l0);
+    const [ub, vb] = uv(f1, l1);
+    ground.floor(Math.min(ua, ub), Math.max(ua, ub), Math.min(va, vb), Math.max(va, vb), 0, fn);
+  }, paved(ASPHALT, () => false));
+
+  if (hasGarage && o.lot % 4 !== 1) car(A1 + 0.3, A1 + 0.25, CAR_COLORS[Math.floor(hash01(seed, 7, 3) * CAR_COLORS.length)]);
 
   // Diseños de lote
   const lotDesign = o.lot % 4;
@@ -340,7 +352,7 @@ export function renderHouse(o) {
         mailbox(w - 0.4, c - 0.3);
       } else {
         const [u0, v0] = uv(A0 + 0.2, 1.5);
-        const [u1, v1] = uv(w, 1.92);
+        const [u1, v1] = uv(w - 0.35, 1.92);
         ground.floor(Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1), 0,
           paved(ASPHALT, (u, v) => false));
         car(1.05, 1.71, carCol);
@@ -385,7 +397,7 @@ export function renderHouse(o) {
       mailbox(w - 0.36, 0.14);
     } else if (lotDesign === 1) {
       const [u0, v0] = uv(A0 + 0.1, 0.62);
-      const [u1, v1] = uv(w, 0.98);
+      const [u1, v1] = uv(w - 0.35, 0.98);
       ground.floor(Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1), 0, paved(ASPHALT, () => false));
       car(0.6, 0.8, CAR_COLORS[Math.floor(hash01(seed, 7, 3) * CAR_COLORS.length)]);
     } else if (lotDesign === 2) {

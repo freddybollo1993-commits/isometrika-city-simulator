@@ -16,6 +16,8 @@ import { createLotKit, WHITE, SNOW, STEEL, WOOD } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 import { createParkKit } from './park-kit.js';
 import { drawWildTree } from './trees-hd.js';
+import { drawScenery } from './scenery-art.js';
+import { WILD_KINDS } from './landscape.js';
 
 export const PARK_LOT_DESIGNS = ['Clásico', 'Florido', 'Arbolado', 'Equipado'];
 
@@ -430,12 +432,18 @@ export function renderLampTile(o) {
 
 /**
  * Árbol suelto del mapa, sin suelo propio (el terreno ya está pintado debajo).
- * kind: 0 roble · 1 pino · 2 abedul · 3 matorral con roca · 4 pareja de pinos · 5 árbol joven con matas
+ * kind (WILD_KINDS de landscape.js): 0 roble · 1 pino · 2 abedul · 3 matorral con roca · 4 pareja de pinos ·
+ * 5 árbol joven con matas · desde el 6, los elementos de scenery-art.js
  */
 export function renderWildTree(o) {
   const c = setup(o, 1, 1, 30, true);
   const { pk } = c;
-  const k = (o.kind || 0) % 6;
+  const k = (o.kind || 0) % WILD_KINDS.length;
+  if (k > 5) {
+    const [x, y] = c.body.project(0.5, 0.5, 0);
+    drawScenery(c.ground, c.body, x, y, WILD_KINDS[k], o.seed || 0, Math.floor((o.seed || 0) / 977) % 3, o.season || { snow: 0, cover: 1, tint: 0 });
+    return finishLot(c, o, 18);
+  }
   if (c.body.S >= 2) {
     // de cerca: copas detalladas con varias formas por especie
     const [x, y] = c.body.project(0.5, 0.5, 0);

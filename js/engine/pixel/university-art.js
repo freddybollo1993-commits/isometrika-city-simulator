@@ -97,6 +97,7 @@ export function renderUniversity(o) {
   } else ck.fountain(3.95, 3.0, 0.38);
   fl(5.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
 
   // -------------------------------------------------------------------------
   // EDIFICIOS

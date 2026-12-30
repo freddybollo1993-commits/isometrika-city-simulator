@@ -7,6 +7,7 @@
 
 import { hex, ramp, shade, hash01 } from './pixel-canvas.js';
 import { stampCar, parkedModel } from './car-model.js';
+import { addLamp } from './night-glow.js';
 
 const TIRE = hex('#1f2329');
 const HUB = hex('#cbd5e1');
@@ -20,6 +21,8 @@ function dot(pc, x, y, dx, dy, w, h, c) {
   const S = pc.S;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) pc.setPhys(x * S + dx + i, y * S + dy + j, c);
 }
+
+const rawDot = dot; // streetLamp lo refleja para mirar a la izquierda
 
 /** Copa de árbol: el disco de siempre y, de cerca, racimos de hojas con luces y huecos. */
 export function foliage(pc, cx, cy, r, rp, keep = null, seed = 0) {
@@ -68,9 +71,11 @@ export function parkedCar(body, u, v, axis, color, { night = false, snow = false
   stampCar(body, u, v, { type: parkedModel(u, v, color), dir: axis === 'u' ? 0 : 1, color, night, lights: false, snow });
 }
 
-/** Farola de brazo: pie, poste con brillo, brazo curvo y luminaria. (x, y) es su apoyo. */
-export function streetLamp(pc, x, y, h, on) {
+/** Farola de brazo: pie, poste con brillo, brazo curvo y luminaria. (x, y) es su apoyo; `dir` −1, brazo a la izquierda. */
+export function streetLamp(pc, x, y, h, on, dir = 1) {
   const S = pc.S;
+  if (on) addLamp(pc, x + 0.5 + dir * 3.5, y - h, h + 1);
+  const dot = (c, px, py, dx, dy, w, k, col) => rawDot(c, px, py, dir > 0 ? dx : S - dx - w, dy, w, k, col);
   const u = S >> 1;
   const pole = ramp('#3b4a5e');
   dot(pc, x, y, -S, -S, 3 * S, S, pole.dark); // zócalo
@@ -95,6 +100,7 @@ export function classicLamp(pc, x, y, h, on) {
   const S = pc.S;
   const u = S >> 1;
   const iron = ramp('#263241');
+  if (on) addLamp(pc, x + 0.5, y - h - 1, h + 1);
   dot(pc, x, y, -S - u, -S, 4 * S, S, iron.dark);
   dot(pc, x, y, -S, -2 * S, 3 * S, S, iron.mid);
   dot(pc, x, y, -u, -3 * S, 2 * S, S, iron.mid);
@@ -145,4 +151,23 @@ export function parasolTop(body, p, front, z, hs, c0, c1 = c0, snowAt = () => fa
   const skirt = (a, b, tone) => body.surface([a, b, [b[0], b[1], low - 0.9], [a[0], a[1], low - 0.9]], (u, v) => (Math.floor((u + v) * 16 / 1.5) % 2 ? c1 : c0)[tone]);
   skirt(c[1], c[2], uAxis ? 'mid' : 'dark');
   skirt(c[2], c[3], uAxis ? 'dark' : 'mid');
+}
+
+/** Guirnalda de bombillas que cuelga entre dos puntos (píxeles lógicos): cable fino y bombillas redondas. */
+export function bulbString(pc, xa, ya, xb, yb, on) {
+  const { S } = pc;
+  const len = Math.hypot(xb - xa, yb - ya);
+  const n = Math.max(8, Math.round(len * S));
+  const point = (t) => [Math.round((xa + (xb - xa) * t) * S) + (S >> 1), Math.round((ya + (yb - ya) * t + 16 * t * (1 - t)) * S) + (S >> 1)];
+  for (let i = 0; i <= n; i++) pc.setPhys(...point(i / n), hex('#475569'));
+  const bulbs = Math.round(len / 4);
+  const glass = hex(on ? '#fde68a' : '#fef9c3');
+  for (let b = 1; b < bulbs; b++) {
+    const [x, y] = point(b / bulbs);
+    pc.setPhys(x, y + 1, hex('#1f2937')); // casquillo
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      if (S > 2 && (i === 0 || i === S - 1) && (j === 0 || j === S - 1)) continue; // redondeada
+      pc.setPhys(x + i - (S >> 1), y + j + (S > 1 ? 2 : 0), S > 2 && i === 1 && j === 1 ? hex('#ffffff') : glass);
+    }
+  }
 }

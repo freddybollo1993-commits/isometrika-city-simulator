@@ -21,7 +21,7 @@ export const CONFIG = {
   },
 
   SIMULATION: {
-    TICK_INTERVAL_MS: 10000, // 10 segundos por día a 1x (ritmo contemplativo y estratégico)
+    TICK_INTERVAL_MS: 40000, // un día a 1x: 20 segundos de sol y 20 de noche (hours.js)
     AUTOSAVE_INTERVAL_MS: 30000,
     INITIAL_FUNDS: 15000, // Tesoro Público del Estado (El Alcalde - adaptado a escala realista de costos)
     INITIAL_CORPORATE_FUNDS: 12000, // Capital Privado del Holding (El Empresario - adaptado a escala realista)
@@ -711,7 +711,7 @@ export const CONFIG = {
         2: { cost: 8200, upkeep: 75, radius: 16, educationBoost: 75, researchPoints: 50, jobs: 6, power: 26, water: 18 },
         3: { cost: 13500, upkeep: 125, radius: 22, educationBoost: 110, researchPoints: 90, jobs: 11, power: 42, water: 28 },
       },
-      maxBonus: 'Polo Universitario de Excelencia: Gradúa al 90% de estudiantes con Educación Superior y duplica puntos RP.',
+      maxBonus: 'Polo Universitario de Excelencia: Gradúa al 90% de estudiantes con Educación Superior y duplica los puntos de ciencia.',
       description: 'Campus de altos estudios que forma profesionales de Nivel Superior y genera ciencia (3 a 11 catedráticos).',
       colorTop: '#e0e7ff',
       colorLeft: '#a5b4fc',
@@ -753,7 +753,7 @@ export const CONFIG = {
         3: { cost: 11800, upkeep: 105, researchPoints: 75, jobs: 7, power: 45, water: 17 },
       },
       maxBonus: 'Observatorio Sísmico y Satelital: Aviso con 15s de anticipación ante catástrofes.',
-      description: 'Genera puntos de investigación (RP) para mitigar catástrofes y optimizar industrias (2 a 7 científicos).',
+      description: 'Da puntos de ciencia para mitigar catástrofes y optimizar industrias (2 a 7 científicos).',
       colorTop: '#e0e7ff',
       colorLeft: '#c7d2fe',
       colorRight: '#a5b4fc',
@@ -851,7 +851,7 @@ export const CONFIG = {
         2: { cost: 3800, upkeep: 45, happiness: 45, pollutionReduction: 35, research: 5, power: 4, water: 12 },
         3: { cost: 6200, upkeep: 75, happiness: 70, pollutionReduction: 60, research: 8, power: 6, water: 18 },
       },
-      maxBonus: 'Santuario Ecológico: Neutraliza polución de hasta 2 fábricas y aporta +8 RP/d en biociencia.',
+      maxBonus: 'Santuario Ecológico: Neutraliza polución de hasta 2 fábricas y aporta +8 puntos de ciencia al día.',
       description: 'Gran reserva botánica con invernaderos de cristal y flora protegida.',
       colorTop: '#4ade80',
       colorLeft: '#22c55e',
@@ -987,11 +987,11 @@ export const CONFIG = {
     },
     emergencyReliefFund: {
       id: 'emergencyReliefFund',
-      icon: '🛟',
+      icon: '🧯',
       short: 'Reparación automática',
-      effects: [['Repara daños cada día', 'up']],
+      effects: [['Repara daños cada día', 'up'], ['+$%repair% al día por edificio dañado', 'down']],
       name: 'Fondo de Contingencia Municipal',
-      description: 'Acelera la reparación automática de edificios tras un desastre a cambio de un fondo constante.',
+      description: 'Cada día repara un poco los edificios dañados. Cuesta más mientras haya reparaciones.',
       active: true,
       costPerTick: 25,
     },
@@ -1053,9 +1053,11 @@ export const CONFIG = {
       MARKET_FREE: 1200,
       MARKET_SATURATION: 1500,
       // La Empresa reparte dividendos a inversores de fuera con lo que supere su reserva
-      CORPORATE_RESERVE_DAYS: 15, // reserva: días de gastos que conserva
-      CORPORATE_MIN_RESERVE: 20000, // por encima del capital inicial: la fundación no reparte nada
-      DIVIDEND_SHARE: 0.08, // parte del exceso que reparte cada día
+      CORPORATE_RESERVE_DAYS: 8, // reserva: días de gastos que conserva
+      CORPORATE_MIN_RESERVE: 16000, // por encima del capital inicial: la fundación no reparte nada
+      CORPORATE_MAX_RESERVE: 45000, // una ciudad enorme tampoco atesora más
+      DIVIDEND_SHARE: 0.12, // parte del exceso que reparte cada día
+      DIVIDEND_TAX: 0.2, // lo que se queda el Estado de lo repartido
       // Fondo de compensación regional: el municipio que atesora sin invertir aporta parte del
       // exceso a la región (invertir en la ciudad es la forma de evitarlo)
       STATE_RESERVE_DAYS: 45, // días de gasto público que se pueden guardar sin aportar
@@ -1066,6 +1068,16 @@ export const CONFIG = {
       URBAN_ADMIN_PER_CAPITA: 3, // $ por habitante por encima del umbral, a precios de hoy
       URBAN_ADMIN_EXPONENT: 0.5, // crece más rápido que la población
     },
+    // Traspasos entre las dos cajas (donación y rescate): ayudan en un apuro, no sustituyen a una buena gestión
+    TRANSFERS: {
+      SHARE: 0.15, // parte del dinero de quien paga
+      MIN: 500,
+      MAX: 3000, // a precios del día 1
+      FEE: 0.1, // comisión de la banca regional
+      COOLDOWN: 5, // días entre uno y el siguiente
+    },
+    // La Empresa patrocina la ciencia: puntos por dinero, cada vez más caro
+    SPONSOR: { POINTS: 30, COST: 3000, GROWTH: 1.2 },
     // Insumos que las empresas compran fuera de la ciudad, como fracción de sus ventas
     INPUT_COSTS: {
       massGoods: 0.47, // Materias primas de la manufactura masiva
@@ -1273,7 +1285,7 @@ export const DESIGNS = {
     { name: 'Torre de hormigón', walls: ['#cbd5e1', '#94a3b8', '#64748b'], windows: 'cols', crown: 'garden', glass: '#bae6fd' },
     { name: 'Torre de ladrillo', walls: ['#fdba74', '#c2410c', '#9a3412'], windows: 'grid', crown: 'tank', glass: '#fde68a' },
     { name: 'Torre de cristal', walls: ['#bae6fd', '#38bdf8', '#0284c7'], windows: 'bands', crown: 'helipad', glass: '#e0f2fe' },
-    { name: 'Torre de arena', walls: ['#fde68a', '#d9a441', '#b4802d'], windows: 'grid', crown: 'antenna', glass: '#fef3c7' },
+    { name: 'Torre de arena', walls: ['#fce38a', '#d9a441', '#b4802d'], windows: 'grid', crown: 'antenna', glass: '#fef3c7' },
   ],
   residential_social: [
     { name: 'Bloque terracota', walls: ['#fed7aa', '#fb923c', '#ea580c'], roof: '#9a3412' },
@@ -1285,7 +1297,7 @@ export const DESIGNS = {
   ],
   commercial_store: [
     { name: 'Tienda azul', accent: '#f59e0b' },
-    { name: 'Tienda amarilla', walls: ['#fde68a', '#fbbf24', '#d97706'], accent: '#dc2626' },
+    { name: 'Tienda amarilla', walls: ['#fce38a', '#fbbf24', '#d97706'], accent: '#dc2626' },
     { name: 'Tienda rosa', walls: ['#fbcfe8', '#f472b6', '#db2777'], accent: '#16a34a' },
     { name: 'Tienda verde', walls: ['#d9f99d', '#a3e635', '#65a30d'], accent: '#2563eb' },
   ],

@@ -26,7 +26,7 @@ export function createParkKit(kit, o, c) {
   const { body, ground, front, S, seed, look } = c;
   const night = !!o.night;
   const lit = !o.suspended && !o.closed;
-  const on = night && lit;
+  const on = night && (lit || o.shut); // cerrado al público, pero con las farolas encendidas
   const hd = S >= 2;
   const { sv, at, snowAt, box, fl, prop, lightPool } = kit;
   const sk = createSolidKit(kit, o, c);

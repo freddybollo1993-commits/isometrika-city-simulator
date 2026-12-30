@@ -203,6 +203,7 @@ export function renderQuarry(o) {
   }
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
   if (lotDesign === 1) {
     // báscula de camiones en la entrada
     fl(3.75, 4.45, gate[0] + 0.05, gate[1] - 0.05, (u, v, z, x, y) => (snowAt(x, y, 0.7) ? SNOW.light : (fOf(u, v) * 16) % 3 < 0.5 ? STEEL.dark : STEEL.mid));

@@ -14,8 +14,10 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { createDressing } from './dress-kit.js';
 import { createLotKit, WHITE, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
 import { drawWildTree } from './trees-hd.js';
+import { SHADED } from './light-kit.js';
 
 export const OFFICE_LOT_DESIGNS = ['Plaza con escultura', 'Estanque', 'Jardín', 'Aparcamiento'];
 const NAMES = ['CIELO', 'PIEDRA', 'ECO'];
@@ -98,8 +100,10 @@ export function renderOffice(o) {
   });
   fl(rampF[0], rampF[1], rampL[0] - 0.05, rampL[0], () => STEEL.light);
   fl(rampF[0], rampF[1], rampL[1], rampL[1] + 0.05, () => STEEL.light);
+  for (let f = 1.95; f < 3.2; f += 0.34) fl(f, f + 0.17, 3.335, 3.365, paint(hex('#facc15'))); // eje de la rampa
   fl(3.74, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
   if (lotDesign === 2) { fl(2.6, 3.3, 0.1, 1.2, lawnShade); fl(0.1, 2.3, 2.85, 3.0, lawnShade); }
 
   // -------------------------------------------------------------------------
@@ -116,22 +120,39 @@ export function renderOffice(o) {
       });
     }
   };
+  // Boca del aparcamiento: cubierta ajardinada sobre el fondo de la rampa, con su cartel
+  prop(1.45, 3.35, () => {
+    const wall = ramp('#aeb6c2');
+    const [g0, g1] = [rampL[0] - 0.08, rampL[1] + 0.08];
+    frontBox(1.1, 1.75, g0, g1, 0, 6.5, wall, {
+      front: (u, v, z) => {
+        const l = lOf(u, v);
+        if (l > g0 + 0.09 && l < g1 - 0.09 && z < 5) return night && lit && z > 4.2 ? hex('#f5c96a') : z > 3.4 ? hex('#2b3140') : hex('#1c212c');
+        return z > 5.3 ? hex('#2563eb') : front === 'u' ? wall.dark : wall.mid; // franja azul del aparcamiento
+      },
+      side: () => (front === 'u' ? wall.mid : wall.dark),
+      top: (u, v, z, x, y) => {
+        if (snowAt(x, y, 1.1, 7)) return SNOW.light;
+        const e = Math.min(fOf(u, v) - 1.1, 1.75 - fOf(u, v), lOf(u, v) - g0, g1 - lOf(u, v));
+        return e < 0.05 ? wall.light : lawnShade(u, v, z, x, y);
+      },
+    });
+    const [px, py] = at(1.78, g0 + 0.04, 6.5);
+    body.rect(px - 2, py - 9, 5, 7, hex('#2563eb'));
+    ['##.', '#.#', '##.', '#..', '#..'].forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') body.set(px - 1 + i, py - 8 + j, WHITE.light); }));
+    body.rect(px, py - 2, 1, 2, STEEL.dark);
+  });
   // Barrera de la rampa
   prop(3.3, rampL[0], () => {
     const [x, y] = at(3.3, rampL[0] - 0.02);
     body.rect(x, y - 4, 2, 4, hex('#facc15'));
-    const [xb, yb] = at(3.3, rampL[1], 3);
+    const [xb, yb] = o.closed ? at(3.3, rampL[1], 3) : at(3.3, rampL[0] + 0.1, 15); // levantada en horario de oficina
     for (let i = 0; i <= 6; i++) {
       const xx = Math.round(x + ((xb - x) * i) / 6);
       const yy = Math.round(y - 3 + ((yb - (y - 3)) * i) / 6);
       body.set(xx, yy, i % 2 === 0 ? hex('#ef4444') : WHITE.light);
     }
   });
-  // Coches aparcados en el lateral
-  const nCars = lotDesign === 3 ? 4 : 2;
-  for (let i = 0; i < nCars; i++) {
-    if (hash01(seed, i, 62) < (night ? 0.4 : 0.85)) kit.car(0.45 + i * 0.4, 3.5, CAR_COLORS[Math.floor(hash01(seed, i, 63) * CAR_COLORS.length)], true);
-  }
   kit.bikeRack(3.15, 2.95);
   if (lotDesign === 3) kit.bikeRack(3.15, 0.4);
   bollards(3.3, 0.3, 2.7);
@@ -184,6 +205,8 @@ export function renderOffice(o) {
 
   /** Muro cortina: `a` a lo largo de la cara, `z` absoluta; `dark` para la cara lateral. */
   body.panes = glassDay; // cristal tintado de esta torre: el paso de luz lo refleja como a los azules
+  /** ¿La cara (lateral o no) es la derecha de la pantalla, la que queda en sombra? */
+  const shadowed = (side) => (front === 'u') !== side;
   const curtain = (a, z, dark, cellSeed) => {
     const zz = z - podiumH;
     const floorIdx = Math.floor(zz / FLOOR);
@@ -219,12 +242,12 @@ export function renderOffice(o) {
       }
     }
     if (wear >= 50 && hash01(Math.floor(a / 2), Math.floor(z / 2), seed + 61) < (wear >= 75 ? 0.05 : 0.025)) col = shade(col, 0.6);
-    return dark ? shade(col, 0.86) : col;
+    return !night && shadowed(dark) ? shade(col, SHADED) : col;
   };
   const roofTop = (garden) => (u, v, z, x, y) => {
     if (snowAt(x, y, 1.15, 7)) return SNOW.light;
     if (garden) return hash01(x, y, seed + 58) < 0.25 ? ramp('#3f8f4f').light : ramp('#3f8f4f').mid;
-    return hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [190, 196, 205, 255];
+    return hash01(x, y, seed + 82) < 0.08 ? [174, 182, 194, 255] : [156, 165, 178, 255];
   };
 
   const centerKey = (T[0] + T[1]) / 2 + (T[2] + T[3]) / 2;
@@ -243,7 +266,7 @@ export function renderOffice(o) {
     }
     if (a % 4 < (hd ? 0.5 : 0.8) || Math.abs(z - 5) < 0.4) return frame.light;
     if (night) return lit ? glassLit[z < 5 ? 1 : 0] : glassOff[0];
-    return dark ? shade(glassDay[1], 0.88) : glassDay[z < 5 ? 1 : 0];
+    return shade(glassDay[z < 5 ? 1 : 0], shadowed(dark) ? SHADED : 1);
   };
   frontBox(P[0], P[1], P[2], P[3], 0, podiumH, frame, { front: lobby(false), side: lobby(true), top: roofTop(false) });
   // Marquesina y rótulo de la empresa sobre la entrada
@@ -267,6 +290,7 @@ export function renderOffice(o) {
   });
 
   // Tramos de la torre, de abajo arriba; sobre cada retranqueo, jardín o azotea técnica
+  let hedges = []; // los setos de un retranqueo quedan delante del tramo de arriba: se pintan tras él
   segments.forEach((s, i) => {
     const [f0, f1, l0, l1, z0, z1] = s;
     const isTop = i === segments.length - 1;
@@ -277,14 +301,33 @@ export function renderOffice(o) {
       top: roofTop(garden || (isTop && (kind === 2 || (tier2 && !tier3)))),
     });
     // remate del tramo
-    box(f0, f1, l0, l1, z1, z1 + 1.2, frame, { top: (u, v, zz, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : frame.light) });
+    const slab = roofTop(false);
+    box(f0, f1, l0, l1, z1, z1 + 1.2, frame, {
+      top: (u, v, zz, x, y) => {
+        const edge = Math.min(fOf(u, v) - f0, f1 - fOf(u, v), lOf(u, v) - l0, l1 - lOf(u, v));
+        return edge < 0.07 ? (snowAt(x, y, 1.15, 7) ? SNOW.light : frame.light) : slab(u, v, zz, x, y); // peto claro, cubierta gris
+      },
+    });
+    hedges.forEach((draw) => draw());
+    hedges = [];
     if (garden && i + 1 < segments.length) {
       // arbustos sobre el retranqueo
       const n = segments[i + 1];
-      for (const [gf, gl] of [[f1 - 0.12, (l0 + l1) / 2], [(f0 + f1) / 2, l1 - 0.12], [f1 - 0.12, l1 - 0.12]]) {
+      for (const [gf, gl] of [[(f0 + f1) / 2, l1 - 0.12], [f1 - 0.12, (l0 + l1) / 2]]) {
         if (gf > n[1] || gl > n[3]) {
-          const [x, y] = at(gf, gl, z1 + 1.2);
-          body.disk(x, y - 2, 2, ramp(look.tint > 0.55 ? '#c08a2e' : '#3f8f4f'));
+          // seto corrido en su jardinera
+          const along = gf < f1 - 0.2; // junto al borde lateral, a lo largo de f
+          const [hf, hl] = along ? [0.4, 0.05] : [0.05, 0.4];
+          const leaf = ramp(look.tint > 0.55 ? '#c08a2e' : '#3f8f4f');
+          const [cf, cl] = [Math.min(gf, f1 - 0.1), Math.min(gl, l1 - 0.1)];
+          hedges.push(() => {
+            box(cf - hf, Math.min(f1 - 0.03, cf + hf), cl - hl, Math.min(l1 - 0.03, cl + hl), z1 + 1.2, z1 + 2.2, STEEL);
+            box(cf - hf + 0.02, Math.min(f1 - 0.05, cf + hf - 0.02), cl - hl + 0.02, Math.min(l1 - 0.05, cl + hl - 0.02), z1 + 2.2, z1 + 4.6, leaf, {
+              left: (u, v, zz, x, y) => (hash01(x >> 1, y >> 1, seed + 59) < 0.3 ? leaf.light : leaf.mid),
+              right: (u, v, zz, x, y) => (hash01(x >> 1, y >> 1, seed + 59) < 0.3 ? leaf.mid : leaf.dark),
+              top: (u, v, zz, x, y) => (snowAt(x, y, 1.1, 7) ? SNOW.light : hash01(x >> 1, y >> 1, seed + 59) < 0.35 ? leaf.mid : leaf.light),
+            });
+          });
         }
       }
     }
@@ -295,7 +338,6 @@ export function renderOffice(o) {
   const [tf0, tf1, tl0, tl1, , tz] = top;
   const zRoof = tz + 1.2;
   const tc = [(tf0 + tf1) / 2, (tl0 + tl1) / 2];
-  const hvac = (f, l) => box(f - 0.12, f + 0.12, l - 0.15, l + 0.15, zRoof, zRoof + 3.5, STEEL, { top: (u, v, z, x, y) => (snowAt(x, y, 1.1, 7) ? SNOW.light : ((x + y) % 3 === 0 ? STEEL.dark : STEEL.light)) });
   if (tier3) {
     // aguja central con escalones
     box(tc[0] - 0.22, tc[0] + 0.22, tc[1] - 0.22, tc[1] + 0.22, zRoof, zRoof + 5, frame, { top: () => frame.light });
@@ -305,10 +347,21 @@ export function renderOffice(o) {
     body.set(x, y - 14, night ? hex('#ef4444') : hex('#b91c1c'));
   } else if (kind === 2 || tier2) {
     // jardín en la azotea: arbolitos
-    hvac(tf0 + 0.3, tl1 - 0.35);
+    const { roof, onRoof } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+    const wide = tf1 - tf0 > 1.6;
+    onRoof([
+      roof.hut(tf0 + 0.28, tl0 + 0.28, zRoof, st.frame),
+      roof.chiller(tf0 + 0.24, tl1 - 0.42, zRoof, wide ? 3 : 2),
+      wide && roof.panels(tf1 - 0.62, tf1 - 0.1, tl0 + 0.2, tl0 + 0.95, zRoof),
+      roof.planter(tf1 - 0.16, tl1 - 0.38, zRoof, 0.06, 0.26),
+      roof.planter(tf1 - 0.5, tl1 - 0.14, zRoof, 0.2, 0.06),
+      roof.planter(tf0 + 0.8, tl0 + 0.14, zRoof, 0.2, 0.06),
+    ]);
     const leaves = ramp(look.tint > 0.55 ? '#c08a2e' : '#3f8f4f');
     for (const [df, dl] of [[0.3, 0.3], [0.62, 0.55], [0.35, 0.72]]) {
-      const [x, y] = at(tf0 + df * (tf1 - tf0), tl0 + dl * (tl1 - tl0), zRoof);
+      const [pf, pl] = [tf0 + df * (tf1 - tf0), tl0 + dl * (tl1 - tl0)];
+      box(pf - 0.09, pf + 0.09, pl - 0.09, pl + 0.09, zRoof, zRoof + 2.4, ramp('#8a6a4a'), { top: () => hex('#4a3728') }); // macetero
+      const [x, y] = at(pf, pl, zRoof + 2.4);
       if (body.S >= 4) { drawWildTree(body, body, x, y, 0, (seed + Math.round(df * 100)) % 900, look, 0.55); continue; }
       body.rect(x, y - 3, 1, 3, hex('#7a5638'));
       const keep = (px, py) => hash01(px, py, seed + 31) < Math.max(0.3, look.cover);
@@ -316,20 +369,21 @@ export function renderOffice(o) {
       if (look.snow > 0.3) body.set(x, y - 7, SNOW.light);
     }
   } else {
-    hvac(tf0 + 0.35, tl0 + 0.45);
-    hvac(tf0 + 0.35, tl0 + 0.95);
+    const { roof, onRoof } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+    onRoof([
+      roof.hut(tf0 + 0.32, tl0 + 0.32, zRoof, st.frame),
+      roof.chiller(tf0 + 0.35, tl0 + 1.1, zRoof, 3),
+      roof.chiller(tf0 + 0.75, tl0 + 1.1, zRoof, 3),
+      roof.duct(tf0 + 1.05, tl0 + 0.4, tf0 + 1.05, tl1 - 0.45, zRoof),
+      roof.panels(tf0 + 1.25, tf1 - 0.12, tl0 + 0.3, tl0 + 1.15, zRoof),
+      roof.planter(tf1 - 0.3, tl1 - 0.45, zRoof, 0.24, 0.07),
+      roof.planter(tf1 - 0.2, tl1 - 0.2, zRoof, 0.14, 0.06),
+      roof.dish(tf0 + 0.7, tl1 - 0.25, zRoof, 3),
+      roof.vent(tf0 + 0.95, tl0 + 0.25, zRoof),
+    ]);
     const [x, y] = at(tf0 + 0.25, tl1 - 0.2, zRoof);
     body.rect(x, y - 8, 1, 8, STEEL.dark);
     body.set(x, y - 9, night ? hex('#ef4444') : hex('#b91c1c'));
-  }
-  if (kind === 1 && !tier3) {
-    // góndola de limpieza de fachadas (pórtico sobre la azotea)
-    const [xa, ya] = at(tf0 + 0.2, tl0 + 0.25, zRoof);
-    const [xb, yb] = at(tf0 + 0.2, tl0 + 0.25, zRoof + 7);
-    body.line(xa, ya, xb, yb, STEEL.dark);
-    const [xc, yc] = at(tf1 - 0.05, tl0 + 0.25, zRoof + 7);
-    body.line(xb, yb, xc, yc, STEEL.dark);
-    body.line(xc, yc, xc, yc + 3, STEEL.dark);
   }
   // Luces de balizamiento en las esquinas de la azotea
   for (const [cf, cl] of [[tf1, tl0], [tf1, tl1], [tf0, tl1]]) {
@@ -340,7 +394,7 @@ export function renderOffice(o) {
   kit.drawProps((k) => k >= centerKey);
   if (night && lit) lightPool(P[1] + 0.5, latP(aDoor), 22, 0.32);
 
-  if (o.closed) {
+  if (o.closed && !o.shut) {
     const [x0, y0] = at(P[1], latP(2), 5);
     const [x1, y1] = at(P[1], latP(pWf - 2), 5);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

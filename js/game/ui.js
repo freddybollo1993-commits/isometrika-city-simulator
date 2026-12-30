@@ -10,20 +10,26 @@ import { setupInstallButton } from './install.js';
 import { Calendar } from './calendar.js';
 import { FinanceHUD } from './finance-hud.js';
 import { ManagementHub } from './management-hub.js';
+import { hourOf, isDark } from './hours.js';
 import { FinanceHub } from './finance-hub.js';
 import { CityHub } from './city-hub.js';
 import { SettingsHub } from './settings-hub.js';
 import { BuildCatalog } from './build-catalog.js';
+import { setPortrait, setIcon } from '../engine/portraits.js';
 import { BuildingCard } from './building-card.js';
 import { Preferences } from './preferences.js';
 import { DIFFICULTIES } from './difficulty.js';
 import { CloudHub } from './cloud-hub.js';
-import { InspectionHub } from './inspection-hub.js';
 import { MissionsHub } from './missions-hub.js';
 import { ThreatPanel } from './threat-panel.js';
 import { CrisisPanel } from './crisis-panel.js';
 import { Collection } from './collection.js';
 import { CollectionHub } from './collection-hub.js';
+import { TitleScene } from '../engine/title-scene.js';
+import { money, moneyShort } from './format.js';
+import { CityDialog } from './city-dialog.js';
+import { Guide } from './guide.js';
+import { RECOVERY } from './recovery.js';
 
 export const BUILDING_ICONS = {
   road: '🛣️',
@@ -36,7 +42,7 @@ export const BUILDING_ICONS = {
   residential_low: '🏡',
   residential_high: '🏢',
   residential_social: '🏘️',
-  recreation_zone: '🌳',
+  recreation_zone: '🎡',
   commercial_stall: '🌮',
   commercial_store: '🏬',
   commercial_gastronomy: '🍽️',
@@ -45,7 +51,7 @@ export const BUILDING_ICONS = {
   commercial_tower: '🏙️',
   commercial_maintenance: '🛠️',
   commercial_distribution: '🚚',
-  supply_quarry: '🪨',
+  supply_quarry: '⛏️',
   supply_components: '⚙️',
   farm_organic: '🌾',
   industrial_mass: '🏭',
@@ -81,15 +87,24 @@ export class UIManager {
     this.collectionHub = new CollectionHub(game, this.collection);
     const btnCollection = document.getElementById('btn-menu-collection');
     if (btnCollection) btnCollection.addEventListener('click', () => this.collectionHub.open());
-    this.managementHub = new ManagementHub(game, this);
+    this.managementHub = new ManagementHub(game, this, BUILDING_ICONS);
     this.financeHub = new FinanceHub(game, this);
     this.cityHub = new CityHub(game, this);
     this.settingsHub = new SettingsHub(game, this);
     this.cloudHub = new CloudHub(game, this);
     this.catalog = new BuildCatalog(game, this, BUILDING_ICONS);
     this.buildingCard = new BuildingCard(game, this, BUILDING_ICONS);
-    this.inspectionHub = new InspectionHub(game, this, BUILDING_ICONS);
     this.missionsHub = new MissionsHub(game, this);
+    this.dialog = new CityDialog(game);
+    this.guide = new Guide(game);
+    const skip = document.getElementById('btn-guide-skip');
+    if (skip) {
+      skip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.guide.stop();
+        this.updateAdvisor(this.game.simulation.getCityDiagnostics());
+      });
+    }
     this.updateSmartDock();
     document.querySelectorAll('[data-open-finance-hub]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -116,14 +131,13 @@ export class UIManager {
     this.elQuickCorpFunds = document.getElementById('quick-corp-funds');
     this.elQuickCorpCf = document.getElementById('quick-corp-cf');
     this.elQuickPopulation = document.getElementById('quick-population');
-    this.elQuickFoodWrap = document.getElementById('quick-food-wrap');
-    this.elQuickFoodSupply = document.getElementById('quick-food-supply');
-    this.elQuickFoodDenom = document.getElementById('quick-food-denom');
     this.elQuickHappiness = document.getElementById('quick-happiness');
     this.elQuickUtilityStatus = document.getElementById('quick-utility-status');
 
     // Día de juego
     this.elDay = document.getElementById('stat-day');
+    this.elClock = document.getElementById('stat-clock');
+    this.elSky = document.getElementById('stat-sky');
 
     // Botones de pantalla completa
     this.elBtnFullscreen = document.getElementById('btn-toggle-fullscreen');
@@ -174,6 +188,7 @@ export class UIManager {
 
     // Pantalla de Inicio (Title Screen)
     this.elTitleScreen = document.getElementById('title-screen');
+    this.titleScene = null; // ciudad de muestra detrás del menú (title-scene.js)
     this.elBtnMenuContinue = document.getElementById('btn-menu-continue');
     this.elTitleContinueDetails = document.getElementById('title-continue-details');
     this.elBtnMenuNew = document.getElementById('btn-menu-new');
@@ -189,7 +204,7 @@ export class UIManager {
       this.elBtnStatsDropdown.addEventListener('click', (e) => {
         e.stopPropagation();
         const target = e.target.closest('[data-hub]');
-        const [hub, section] = (target ? target.dataset.hub : 'city:summary').split(':');
+        const [hub, section] = (target ? target.dataset.hub : 'city:demands').split(':');
         if (this.game.audio) this.game.audio.playClick();
         if (hub === 'finance') this.financeHub.open(section);
         else this.cityHub.open(section);
@@ -226,7 +241,7 @@ export class UIManager {
       btn.addEventListener('click', () => {
         const spd = parseInt(btn.dataset.speed, 10);
         this.game.setSpeed(spd);
-        this.showToast(spd === 0 ? '⏸️ Simulación pausada' : spd === 1 ? '▶️ Velocidad normal (10s/d)' : '⏩ Velocidad rápida (5s/d)');
+        this.showToast(spd === 0 ? '⏸️ Simulación pausada' : spd === 1 ? '▶️ Velocidad normal: 40 segundos por día' : spd === 2 ? '⏩ Rápido: 20 segundos por día' : '⏭️ Muy rápido: 10 segundos por día');
       });
     });
 
@@ -416,6 +431,7 @@ export class UIManager {
         this.showDifficultyPicker(false);
         this.hideTitleScreen();
         if (this.game.audio) this.game.audio.playBuild();
+        this.guide.startIfNew();
         this.showToast(`🌱 ¡Nueva ciudad fundada! Dificultad: ${diff.icon} ${diff.name}`);
       });
     }
@@ -450,7 +466,7 @@ export class UIManager {
   toggleStatsDropdown() {
     if (!this.cityHub) return;
     if (this.cityHub.isOpen) this.cityHub.close();
-    else this.cityHub.open('summary');
+    else this.cityHub.open('demands');
   }
 
   // Ya no hay desplegables: Ciudad y Ajustes son pantallas completas (se conserva por compatibilidad)
@@ -541,6 +557,7 @@ export class UIManager {
 
   toggleCarousel() {
     this.closeInspector();
+    if (this.currentFocusTool) this.clearFocusMode(); // elegir otro edificio suelta el que se estaba colocando
     this.catalog.toggle();
   }
 
@@ -552,7 +569,7 @@ export class UIManager {
     if (!this.elGhostManipulator) return;
     this.elGhostManipulator.classList.remove('hidden');
     if (this.elGhostConfirmText) {
-      this.elGhostConfirmText.textContent = `Construir ${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
+      this.elGhostConfirmText.textContent = `Construir $${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
     }
   }
 
@@ -596,7 +613,7 @@ export class UIManager {
     const icon = btn.querySelector('.dock-btn-icon');
     const label = btn.querySelector('.dock-btn-label');
     const reason = btn.querySelector('.dock-btn-reason');
-    if (icon) icon.textContent = BUILDING_ICONS[s.id] || '🏗️';
+    setPortrait(icon, s.id, BUILDING_ICONS[s.id] || '🏗️');
     if (label) label.textContent = 'Sugerido';
     if (reason) reason.textContent = s.reason;
     btn.classList.toggle('dock-btn-locked', !s.available);
@@ -611,6 +628,15 @@ export class UIManager {
       const pct = Math.min(100, Math.max(0, Math.round(progress * 100)));
       this.elDayProgressBar.style.width = `${pct}%`;
     }
+    const clock = `${Math.floor(hourOf(progress))}:00`;
+    if (this.elClock && clock !== this._clock) {
+      this._clock = clock;
+      const night = isDark(progress);
+      const { season } = this.game.simulation;
+      this.elClock.textContent = clock;
+      this.elClock.classList.toggle('night', night);
+      this.elSky.textContent = night ? '🌙' : season ? season.icon : '';
+    }
   }
 
   /**
@@ -618,6 +644,9 @@ export class UIManager {
    */
   updateAdvisor(diag) {
     if (!diag || !this.elAdvisorPill) return;
+    if (this.guide && this.guide.active) diag = this.guide.diagnostic();
+    const skip = document.getElementById('btn-guide-skip');
+    if (skip) skip.hidden = diag.action !== 'guide';
     this.currentDiagnostic = diag;
 
     if (this._lastDiagText !== diag.text) {
@@ -644,6 +673,15 @@ export class UIManager {
     const grid = this.game.grid;
     const cam = this.game.camera;
 
+    if (diag.action === 'guide') return;
+    if (diag.action === 'recovery') {
+      this.openRecovery();
+      return;
+    }
+    if (diag.action === 'maintenance') {
+      this.managementHub.open('inspector');
+      return;
+    }
     if (diag.action === 'economy') {
       this.closeStatsDropdown();
       this.openModal('economy');
@@ -677,6 +715,73 @@ export class UIManager {
     this.toggleStatsDropdown();
   }
 
+  /** Elige una herramienta con el teclado: igual que tocarla en el menú inferior o en el catálogo. */
+  pickTool(id) {
+    if (id !== 'demolish') {
+      const def = CONFIG.BUILDINGS[id];
+      const st = this.catalog.status(def);
+      if (!st.available) {
+        this.showToast(`🔒 ${def.name}: ${st.lock}`);
+        return;
+      }
+    }
+    this.activateFocusTool(id);
+  }
+
+  /** Oferta de rescate de la región a una ciudad en quiebra. */
+  openRecovery() {
+    const sim = this.game.simulation;
+    const rec = sim.recovery;
+    if (!rec.available) return;
+    const offer = rec.offer();
+    this.dialog.open({
+      icon: '🤝',
+      title: 'La región ofrece un rescate',
+      html: `<p>El Estado debe <b>${money(-sim.economy.stateFunds)}</b> y no puede pagar sus servicios.</p>
+        <ul>
+          <li>La región cubre la deuda y deja <b>${money(offer.state + sim.economy.stateFunds)}</b> en la caja del Estado${offer.corp ? ' y también salda la de la Empresa' : ''}.</li>
+          <li>Los vecinos dan un plazo nuevo para lo que tienes pendiente.</li>
+          <li>A cambio, se queda el ${RECOVERY.SHARE * 100} % de los ingresos del Estado durante ${RECOVERY.REPAY_DAYS} días, y no habrá otro rescate en ${RECOVERY.COOLDOWN}.</li>
+        </ul>`,
+      actions: [
+        { label: 'Ahora no' },
+        {
+          label: 'Aceptar el rescate',
+          main: true,
+          run: () => {
+            const r = rec.accept();
+            this.showToast(r.ok ? `🤝 Rescate aceptado: +${money(r.state)} para el Estado` : `⛔ ${r.reason}`);
+            this.updateHUD(sim, this.game.research);
+          },
+        },
+      ],
+    });
+  }
+
+  /** Aviso de que no queda nadie en la ciudad. */
+  openAbandoned() {
+    this.dialog.open({
+      icon: '🏚️',
+      title: 'La ciudad se ha quedado vacía',
+      html: '<p>No queda ningún vecino. Puedes levantarla otra vez: construye o repara viviendas y llegarán los primeros. O fundar otra ciudad con lo que has aprendido.</p>',
+      actions: [
+        { label: 'Fundar otra ciudad', run: () => { this.showTitleScreen(); this.showDifficultyPicker(true); } },
+        { label: 'Construir viviendas', main: true, run: () => this.openCarouselCategory('housing') },
+      ],
+    });
+  }
+
+  /** Avisos de una ciudad hundida: una sola vez cada uno y nunca encima de otra pantalla. */
+  checkRecovery(sim) {
+    const rec = sim.recovery;
+    if (!rec.attention || this.isTitleOpen() || this.isFullscreenOpen() || this.dialog.isOpen) return;
+    if (this.threatPanel.isOpen() || this.crisisPanel.isOpen()) return; // primero, el plan de acción
+    const what = rec.attention;
+    rec.attention = null;
+    if (what === 'broke') this.openRecovery();
+    else if (sim.population === 0) this.openAbandoned();
+  }
+
   /**
    * Abre directamente el carrusel en una categoría específica
    */
@@ -695,6 +800,9 @@ export class UIManager {
       return;
     }
 
+    // Activar la demolición suelta lo que se estuviera colocando (y con ello la barra): va antes de mostrarla
+    if (toolId === 'demolish') this.game.selectDemolishTool();
+    else this.game.selectedTool = null;
     this.currentFocusTool = toolId;
 
     // 1. Auto-colapso inmediato (< 150ms)
@@ -716,17 +824,16 @@ export class UIManager {
 
       if (toolId === 'demolish') {
         this.elHudFocusBar.classList.add('focus-demolish');
-        if (this.elFocusToolIcon) this.elFocusToolIcon.textContent = '🚜';
+        setIcon(this.elFocusToolIcon, '🚜');
         if (this.elFocusToolName) this.elFocusToolName.textContent = 'Modo Demolición';
-        if (this.elFocusToolCost) this.elFocusToolCost.textContent = 'Toca cualquier estructura para demolerla';
-        this.game.selectDemolishTool();
+        if (this.elFocusToolCost) this.elFocusToolCost.textContent = 'Toca una estructura para demolerla';
       } else {
         this.elHudFocusBar.classList.remove('focus-demolish');
         const def = CONFIG.BUILDINGS[toolId];
         const icon = BUILDING_ICONS[toolId] || '🏗️';
-        if (this.elFocusToolIcon) this.elFocusToolIcon.textContent = icon;
+        setPortrait(this.elFocusToolIcon, toolId, icon);
         if (this.elFocusToolName) this.elFocusToolName.textContent = def ? def.name : toolId;
-        if (this.elFocusToolCost) this.elFocusToolCost.textContent = `Coste: ${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
+        if (this.elFocusToolCost) this.elFocusToolCost.textContent = `Coste: $${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
         this.game.startGhostPlacement(toolId);
         this.showAreaPlan(this.game.ghostState.plan || null);
       }
@@ -741,8 +848,8 @@ export class UIManager {
     const z = plan.zone;
     const names = { botanical: 'jardín', plaza: 'plazas', park: 'arboledas', lamp: 'farolas', tree: 'árboles' };
     const parts = Object.entries(z.counts).filter(([t]) => names[t]).map(([t, n]) => `${n} ${names[t]}`);
-    if (this.elFocusToolIcon) this.elFocusToolIcon.textContent = '🌳';
-    if (this.elGhostConfirmText) this.elGhostConfirmText.textContent = `Construir ${Math.round(plan.totalCost).toLocaleString()}`;
+    setPortrait(this.elFocusToolIcon, 'recreation_zone', '🎡');
+    if (this.elGhostConfirmText) this.elGhostConfirmText.textContent = `Construir $${Math.round(plan.totalCost).toLocaleString()}`;
     this.elFocusToolName.textContent = `Zona recreativa ${z.w}×${z.h}`;
     this.elFocusToolCost.textContent = plan.valid
       ? `Total $${Math.round(plan.totalCost).toLocaleString()} · felicidad +${z.stats.happiness} · ${Math.round(z.serves)} vecinos`
@@ -768,19 +875,19 @@ export class UIManager {
     }
     if (this.elGhostConfirmText) {
       this.elGhostConfirmText.textContent = plan
-        ? `Construir ${plan.items.length} · ${Math.round(plan.totalCost).toLocaleString()}`
-        : `Construir ${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
+        ? `Construir ${plan.items.length} · $${Math.round(plan.totalCost).toLocaleString()}`
+        : `Construir $${this.game.simulation.getBuildingCost(def).toLocaleString()}`;
     }
     if (!plan) {
-      if (this.elFocusToolIcon) this.elFocusToolIcon.textContent = BUILDING_ICONS[id] || '🏗️';
+      setPortrait(this.elFocusToolIcon, id, BUILDING_ICONS[id] || '🏗️');
       this.elFocusToolName.textContent = def.name;
       let hint = this.game.simulation.getFundingType(def) === 'private' ? ' · mantén pulsado para área' : '';
       if (id === 'road') hint = ' · mantén pulsado para trazar';
-      this.elFocusToolCost.textContent = `Coste: ${this.game.simulation.getBuildingCost(def).toLocaleString()}${hint}`;
+      this.elFocusToolCost.textContent = `Coste: $${this.game.simulation.getBuildingCost(def).toLocaleString()}${hint}`;
       return;
     }
     const isRoad = id === 'road';
-    if (this.elFocusToolIcon) this.elFocusToolIcon.textContent = isRoad ? '🛣️' : '📐';
+    setIcon(this.elFocusToolIcon, isRoad ? '🛣️' : '📐');
     const parts = Object.entries(plan.counts).map(([bid, n]) => `${n}× ${BUILDING_ICONS[bid] || ''} ${CONFIG.BUILDINGS[bid].name}`);
     this.elFocusToolName.textContent = parts.length ? parts.join(' · ') : 'Área sin edificios posibles';
     let gives = def.category === 'residential' ? `+${plan.capacity} plazas` : `${plan.items.length} edificios`;
@@ -885,14 +992,12 @@ export class UIManager {
     const corpProfit = eco ? eco.corporateBreakdown.netProfit : 0;
     const harmony = eco ? eco.harmonyIndex : 80;
 
-    const formattedStateFunds = `$${Math.round(stateFunds).toLocaleString()}`;
-    const stateSign = stateNet >= 0 ? '+' : '';
-    const formattedStateCf = `${stateSign}$${stateNet}/d`;
+    const formattedStateFunds = moneyShort(stateFunds);
+    const formattedStateCf = `${stateNet >= 0 ? '+' : ''}${money(stateNet)}/d`;
     const stateCfClass = stateNet >= 0 ? 'delta-positive' : 'delta-negative';
 
-    const formattedCorpFunds = `$${Math.round(corpFunds).toLocaleString()}`;
-    const corpSign = corpProfit >= 0 ? '+' : '';
-    const formattedCorpCf = `${corpSign}$${corpProfit}/d`;
+    const formattedCorpFunds = moneyShort(corpFunds);
+    const formattedCorpCf = `${corpProfit >= 0 ? '+' : ''}${money(corpProfit)}/d`;
     const corpCfClass = corpProfit >= 0 ? 'delta-positive' : 'delta-negative';
 
     // 1. Actualizar barra at-a-glance (Dual: Estado y Empresa)
@@ -916,57 +1021,31 @@ export class UIManager {
     if (this.elQuickPopulation) this.elQuickPopulation.textContent = sim.population.toLocaleString();
     if (this.elQuickHappiness) this.elQuickHappiness.textContent = `${sim.happiness}%`;
 
-    const foodCap = sim.foodCapacity || 0;
-    const pop = sim.population || 0;
-    if (this.elQuickFoodSupply) this.elQuickFoodSupply.textContent = foodCap.toLocaleString();
-    if (this.elQuickFoodDenom) this.elQuickFoodDenom.textContent = `/${pop} hab`;
-
-    if (this.elQuickFoodWrap) {
-      if (pop > 0 && foodCap < pop) {
-        this.elQuickFoodWrap.className = 'sum-item sum-item-food food-deficit';
-        this.elQuickFoodWrap.title = `¡Déficit Alimentario! Cosecha (${foodCap}) no alcanza para la población (${pop} hab). Construye Granjas Orgánicas.`;
-      } else if (pop > 0 && foodCap <= pop * 1.25) {
-        this.elQuickFoodWrap.className = 'sum-item sum-item-food food-tight';
-        this.elQuickFoodWrap.title = `Suministro Justo: Cosecha (${foodCap}) para ${pop} hab. Conviene expandir granjas pronto.`;
-      } else if (foodCap > 0) {
-        this.elQuickFoodWrap.className = 'sum-item sum-item-food food-good';
-        this.elQuickFoodWrap.title = `Soberanía Alimentaria: Cosecha (${foodCap}) holgada para ${pop} habitantes.`;
-      } else {
-        this.elQuickFoodWrap.className = 'sum-item sum-item-food food-warn';
-        this.elQuickFoodWrap.title = 'Sin producción de alimentos (0 hab). Construye Granjas Orgánicas.';
-      }
-    }
-
     if (this.elDay) {
       const season = sim.season;
       const phase = sim.region && sim.region.phase;
-      this.elDay.textContent = `${season ? season.icon : ''}${phase ? phase.icon : ''} Día ${sim.day}`;
+      this.elDay.textContent = `Día ${sim.day}`;
       if (season && phase) {
         this.elDay.title = `${season.name} · ${phase.name} · Inflación ${sim.region.annualInflation}% anual`;
       }
     }
 
-    // 3. Actualizar Redes de Servicios Básicos (Electricidad y Agua)
+    // 3. Luz, agua y comida en una sola cifra: la que va más justa. Usa el mismo umbral que el consejero.
     if (this.elQuickUtilityStatus) {
-      if (sim.hasPowerOutage && sim.hasWaterShortage) {
-        this.elQuickUtilityStatus.textContent = 'Crisis ⚠️';
-        this.elQuickUtilityStatus.className = 'text-danger';
-      } else if (sim.hasPowerOutage) {
-        this.elQuickUtilityStatus.textContent = 'Apagón ⚡';
-        this.elQuickUtilityStatus.className = 'text-danger';
-      } else if (sim.hasWaterShortage) {
-        this.elQuickUtilityStatus.textContent = 'Sin Agua 💧';
-        this.elQuickUtilityStatus.className = 'text-danger';
-      } else {
-        this.elQuickUtilityStatus.textContent = '100% OK';
-        this.elQuickUtilityStatus.className = 'text-positive';
-      }
+      const uses = [['⚡', sim.powerDemand, sim.powerSupply], ['💧', sim.waterDemand, sim.waterSupply], ['🌾', sim.population, sim.foodCapacity || 0]]
+        .map(([icon, need, have]) => ({ icon, use: have > 0 ? need / have : need > 0 ? 9 : 0 }))
+        .sort((a, b) => b.use - a.use);
+      const { icon, use } = uses[0];
+      this.elQuickUtilityStatus.textContent = use > 1 ? `Falta ${icon}` : use >= 0.85 ? `${icon} ${Math.round(use * 100)}%` : 'OK';
+      document.getElementById('quick-utility-icons').hidden = use >= 0.85; // ya sale el icono de lo que va justo
+      this.elQuickUtilityStatus.className = use > 1 ? 'text-danger' : use >= 0.85 ? 'text-warning' : 'text-positive';
     }
 
     // Banner de advertencia de desastre o servicios
     this.updateDisasterBanner(sim.disasters, sim);
     if (this.threatPanel) this.threatPanel.refresh();
     if (this.crisisPanel) this.crisisPanel.refresh();
+    this.checkRecovery(sim);
     if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats);
   }
 
@@ -1047,8 +1126,20 @@ export class UIManager {
     if (!this.elTitleScreen) return;
     this.updateTitleScreen();
     this.elTitleScreen.classList.remove('hidden');
+    this._titleScene(true);
     this.closeModals();
     this.game.setSpeed(0);
+  }
+
+  /** Enciende o apaga la portada animada; si algo falla, el menú funciona igual sobre el mar. */
+  _titleScene(on) {
+    try {
+      const canvas = document.getElementById('title-scene');
+      if (on && !this.titleScene && canvas) this.titleScene = new TitleScene(canvas);
+      if (this.titleScene) this.titleScene[on ? 'start' : 'stop']();
+    } catch (err) {
+      this.titleScene = null;
+    }
   }
 
   isTitleOpen() {
@@ -1074,6 +1165,7 @@ export class UIManager {
   hideTitleScreen() {
     if (!this.elTitleScreen) return;
     this.elTitleScreen.classList.add('hidden');
+    this._titleScene(false);
     this.game.setSpeed(this.game.playSpeed || 1);
     if (this.crisisPanel) this.crisisPanel.refresh();
   }
@@ -1089,7 +1181,7 @@ export class UIManager {
       const timeStr = timeAgo ? ` • ${timeAgo}` : '';
       const sFunds = summary.stateFunds !== undefined ? summary.stateFunds : summary.funds;
       const cFunds = summary.corporateFunds !== undefined ? summary.corporateFunds : 0;
-      this.elTitleContinueDetails.textContent = `Día ${summary.day} • ${summary.population} hab. • 🏛️ $${Math.round(sFunds).toLocaleString()} • 💼 $${Math.round(cFunds).toLocaleString()}${timeStr}`;
+      this.elTitleContinueDetails.textContent = `Día ${summary.day} • ${summary.population} hab. • 🏛️ ${money(sFunds)} • 💼 ${money(cFunds)}${timeStr}`;
     } else {
       this.elBtnMenuContinue.classList.add('disabled');
       this.elTitleContinueDetails.textContent = this.game.storage.hasLegacySave()
@@ -1120,8 +1212,7 @@ export class UIManager {
       return;
     }
     if (modalId === 'economy' && this.financeHub) {
-      const tabMap = { public_works: 'works' };
-      this.financeHub.open(tabMap[this.currentEcoTab] || this.currentEcoTab || 'state');
+      this.financeHub.open(this.currentEcoTab || 'state');
       return;
     }
     this.closeModals();
@@ -1138,7 +1229,7 @@ export class UIManager {
     }
   }
 
-  /** Días hasta el inspector sobre el botón Fiscalización (en rojo los últimos 3). */
+  /** Días hasta el inspector sobre el botón Gestión (en rojo los últimos 3). */
   updateInspectionBadge() {
     const badge = document.getElementById('inspection-badge');
     const sim = this.game.simulation;
@@ -1166,7 +1257,7 @@ export class UIManager {
 
   /** Todas las pantallas completas (solo puede haber una abierta a la vez). */
   allHubs() {
-    return [this.financeHub, this.cityHub, this.managementHub, this.settingsHub, this.inspectionHub, this.missionsHub]
+    return [this.financeHub, this.cityHub, this.managementHub, this.settingsHub, this.missionsHub]
       .filter(Boolean);
   }
 
@@ -1196,6 +1287,10 @@ export class UIManager {
 
   showToast(message) {
     if (!this.elToastContainer) return;
+    // Como mucho tres avisos a la vez, y ninguno repetido: si llegan muchos juntos, quedan los últimos
+    const shown = [...this.elToastContainer.children];
+    shown.filter((t) => t.textContent === message).forEach((t) => t.remove());
+    [...this.elToastContainer.children].slice(0, -2).forEach((t) => t.remove());
     const toast = document.createElement('div');
     toast.className = 'game-toast';
     toast.textContent = message;

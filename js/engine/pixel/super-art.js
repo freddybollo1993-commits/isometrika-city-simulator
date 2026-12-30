@@ -15,12 +15,15 @@
  */
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { createDressing } from './dress-kit.js';
+import { SHADED } from './light-kit.js';
+import { superSlots, SLOT } from './parking-plan.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, BIN, SOIL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
 
 export const SUPER_LOT_DESIGNS = ['Aparcamiento con setos', 'Isla arbolada', 'Parada de autobús', 'Centro de jardinería'];
 const SUPER_NAMES = ['SUPER', 'FRESCO', 'PLUS'];
 const SUPER_WHITE = ['#f8fafc', '#e2e8f0', '#cbd5e1'];
-const GOODS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#e2e8f0', '#a855f7'].map(hex);
+const GOODS = ['#cf7a66', '#dcab63', '#86a97e', '#7f9dba', '#e8dfcf', '#c98f8a'].map(hex);
 
 /**
  * @param {object} o
@@ -86,6 +89,8 @@ export function renderSupermarket(o) {
   const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
   const { uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop } = kit;
 
+  const dock = createDressing({ kit, body, ground, front, S, seed, look, night, lit }).yard;
+
   const lat = (a) => (front === 'u' ? L1 - a / 16 : L0 + a / 16); // lateral a «a» px del borde de la fachada
   const aF = (u, v) => (front === 'u' ? (L1 - v) * 16 : (u - L0) * 16);
   const aS = (u, v) => ((front === 'u' ? u : v) - F0) * 16;
@@ -108,19 +113,18 @@ export function renderSupermarket(o) {
   // Acera con bordillo y la entrada de coches que la cruza
   fl(sidewalkF, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
-  fl(sidewalkF, w, 1.7, 2.5, asphalt);
+  kit.apron();
 
   // Plazas: líneas de separación, línea de fondo y plazas reservadas cerca de la puerta
   const white = paint(WHITE.light);
-  const slots = [];
+  const slots = superSlots(level, lotDesign, front);
   const rows = tier2 ? [rowA, rowB] : [rowA];
   rows.forEach(([f0, f1], r) => {
-    for (let l = parkL0 + 0.07; l + 0.33 <= 3.9; l += 0.33) {
-      if (r === 0 && Math.abs(l + 0.165 - doorL) < 0.3) continue; // paso de peatones frente a la puerta
-      if (r === 1 && l < 2.5 && l + 0.33 > 1.7) continue; // la entrada de coches
+    for (let l = parkL0 + 0.07; l + SLOT <= 3.9; l += SLOT) {
+      if (r === 0 && Math.abs(l + SLOT / 2 - doorL) < 0.3) continue; // paso de peatones frente a la puerta
+      if (r === 1 && l < 2.5 && l + SLOT > 1.7) continue; // la entrada de coches
       fl(f0, f1, l - 0.012, l + 0.012, white);
-      fl(f0, f1, l + 0.318, l + 0.342, white);
-      slots.push({ f: (f0 + f1) / 2, l: l + 0.165, r });
+      fl(f0, f1, l + SLOT - 0.012, l + SLOT + 0.012, white);
     }
     const edge = r === 0 ? f1 - 0.02 : f0;
     fl(edge, edge + 0.02, parkL0 + 0.05, 3.9, white);
@@ -133,7 +137,7 @@ export function renderSupermarket(o) {
   });
   // Paso de cebra de la puerta al aparcamiento
   fl(walkF, rowB[0] - 0.02, doorL - 0.16, doorL + 0.16, (u, v, z, x, y) => (snowAt(x, y, 0.5) ? SNOW.light : (fOf(u, v) * 9) % 1 < 0.5 ? WHITE.light : ASPHALT.mid));
-  // Flechas del pasillo (sentido único)
+  // Flechas del pasillo: las dos señalan la salida
   const arrow = (fc, lc, dir) => {
     fl(fc - 0.025, fc + 0.025, lc - 0.22, lc + 0.22, white);
     for (let i = 0; i < 4; i++) {
@@ -144,7 +148,7 @@ export function renderSupermarket(o) {
   };
   const aisleF = (rowA[1] + rowB[0]) / 2;
   arrow(aisleF, parkL0 + 0.6, 1);
-  arrow(aisleF, 3.3, 1);
+  arrow(aisleF, 3.3, -1);
   // Acera delante de la tienda y franja amarilla del muelle
   fl(F1, walkF, L0, L1 + 0.04, pave(PAVE, (u, v) => (lOf(u, v) * 4) % 1 < 0.05, 0.9));
   fl(F0 + 0.05, F1, L1 + 0.02, L1 + 0.07, paint(hex('#eab308')));
@@ -166,6 +170,11 @@ export function renderSupermarket(o) {
   slots.forEach((s, i) => {
     if (hash01(seed, i, 61) < occ) kit.car(s.f, s.l, carColor(i));
   });
+  // Muelle: contenedor, palés y carretilla
+  dock.skip(0.3, L1 + 0.75);
+  dock.drums(0.3, L1 + 0.35, 2, '#2f855a');
+  if (lit && !night) dock.forklift(1.0, L1 + 0.5);
+  if (!tier2) dock.rack(0.75, Math.min(3.75, L1 + 1.15), 0.2);
   // Farolas del aparcamiento
   kit.lamp(aisleF, parkL0 + 0.05, 16);
   if (tier2) kit.lamp(aisleF, 3.9, 16);
@@ -283,8 +292,10 @@ export function renderSupermarket(o) {
     const lz = z - z0;
     const rowH = hd ? 2 : 3;
     const row = Math.floor((lz - 1) / rowH);
-    if (lz > 1 && (lz - 1) % rowH < (hd ? 0.9 : 1) && hash01(Math.floor(a * (hd ? 2 : 1)), row, seed + 77) < 0.75) {
-      return GOODS[Math.floor(hash01(Math.floor(a * (hd ? 2 : 1)), row, seed + 78) * GOODS.length)];
+    // estanterías: cada tramo lleva un solo género, para que de lejos se lean baldas y no confeti
+    if (lz > 1 && row % 2 === 0 && row < 4 && (lz - 1) % rowH < 1.4 && hash01(Math.floor(a), row, seed + 77) < 0.86) {
+      const c = GOODS[Math.floor(hash01(Math.floor(a / 4), row, seed + 78) * GOODS.length)];
+      return (lz - 1) % rowH < 0.35 ? shade(c, 0.6) : Math.floor(a * 2) % 2 ? c : shade(c, 0.88);
     }
     if (night) return lit ? glassLit[lz < (z1 - z0) / 2 ? 1 : 0] : glassOff[0];
     if ((a + z) % 9 < (hd ? 0.7 : 1)) return hex('#ffffff');
@@ -325,7 +336,7 @@ export function renderSupermarket(o) {
   const roofTone = (u, v, z, x, y) => {
     const f = fOf(u, v);
     const l = lOf(u, v);
-    let col = hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255];
+    let col = hash01(x, y, seed + 82) < 0.08 ? [176, 184, 196, 255] : [160, 169, 182, 255];
     if (f > F0 + 0.4 && f < F0 + 0.75) {
       for (const sl of skylights) {
         if (Math.abs(l - sl) < 0.13) {
@@ -350,18 +361,17 @@ export function renderSupermarket(o) {
   box(F0, F1, L0, L0 + 0.05, wallH, wallH + 1.5, rim, rimFn);
 
   // Climatización en la azotea
-  const hvac = (f, l) => {
-    box(f - 0.13, f + 0.13, l - 0.17, l + 0.17, wallH, wallH + 4, STEEL, {
-      top: (u, v, z, x, y) => {
-        if (snowAt(x, y, 1.1, 7)) return SNOW.light;
-        const dl = lOf(u, v) - l;
-        const ring = Math.abs(Math.hypot((fOf(u, v) - f) * 1.6, Math.abs(dl) - 0.08) - 0.06) < 0.02;
-        return ring ? STEEL.dark : STEEL.light;
-      },
-    });
-  };
-  hvac(F1 - 0.45, L1 - 0.4);
-  if (tier2) hvac(F1 - 0.45, L1 - 0.85);
+  const { roof, onRoof } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+  onRoof(tier3 ? [roof.chiller(F1 - 0.45, L1 - 0.45, wallH, 2), roof.vent(F0 + 0.3, L1 - 0.3, wallH)] : [
+    roof.hut(F0 + 0.3, L0 + 0.28, wallH, walls[0]),
+    ...skylights.map((l) => roof.skylight(F0 + 0.575, l, wallH, 0.15, 0.13)),
+    roof.chiller(F1 - 0.42, L1 - 0.42, wallH, 2),
+    tier2 && roof.chiller(F1 - 0.42, L1 - 1.05, wallH, 2),
+    roof.duct(F1 - 0.42, L0 + 0.75, F1 - 0.42, L1 - (tier2 ? 1.5 : 0.85), wallH),
+    roof.duct(F1 - 0.42, L0 + 0.75, F0 + 0.85, L0 + 0.75, wallH),
+    roof.vent(F1 - 0.2, L0 + 0.3, wallH),
+    roof.vent(F1 - 0.35, L0 + 0.3, wallH, 5),
+  ]);
 
   // Nivel 3: planta de cristal sobre parte de la nave, con placas solares
   if (tier3) {
@@ -372,10 +382,10 @@ export function renderSupermarket(o) {
     const curtain = (dark) => (u, v, z, x, y) => {
       const a = (dark ? fOf(u, v) - uf0 : (front === 'u' ? ul1 - v : u - ul0)) * 16;
       const zz = z - wallH;
-      if (zz % 6 < 0.7 || a % 3 < (hd ? 0.45 : 0.8)) return dark ? STEEL.mid : STEEL.light;
+      if (zz % 6 < 0.7 || a % 3 < (hd ? 0.45 : 0.8)) return (front === 'u') !== dark ? STEEL.mid : STEEL.light;
       const g = night ? (lit && hash01(Math.floor(a / 3), Math.floor(zz / 6), seed + 79) < 0.8 ? glassLit : glassOff) : glassDay;
       const col = zz % 6 < 3 ? g[1] : g[0];
-      return dark ? shade(col, 0.85) : col;
+      return !night && (front === 'u') !== dark ? shade(col, SHADED) : col;
     };
     const solar = ramp('#1e3a8a');
     frontBox(uf0, uf1, ul0, ul1, wallH, wallH + upperH, rampL, {
@@ -386,7 +396,7 @@ export function renderSupermarket(o) {
         const f = fOf(u, v);
         const l = lOf(u, v);
         const inPanel = f > uf0 + 0.08 && f < uf1 - 0.08 && l > ul0 + 0.08 && l < ul1 - 0.08;
-        if (!inPanel) return [196, 202, 211, 255];
+        if (!inPanel) return [160, 169, 182, 255];
         return ((f * 6) % 1 < 0.08 || (l * 5) % 1 < 0.06) ? solar.light : solar.mid;
       },
     });
@@ -442,7 +452,7 @@ export function renderSupermarket(o) {
   if (night && lit) lightPool(F1 + 0.45, doorL, 26, 0.32);
 
   // Cerrado: cinta de clausura en la fachada; sin servicio: se apaga el color
-  if (o.closed) {
+  if (o.closed && !o.shut) {
     const [x0, y0] = at(F1, lat(1), 7);
     const [x1, y1] = at(F1, lat(Wf - 1), 7);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

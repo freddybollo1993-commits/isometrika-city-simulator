@@ -36,7 +36,7 @@ export class ResearchManager {
     if (this.points < tech.costRP) {
       return {
         success: false,
-        reason: `Puntos insuficientes. Requiere ${tech.costRP} RP (disponibles: ${Math.floor(this.points)} RP)`,
+        reason: `Faltan ${Math.ceil(tech.costRP - this.points)} puntos de ciencia`,
       };
     }
 

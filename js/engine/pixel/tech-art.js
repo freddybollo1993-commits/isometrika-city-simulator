@@ -75,6 +75,7 @@ export function renderTech(o) {
   fl(2.25, 2.45, 0.3, 3.7, path); // paseo transversal
   fl(3.74, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(w - 0.05, w, 0, w, () => hex('#e9edf2'));
+  kit.apron();
   // Aparcamiento con cargadores eléctricos
   const parkL = lotDesign === 3 ? [2.0, 3.9] : [2.75, 3.9];
   fl(2.95, 3.65, parkL[0], parkL[1], pave(ASPHALT, null, 0.6));
@@ -110,7 +111,7 @@ export function renderTech(o) {
     if (ledOn) lightPool(f, l, 12, 0.3);
   };
   slimLamp(3.7, 0.15);
-  slimLamp(3.7, 2.0);
+  slimLamp(3.7, lotDesign === 3 ? 1.85 : 2.0);
   slimLamp(2.35, 3.8);
   // Barrera de seguridad en la entrada
   prop(3.72, 1.3, () => {
@@ -122,8 +123,8 @@ export function renderTech(o) {
   // Coches eléctricos y postes de carga
   let ci = 0;
   for (let l = parkL[0] + 0.21; l < parkL[1] - 0.1; l += 0.32) {
-    prop(3.58, l, () => box(3.55, 3.61, l - 0.03, l + 0.03, 0, 5, ramp('#16a34a'), { top: () => ramp('#86efac').mid }));
-    if (hash01(seed, ci, 66) < (night ? 0.3 : 0.7)) kit.car(3.22, l, CAR_COLORS[Math.floor(hash01(seed, ci, 67) * CAR_COLORS.length)]);
+    prop(2.93, l, () => box(2.9, 2.96, l - 0.03, l + 0.03, 0, 5, ramp('#16a34a'), { top: () => ramp('#86efac').mid }));
+    if (hash01(seed, ci, 66) < (night ? 0.3 : 0.7)) kit.car(3.29, l, CAR_COLORS[Math.floor(hash01(seed, ci, 67) * CAR_COLORS.length)]);
     ci++;
   }
   kit.bikeRack(2.15, 2.05);
@@ -168,7 +169,7 @@ export function renderTech(o) {
     }
     if (z >= top - 1.2) col = ledOn ? led : rp.light; // tira de LED en la cornisa
     if (wear >= 50 && hash01(Math.floor(a / 2), Math.floor(z / 2), seed + 61) < (wear >= 75 ? 0.05 : 0.025)) col = shade(col, 0.7);
-    return dark ? shade(col, 0.88) : col;
+    return !night && (front === 'u') !== dark ? shade(col, 0.88) : col;
   };
   /** Muro cortina completo (planta en voladizo, torre). */
   body.panes = glass; // cristal propio de cada laboratorio, para el paso de luz
@@ -181,12 +182,12 @@ export function renderTech(o) {
     else col = glass[(z % 6) < 2.5 ? 1 : 0];
     if (!night && S < 4 && ((a + z * 0.8) % 10) < (hd ? 0.7 : 1.1)) col = hex('#ffffff');
     if (z >= top - 1) col = ledOn ? led : pT.light;
-    return dark ? shade(col, 0.88) : col;
+    return !night && (front === 'u') !== dark ? shade(col, 0.88) : col;
   };
   const roof = (garden) => (u, v, z, x, y) => {
     if (snowAt(x, y, 1.15, 7)) return SNOW.light;
     if (garden) return hash01(x, y, seed + 58) < 0.25 ? ramp('#3f8f4f').light : ramp('#4ba35d').mid;
-    return hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255];
+    return hash01(x, y, seed + 82) < 0.08 ? [176, 184, 196, 255] : [160, 169, 182, 255];
   };
   const blockFns = (l0, l1, f0, top, kindFn) => ({
     front: (u, v, z) => kindFn((front === 'u' ? l1 - v : u - l0) * 16, z, top, false),
@@ -300,7 +301,7 @@ export function renderTech(o) {
   kit.drawProps((k) => k >= centerKey);
   if (ledOn) lightPool(A[1] + 0.5, 1.5, 22, 0.3);
 
-  if (o.closed) {
+  if (o.closed && !o.shut) {
     const [x0, y0] = at(A[1], A[2] + 0.2, 5);
     const [x1, y1] = at(A[1], A[3] - 0.2, 5);
     body.line(x0, y0, x1, y1, hex('#f2c230'));

@@ -222,6 +222,12 @@ export class DemandSystem {
     return Math.min(25 * mult, total);
   }
 
+  /** Los plazos de lo que está pendiente vuelven a empezar hoy (rescate de la ciudad). */
+  restartDeadlines(day) {
+    for (const st of Object.values(this.state)) if (st.since !== null) st.since = day;
+    this.update(day);
+  }
+
   serialize() {
     return { state: this.state };
   }
