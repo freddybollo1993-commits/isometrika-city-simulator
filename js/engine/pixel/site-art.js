@@ -15,7 +15,8 @@
  * operarios ni focos si la obra está parada.
  */
 
-import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { PixelCanvas, hex, shade, ramp, hash01, stage as scene } from './pixel-canvas.js';
+import { castActor } from './life-kit.js';
 import { createLotKit, SNOW, STEEL, WOOD } from './lot-kit.js';
 
 export const SITE_STAGES = 8;
@@ -146,6 +147,7 @@ export function renderSite(o, renderInner) {
   const worker = (u, v, z = 0, k = 0) => {
     if (idle) return;
     const [x, y] = P(u, v, z);
+    if (scene.on) { castActor(body, x, y, { seed: k % 9, shirt: k % 2 ? '#d3e04a' : '#f07a1f', hat: k % 3 === 2 ? '#f3f5f8' : '#f6c62c', vest: true, shade: z === 0 }); return; }
     body.rect(x, y - 1, 1, 1, JEANS);
     body.rect(x, y - 3, 1, 2, k % 2 ? hex('#facc15') : VEST);
     body.set(x, y - 4, SKIN);

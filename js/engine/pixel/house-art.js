@@ -13,7 +13,7 @@
  * hojas y césped graduales según seasonLook).
  */
 
-import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { PixelCanvas, hex, mix, shade, ramp, hash01, stage, atDepth } from './pixel-canvas.js';
 import { drawWildTree } from './trees-hd.js';
 import { foliage, trunk, parkedCar, parasolTop } from './detail-kit.js';
 import { createDiorama } from './diorama-kit.js';
@@ -597,7 +597,8 @@ export function renderHouse(o) {
   // El orden de pintura del volumen: objetos que quedan detrás de la casa, la casa y los de delante
   const centerKey = c * 2;
   props.sort((p, q) => p.k - q.k);
-  props.filter((p) => p.k < centerKey).forEach((p) => p.draw());
+  if (stage.on) stage.doors.push(uv(A1 + 0.14, c));
+  props.filter((p) => p.k < centerKey).forEach((p) => atDepth(p.k, p.draw));
 
   // Paredes: cara izquierda (v = A1) y derecha (u = A1)
   body.surface([[A0, A1, 0], [A1, A1, 0], [A1, A1, wallH], [A0, A1, wallH]], wallShader('L'));
@@ -906,7 +907,7 @@ export function renderHouse(o) {
     edge([A1, A1, 0], [A1, A0, 0]);
   }
 
-  props.filter((p) => p.k >= centerKey).forEach((p) => p.draw());
+  props.filter((p) => p.k >= centerKey).forEach((p) => atDepth(p.k, p.draw));
 
   // Estados globales del volumen
   if (o.suspended) {

@@ -10,7 +10,7 @@
  * - Vehículos de emergencia (patrulla, autobomba, autoescala, ambulancia, helicóptero) con sus luces.
  */
 
-import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { PixelCanvas, hex, shade, ramp, hash01, stage } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
 import { createDiorama } from './diorama-kit.js';
 import { WHITE, STEEL, SNOW } from './lot-kit.js';
@@ -191,14 +191,23 @@ export function createCivicKit(kit, o, c) {
     }
     return hash01(x, y, seed + 82) < 0.08 ? shade(rc.mid, 1.05) : rc.mid;
   };
-  const block = (B) => frontBox(B.F0, B.F1, B.L0, B.L1, B.z0 || 0, B.h, B.wall, { front: facade(B, 'front'), side: facade(B, 'side'), top: roof(B) });
+  const block = (B) => {
+    // las puertas de personas, para que los vecinos entren y salgan por ellas
+    if (stage.on) for (const ft of B.feats || []) {
+      if (!ft.draw || !ft.draw.door || (ft.z0 || 0) > 1 || B.z0) continue;
+      const m = (ft.p0 + ft.p1) / 2;
+      stage.doors.push(ft.face === 'side' ? kit.uv(m, B.L1 + 0.1) : kit.uv(B.F1 + 0.1, m));
+    }
+    paintBlock(B);
+  };
+  const paintBlock = (B) => frontBox(B.F0, B.F1, B.L0, B.L1, B.z0 || 0, B.h, B.wall, { front: facade(B, 'front'), side: facade(B, 'side'), top: roof(B) });
 
   // Huecos habituales
-  const gdoor = (frameRp = STEEL) => (p, z, dk, ft) => {
+  const gdoor = (frameRp = STEEL) => Object.assign((p, z, dk, ft) => {
     const e = Math.min(p - ft.p0, ft.p1 - p) * 16;
     if (e < 0.6 || z > ft.z1 - 0.5 || Math.abs(p - (ft.p0 + ft.p1) / 2) * 16 < 0.3) return dk ? frameRp.dark : frameRp.mid;
     return glassAt(z > 2.5 ? 0 : 1);
-  };
+  }, { door: true });
   /** Portón de vehículos: abierto de día (se ve el interior iluminado), cerrado de noche o si está cerrado. */
   const garage = (rp, open) => (p, z, dk, ft) => {
     const e = Math.min(p - ft.p0, ft.p1 - p) * 16;
@@ -533,6 +542,10 @@ export function createCivicKit(kit, o, c) {
   };
   /** Pista deportiva pintada en el suelo: baloncesto (terracota) o fútbol (césped). */
   const court = (f0, f1, l0, l1, type = 'basket') => {
+    if (stage.on) {
+      const [a, b] = [kit.uv(f0, l0), kit.uv(f1, l1)];
+      stage.courts.push([Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1]), type]);
+    }
     kit.fl(f0, f1, l0, l1, (u, v, z, x, y) => {
       if (snowAt(x, y, 0.9)) return SNOW.light;
       const f = fOf(u, v);

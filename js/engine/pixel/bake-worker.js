@@ -39,7 +39,11 @@ self.onmessage = (e) => {
     const body = layer(out.body);
     const ground = layer(out.ground);
     const comp = layer(out.comp);
-    self.postMessage({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints }, [body.buf, ground.buf, comp.buf]);
+    const { life } = out; // vecinos vivos del edificio (life-kit.js)
+    const moved = [body.buf, ground.buf, comp.buf];
+    if (life) moved.push(life.nav.buffer);
+    if (life && life.dep) moved.push(life.dep.buffer);
+    self.postMessage({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints, life }, moved);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message ? err.message : err) });
   }

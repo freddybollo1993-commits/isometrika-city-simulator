@@ -120,6 +120,20 @@ function makeInverse(verts, ox, oy) {
 // Lienzo
 // ---------------------------------------------------------------------------
 
+/**
+ * Escena con vecinos vivos (life-kit.js): `tick` numera a cada persona apuntada y `key` es la profundidad
+ * del objeto que se está pintando.
+ */
+export const stage = { on: false, mute: false, tick: 1, key: 0, actors: [], doors: [], courts: [] };
+
+/** Pinta con la profundidad `key` (u + v) para todo lo que no sea una cara plana. */
+export function atDepth(key, draw) {
+  const old = stage.key;
+  stage.key = key;
+  draw();
+  stage.key = old;
+}
+
 export class PixelCanvas {
   /**
    * @param {number} width  ancho lógico
@@ -147,6 +161,14 @@ export class PixelCanvas {
   track() {
     this.geo = new Float32Array(this.pw * this.ph * 4);
     this.casters = [];
+    this.trackLife();
+  }
+
+  /** Apunta también cuándo y a qué profundidad se pinta cada píxel, si la escena tiene vecinos vivos. */
+  trackLife() {
+    if (!stage.on || this.tick) return;
+    this.tick = new Uint16Array(this.pw * this.ph);
+    this.dep = new Float32Array(this.pw * this.ph);
   }
 
   /** Píxel real (sin escalar). */
@@ -154,6 +176,10 @@ export class PixelCanvas {
     if (px < 0 || py < 0 || px >= this.pw || py >= this.ph) return;
     const i = (py * this.pw + px) * 4;
     if (this.geo) this.geo[i + 3] = 0;
+    if (this.tick) {
+      this.tick[i >> 2] = stage.tick;
+      if (stage.key) this.dep[i >> 2] = stage.key;
+    }
     this.data[i] = c[0];
     this.data[i + 1] = c[1];
     this.data[i + 2] = c[2];
@@ -270,6 +296,7 @@ export class PixelCanvas {
         const c = fn(p.u, p.v, p.z, px, py);
         if (!c) continue;
         this.setPhys(px, py, c);
+        if (this.tick && px >= 0 && py >= 0 && px < this.pw && py < this.ph) this.dep[py * this.pw + px] = p.u + p.v;
         if (geo && px >= 0 && py >= 0 && px < this.pw && py < this.ph) {
           const i = (py * this.pw + px) * 4;
           geo[i] = p.u;
@@ -301,6 +328,8 @@ export class PixelCanvas {
   /** Contorno interior más oscuro (tintado, nunca negro) de 1 píxel real en el borde de la silueta. */
   outline(factor = 0.6) {
     const edge = [];
+    const { tick } = this;
+    this.tick = null; // el contorno no cambia qué está delante
     for (let y = 0; y < this.ph; y++) {
       for (let x = 0; x < this.pw; x++) {
         if (!this.isOpaquePhys(x, y)) continue;
@@ -308,6 +337,7 @@ export class PixelCanvas {
       }
     }
     for (const [x, y] of edge) this.setPhys(x, y, shade(this.getPhys(x, y), factor));
+    this.tick = tick;
   }
 
   /**

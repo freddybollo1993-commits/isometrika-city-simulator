@@ -8,7 +8,7 @@
  * la fachada; `uv` las traduce a (u, v) según qué cara del edificio mira a la calle.
  */
 
-import { hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { hex, mix, shade, ramp, hash01, atDepth } from './pixel-canvas.js';
 import { foliage, trunk, parkedCar, streetLamp, slats } from './detail-kit.js';
 import { toneRamp } from './hi-bit.js';
 import { grassAt, grassTones, plot, snowOnPixel } from './ground-hd.js';
@@ -73,6 +73,7 @@ export function createLotKit(c) {
     body.finish = richBox;
     body.track();
   }
+  body.trackLife();
   const tones = rich ? grassTones(lawn) : null;
 
   const pave = (rp, joint, k = 0.85) => (u, v, z, x, y) => {
@@ -124,7 +125,7 @@ export function createLotKit(c) {
   // Objetos del lote: se ordenan por profundidad (u + v) y se dibujan antes o después del edificio
   const props = [];
   const prop = (f, l, draw) => { const [u, v] = uv(f, l); props.push({ k: u + v, draw }); };
-  const drawProps = (pred) => props.filter((p) => pred(p.k)).sort((p, q) => p.k - q.k).forEach((p) => p.draw());
+  const drawProps = (pred) => props.filter((p) => pred(p.k)).sort((p, q) => p.k - q.k).forEach((p) => atDepth(p.k, p.draw));
 
   // Clientela: solo de cerca, con el local abierto y sin nevada fuerte
   const dio = rich ? createDiorama(ground, body) : null;

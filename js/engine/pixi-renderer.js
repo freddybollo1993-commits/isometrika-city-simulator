@@ -18,6 +18,7 @@ import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { TerrainHD } from './terrain-hd.js';
 import { AmbientLife } from './ambient-life.js';
+import { CityLife } from './city-life.js';
 import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
@@ -154,6 +155,7 @@ export class PixiRenderer {
     this.particleLayer = new Container();
     this.ambientLayer = new Container();
     this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture });
+    this.cityLife = new CityLife(this.objectLayer, { Sprite, Texture }); // vecinos de cada edificio, ordenados con ellos
     this.floodLayer = new Container(); // agua turbia de las inundaciones
     this.fxLayer = new Container(); // llamas de los incendios
     this.hazardLayer = new Container(); // lodo de las zonas contaminadas, sobre el suelo y bajo los edificios
@@ -363,11 +365,14 @@ export class PixiRenderer {
   }
 
   _pixelJob(building, def, dayProgress) {
-    return pixelJob(building, def, dayProgress, this.qLook, this.detailS);
+    const job = pixelJob(building, def, dayProgress, this.qLook, this.detailS);
+    // de cerca, las personas llegan aparte de la imagen y las mueve city-life.js
+    if (this.detailS >= 4) job.params.live = { w: building.w || building.size || def.size || 1, h: building.h || building.size || def.size || 1 };
+    return job;
   }
 
   /** Entrada de caché a partir de las tres capas ya dibujadas (lienzos). */
-  _makePixelEntry(layers, ox, oy, S, emitters, glints = []) {
+  _makePixelEntry(layers, ox, oy, S, emitters, glints = [], life = null) {
     const tex = (src) => {
       const t = Texture.from(src);
       t.source.scaleMode = 'nearest'; // píxeles nítidos
@@ -384,6 +389,7 @@ export class PixiRenderer {
       pixel: true,
       emitters: emitters.map((e) => ({ x: e.x, y: e.y, color: '120, 113, 108', size: 1.6 })),
       glints: glints || [],
+      life: life || null,
       lastUsed: this.frame,
     };
   }
@@ -393,7 +399,7 @@ export class PixiRenderer {
     const out = renderPixelJob(this._pixelJob(building, def, dayProgress));
     return this._makePixelEntry(
       { body: out.body.toCanvas(), ground: out.ground.toCanvas(), comp: out.comp.toCanvas() },
-      out.ox, out.oy, out.S, out.emitters, out.glints,
+      out.ox, out.oy, out.S, out.emitters, out.glints, out.life,
     );
   }
 
@@ -485,7 +491,7 @@ export class PixiRenderer {
       else this.agentCache.set(sig, e);
       return;
     }
-    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints);
+    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints, msg.life);
     entry.bytes = this._entryBytes(entry);
     this.cacheBytes += entry.bytes;
     this.textureCache.set(sig, entry);
@@ -1358,6 +1364,7 @@ export class PixiRenderer {
     this._drawEffects();
     this._drawGhost(grid, ghostState);
     this._drawVehicles(grid, dayProgress);
+    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, [...this.creatures.actors.values()]);
     this._drawCreatures(grid, dayProgress);
     this._updateParticles();
     this._updateAmbient(camera, dayProgress);

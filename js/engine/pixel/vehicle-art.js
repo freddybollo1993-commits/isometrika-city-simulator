@@ -16,6 +16,8 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { drawFigure, FIG } from './people-art.js';
+import { toneRamp } from './hi-bit.js';
 import { renderCarModel, MODELS } from './car-model.js';
 
 // sentido de marcha: 0 = +u (abajo a la derecha), 1 = +v (abajo a la izquierda), 2 = −u, 3 = −v
@@ -353,6 +355,80 @@ const PANTS = ['#1e293b', '#334155', '#1e3a8a', '#44403c'];
 const COAT = ['#14532d', '#1e3a8a', '#7f1d1d', '#3f3f46', '#78350f'];
 const SCARF = ['#ef4444', '#f59e0b', '#22c55e', '#e11d48'];
 
+/** De cerca, el peatón es la misma figura detallada que la gente de los edificios. */
+function walkerHD({ type, seed = 0, frame = 0, dir, style = 0 }, S) {
+  const [W, H, OX, OY] = [18, 14, 9, 12];
+  const pc = new PixelCanvas(W, H, OX, OY, S);
+  const back = !(dir === 0 || dir === 1 || dir === undefined);
+  const mirror = dir === 1 || dir === 2;
+  const own = Math.floor(hash01(seed, type.length, 17) * 60);
+  const pick1 = (list, k) => list[Math.floor(hash01(seed, k, 5) * list.length) % list.length];
+  const look = {
+    seed: own, back, shirt: pick1(style === 1 ? COAT : TOPS, 3), pants: pick1(PANTS, 4), warm: style === 1,
+    child: type === 'child', old: type === 'elder', hold: style === 2,
+  };
+  if (type === 'man') look.fem = false;
+  if (type === 'woman') look.fem = true;
+  if (type === 'woman' && style !== 2 && seed % 2) look.carry = 'bag';
+  if (type === 'child') look.pack = '#d9542c';
+  if (style === 1 && seed % 2) look.hat = '#c0392b';
+  const f = frame % WALK_FRAMES;
+  const w = W * S;
+  const g = drawFigure(look, 'walk6', f, w);
+  const cx = w >> 1;
+  const foot = FIG.FOOT;
+  if (type === 'elder') { // bastón
+    g.line(cx + 9, foot - 13, cx + 9 + (f % 3 === 0 ? 1 : 0), foot - 1, hex('#7a4a2a'));
+    g.rect(cx + 7, foot - 14, 3, 1, hex('#5b3520'));
+  }
+  if (type === 'dog') dogOn(g, cx + 14, foot + (back ? -6 : 1), f, seed);
+  if (style === 2) { // paraguas
+    const t = toneRamp(hex(pick1(['#d9542c', '#2f6fd0', '#e8a22c', '#334155', '#c2447c'], 9)));
+    g.line(cx + 6, 4, cx + 6, foot - (look.child ? 12 : 17), hex('#5b6472'));
+    for (let y = 0; y < 7; y++) {
+      const r = Math.round(Math.sqrt(1 - ((7 - y) / 8) ** 2) * 12);
+      for (let x = -r; x <= r; x++) g.set(cx + 1 + x, 3 + y, t[(x + 20) % 6 === 0 ? 1 : x < -r * 0.3 ? 3 : x > r * 0.45 ? 1 : 2]);
+    }
+    for (let x = -11; x <= 11; x += 4) g.rect(cx + x, 10, 2, 1, t[1]);
+    g.rect(cx + 1, 2, 1, 1, t[4]);
+  }
+  g.ink();
+  const x0 = 0;
+  const y0 = OY * S - foot;
+  const rx = type === 'child' ? 6 : 8;
+  for (let j = -4; j <= 1; j++) for (let i = -rx; i <= rx; i++) if ((i / rx) ** 2 + (j / (rx / 2)) ** 2 <= 1) pc.setPhys(cx + i, OY * S + j, [10, 20, 40, 70]);
+  const at = (i) => (mirror ? w - 1 - i : i);
+  for (const [i, j, c] of g.aa) if (pc.getPhys(at(i), y0 + j)[3] === 0) pc.setPhys(x0 + at(i), y0 + j, [c[0], c[1], c[2], 115]);
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+    const c = g.cells[j * g.w + i];
+    if (c) pc.setPhys(x0 + at(i), y0 + j, c);
+  }
+  return { canvas: pc, ox: OX, oy: OY, W, H, S };
+}
+
+/** Perro con correa, trotando al lado. */
+function dogOn(g, x, y, f, seed) {
+  const t = toneRamp(hex(['#b07a45', '#e9e2d2', '#4a3a30', '#d8a860'][seed % 4]));
+  const s = [2, 1, 0, -2, -1, 0][f];
+  for (const [lx, off, c] of [[-4, -s, t[1]], [3, s, t[1]], [-5, s, t[2]], [2, -s, t[2]]]) {
+    g.rect(x + lx, y - 5, 2, 2, c);
+    g.rect(x + lx + Math.sign(off), y - 3, 2, 2, c);
+  }
+  g.rect(x - 5, y - 9, 10, 4, t[2]);
+  g.rect(x - 5, y - 9, 9, 1, t[3]);
+  g.rect(x - 4, y - 6, 9, 1, t[1]);
+  g.line(x - 6, y - 10, x - 7, y - 12 - (f % 2), t[2]); // cola
+  g.oval(x + 6, y - 11, 2.8, 2.8, t[2]);
+  g.rect(x + 8, y - 11, 3, 2, t[3]);
+  g.rect(x + 10, y - 11, 1, 1, hex('#1b2030'));
+  g.rect(x + 4, y - 14, 2, 4, t[1]); // oreja
+  g.set(x + 7, y - 12, hex('#1b2030'));
+  g.rect(x + 3, y - 9, 2, 2, hex('#dc3b32')); // collar
+  g.line(x + 2, y - 10, x - 7, y - 15, hex('#dc3b32'));
+}
+
+const TOPS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#e9e4d8', '#0f766e', '#8c2f39', '#475569'];
+
 /** Fotogramas del ciclo de marcha y avance del pie cercano en cada uno (el lejano va al revés). */
 export const WALK_FRAMES = 6;
 const STRIDE = [2, 1, 0, -2, -1, 0];
@@ -364,6 +440,7 @@ const STRIDE = [2, 1, 0, -2, -1, 0];
 export function renderWalker(o) {
   const S = o.S || 1;
   const type = WALKERS[o.type] ? o.type : 'man';
+  if (S >= 4) return walkerHD({ ...o, type }, S);
   const seed = o.seed || 0;
   const frame = (o.frame || 0) % WALK_FRAMES;
   const style = o.style || 0;

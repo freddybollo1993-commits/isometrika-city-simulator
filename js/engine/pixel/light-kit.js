@@ -10,7 +10,7 @@
  * Solo cambia colores de píxeles ya pintados: la silueta no se mueve.
  */
 
-import { hash01, mix, hex } from './pixel-canvas.js';
+import { hash01, mix, hex, stage } from './pixel-canvas.js';
 import { SUN } from './car-model.js';
 
 const COOL = hex('#2b2566');
@@ -159,6 +159,7 @@ export function relight(out, p = {}) {
       const Y = (Math.floor(n / pw) + 0.5) / S - oy;
       return [(X / 16 + Y / 8) / 2, (Y / 8 - X / 16) / 2, 0.05];
     });
+    if (stage.on) out.shade = onFloor;
     for (let n = 0; n < onFloor.length; n++) {
       if (!onFloor[n]) continue;
       for (let q = 0; q < 3; q++) gd[n * 4 + q] += (COOL[q] - gd[n * 4 + q]) * 0.36;

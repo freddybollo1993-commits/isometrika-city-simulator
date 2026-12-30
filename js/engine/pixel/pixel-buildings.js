@@ -7,6 +7,7 @@
 import { variantAt, designOf } from '../../game/config.js';
 import { seasonLook, seasonPhase } from '../../game/calendar.js';
 import { hash01 } from './pixel-canvas.js';
+import { stage, openStage, collectLife } from './life-kit.js';
 import { renderHouse } from './house-art.js';
 import { renderShop } from './shop-art.js';
 import { plot } from './ground-hd.js';
@@ -244,12 +245,30 @@ export function pixelJob(building, def, dayProgress, look, S) {
 
 /** Dibuja un trabajo y le aplica los daños del edificio (las carreteras y las obras no los llevan). */
 export function renderPixelJob(job) {
-  plot.gx = job.params.gx || 0;
-  plot.gy = job.params.gy || 0;
-  const out = withDamage(job);
-  // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
-  return CALM.has(job.kind) ? out : streetLife(out, job.params, job.kind);
+  const p = job.params;
+  plot.gx = p.gx || 0;
+  plot.gy = p.gy || 0;
+  // `live` (medidas en casillas): las personas se entregan aparte, en out.life, para que se muevan
+  const wanted = p.live && !LIFELESS.has(job.kind);
+  const live = wanted && (p.damage || 0) < 2 ? p.live : null; // en ruinas no queda nadie
+  const close = wanted || stage.on ? openStage(true, !live) : null; // el edificio de dentro de una obra, sin gente
+  try {
+    const out = withDamage(job);
+    // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
+    if (!CALM.has(job.kind)) streetLife(out, p, job.kind);
+    if (live && !p.closed && !p.suspended) {
+      const base = p.inner ? p.inner.params : p;
+      out.life = collectLife(out, job.kind, { ...live, front: (base.rotation || 0) % 2 === 0 ? 'u' : 'v' });
+      out.life.night = !!p.night;
+      out.life.snow = p.season ? p.season.snow : 0;
+    }
+    return out;
+  } finally {
+    if (close) close();
+  }
 }
+
+const LIFELESS = new Set(['road', 'wildtree', 'lamp']);
 
 const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry']);
 

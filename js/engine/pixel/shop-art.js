@@ -14,7 +14,7 @@
  *   Nivel 3: dos plantas con balcón, rótulo sobre el tejado y más aparcamiento.
  */
 
-import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { PixelCanvas, hex, mix, shade, ramp, hash01, atDepth } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
 import { snowOnPixel } from './ground-hd.js';
 import { drawWildTree } from './trees-hd.js';
@@ -605,7 +605,7 @@ export function renderShop(o) {
   // Orden: objetos que quedan detrás del local, el local y los de delante
   const centerKey = (F0 + F1) / 2 + (L0 + L1) / 2;
   props.sort((p, q) => p.k - q.k);
-  props.filter((p) => p.k < centerKey).forEach((p) => p.draw());
+  props.filter((p) => p.k < centerKey).forEach((p) => atDepth(p.k, p.draw));
 
   const roofTone = (u, v, z, x, y) => {
     let col = hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255];
@@ -748,7 +748,7 @@ export function renderShop(o) {
     });
   }
 
-  props.filter((p) => p.k >= centerKey).forEach((p) => p.draw());
+  props.filter((p) => p.k >= centerKey).forEach((p) => atDepth(p.k, p.draw));
 
   // sombra al pie del local
   if (rich) {
