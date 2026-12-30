@@ -38,6 +38,7 @@ export class FullscreenHub {
       if (sectionId) this.goTo(sectionId);
       return;
     }
+    if (this.game.audio) this.game.audio.playOpen();
     this.ui.closeModals();
     if (this.ui.closeStatsDropdown) this.ui.closeStatsDropdown();
     if (this.ui.financeHud) this.ui.financeHud.close();
@@ -69,6 +70,7 @@ export class FullscreenHub {
 
   close() {
     if (!this.root) return;
+    if (this.game.audio) this.game.audio.playClose();
     document.removeEventListener('keydown', this._onKey);
     const root = this.root;
     this.root = null;

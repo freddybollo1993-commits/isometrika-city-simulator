@@ -103,7 +103,7 @@ export class ThreatSystem {
       const t = this._trySpawn(day);
       if (t) {
         events.push({ type: 'threat', text: `🚨 ${t.icon} ${t.name} (${SIZE_NAMES[t.size]}) ${this._originText(t)}. Toca la alerta para actuar.` });
-        if (this.sim.audio && this.sim.audio.playSiren) this.sim.audio.playSiren();
+        if (this.sim.audio && this.sim.audio.playRoar) this.sim.audio.playRoar();
       }
     }
 

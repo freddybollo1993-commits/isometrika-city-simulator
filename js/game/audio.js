@@ -1,261 +1,171 @@
 /**
- * MOTOR DE AUDIO SINTETIZADO (Web Audio API)
- * Genera efectos sonoros procedurales para construcción, demolición,
- * alarmas de emergencia y desastres naturales sin requerir archivos externos.
+ * SONIDO DEL JUEGO
+ * Une la partida con el sonido (js/audio/): qué se está mirando, qué hora es, qué estación y si hay peligro. El taller
+ * (forge/) fabrica las tomas, o las trae grabadas (sounds/); el director elige cuáles y la música toca sus viñetas. El
+ * navegador no deja sonar nada hasta el primer toque, y con el juego en segundo plano el motor se duerme.
  */
+
+import { Preferences } from './preferences.js';
+import { seasonLook, seasonPhase } from './calendar.js';
+import { createMixer } from '../audio/mixer.js';
+import { Studio } from '../audio/studio.js';
+import { Director } from '../audio/director.js';
+import { Music } from '../audio/music.js';
+import { listen, nowhere, partOfDay } from '../audio/scene.js';
+import { TOUCH } from '../audio/forge/play.js';
+
+const EVERY = 0.2; // segundos entre dos repasos de lo que hay que tocar
+const AHEAD = 0.7; // con cuánto adelanto se programa la música: aguanta los tirones del juego
+const HUSHED = 0.3; // con una pantalla encima, la ciudad se oye de fondo
+
+/** Volumen de cada toque y aviso. */
+const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, earthquake: 0.95, flood: 0.8, heat: 0.4 };
+/** Los que apartan la música y el ambiente, y cuántos segundos. */
+const ALERTS = { siren: 3, earthquake: 3, flood: 3, heat: 2, roar: 2 };
+/** Segundos que deben pasar para repetir cada uno: diez avisos a la vez suenan como uno. */
+const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, earthquake: 4 };
+
+const volume = (key) => { const v = Preferences.get(key); return Number.isFinite(v) ? v : 1; };
 
 export class AudioManager {
   constructor() {
     this.ctx = null;
-    this.muted = false;
-    this.initialized = false;
+    this.muted = Preferences.get('sound') === false;
+    this.last = {};
+    this._next = 0;
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    const wake = () => { this.touched = performance.now(); this.ensureContext(); };
+    for (const e of ['pointerup', 'touchend', 'keydown']) window.addEventListener(e, wake, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!this.ctx) return;
+      if (document.visibilityState === 'hidden') this.ctx.suspend();
+      else if (!this.muted) this.ctx.resume();
+    });
   }
 
-  /**
-   * Inicializa el contexto de audio tras el primer clic o toque del usuario
-   */
-  initContext() {
-    if (this.initialized) return;
-    try {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AudioContext();
-      this.initialized = true;
-    } catch (e) {
-      console.warn('Web Audio no soportado en este entorno', e);
-    }
-  }
-
+  /** Enciende el motor (solo funciona dentro de un toque) o lo despierta si el sistema lo durmió. */
   ensureContext() {
-    this.initContext();
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    if (this.muted) return;
+    if (!this.ctx) {
+      const AudioContext = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (!AudioContext || this.failed) return;
+      try {
+        this.ctx = new AudioContext({ latencyHint: 'balanced' });
+        this.mixer = createMixer(this.ctx);
+        this.studio = new Studio(this.ctx);
+        this.director = new Director(this.studio, this.mixer);
+        this.music = new Music(this.studio, this.mixer);
+        this.touches = new Studio(this.ctx); // los botones, aparte: siempre a mano
+        for (const name of Object.keys(TOUCH)) this.touches.ready(name);
+        this.applyVolumes();
+      } catch (e) {
+        this.failed = true;
+        this.ctx = null;
+        console.warn('Sin sonido en este navegador:', e);
+        return;
+      }
     }
+    if (this.ctx.state !== 'running' && document.visibilityState !== 'hidden') this.ctx.resume();
   }
 
   toggleMute() {
     this.muted = !this.muted;
+    Preferences.set('sound', !this.muted);
+    if (!this.muted) this.ensureContext();
+    else if (this.ctx) this.ctx.suspend();
     return this.muted;
   }
 
-  /**
-   * Sonido suave y satisfactorio al colocar un edificio (pop acústico)
-   */
-  playBuild() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(320, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(540, this.ctx.currentTime + 0.08);
-
-    gain.gain.setValueAtTime(0.18, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.12);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.12);
+  /** Volumen de 'music' o 'ambient': 0, 0.5 o 1. */
+  setVolume(id, v) {
+    Preferences.set(`${id}Volume`, v);
+    this.applyVolumes();
   }
 
-  /**
-   * Sonido de demolición (crujido bajo)
-   */
-  playDemolish() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
+  volumeOf(id) { return volume(`${id}Volume`); }
 
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(140, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(45, this.ctx.currentTime + 0.18);
-
-    gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.2);
+  applyVolumes() {
+    if (!this.mixer) return;
+    this.mixer.level('music', this.volumeOf('music') * (this.hushed ? 0.7 : 1));
+    this.mixer.level('ambient', this.volumeOf('ambient') * (this.hushed ? HUSHED : 1));
   }
 
-  /**
-   * Alarma de emergencia sísmica o climática (sirena modulada)
-   */
-  playSiren() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
+  /** Toca un botón o un aviso por su nombre (audio/forge/play.js). */
+  play(name) {
+    if (this.muted || !this.ctx) return;
+    // dormido y sin un toque reciente que lo despierte: se pierde, en vez de guardarse para sonar todo junto
+    if (this.ctx.state !== 'running' && performance.now() - this.touched > 1000) return;
+    const t = this.ctx.currentTime + 0.005;
+    if (t - (this.last[name] ?? -9) < (COOLDOWN[name] ?? 0.06)) return;
+    const buffer = this.touches.ready(name);
+    if (!buffer) return;
+    this.last[name] = t;
+    const alert = ALERTS[name];
+    if (alert) this.mixer.duck(t, alert);
+    this.mixer.play(alert ? 'alert' : 'fx', buffer, t, { vol: TOUCH_VOL[name], rate: 0.95 + Math.random() * 0.1, room: alert ? 0.4 : 0.08 });
+    if (Math.random() < 0.3) this.touches.get(name, () => {}); // de vez en cuando se estrena toma
+  }
 
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
+  /** El sonido de un aviso en pantalla, según el icono con el que empieza. */
+  playToast(text) {
+    if (/^(⚠️|⛔|🔒|❌|💸)/.test(text)) this.play('error');
+    else if (/^(✅|💵|🎁)/.test(text)) this.play('coin');
+    else if (/^🎯 Misión/.test(text)) this.play('mission');
+  }
 
-    osc.type = 'sawtooth';
+  /** Una vez por fotograma: cada cuarto de segundo mira la ciudad y programa lo que toca. */
+  update(game, hour) {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
-    osc.frequency.setValueAtTime(480, now);
-    osc.frequency.linearRampToValueAtTime(780, now + 0.35);
-    osc.frequency.linearRampToValueAtTime(480, now + 0.7);
-    osc.frequency.linearRampToValueAtTime(780, now + 1.05);
+    if (now < this._next) return;
+    this._next = now + EVERY;
 
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.linearRampToValueAtTime(0.16, now + 1.0);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(now + 1.3);
-  }
-
-  /**
-   * Estruendo sísmico de baja frecuencia para terremotos
-   */
-  playEarthquake() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    // Buffer de ruido blanco filtrado
-    const bufferSize = this.ctx.sampleRate * 1.5;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
+    const { simulation: sim, ui } = game;
+    const title = ui.isTitleOpen();
+    const hushed = !title && ui.isFullscreenOpen();
+    if (hushed !== this.hushed) {
+      this.hushed = hushed;
+      this.applyVolumes();
     }
-
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(90, this.ctx.currentTime);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 1.5);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    noise.start();
+    if (this.studio.queue.length) this.studio.tick();
+    else this.touches.tick();
+    const season = title ? 'spring' : sim.season.id;
+    const danger = !title && this.dangerOf(sim);
+    const part = title ? 'morning' : partOfDay(hour);
+    if (this.volumeOf('ambient') > 0) {
+      const scene = title ? nowhere({ sea: 0.7, seaX: 0.3, green: 0.4, woods: 0.3 }) : listen({
+        grid: game.grid, camera: game.camera, width: window.innerWidth, height: window.innerHeight,
+        agents: game.traffic.agents, people: this._people(game), hour, look: seasonLook(seasonPhase(sim.day, hour)), season,
+      });
+      this.director.step(now, scene, { day: title ? 1 : sim.day, hour });
+    } else if (this.director.mood) { this.director.stop(); this.director.mood = this.director.day = null; }
+    if (this.volumeOf('music') > 0) this.music.step(now, AHEAD, { mood: title ? 'title' : danger ? 'tense' : 'game', season, part });
+    else if (this.music.mood) this.music.reset();
   }
 
-  /**
-   * Sonido de oleaje y corriente de agua para inundaciones
-   */
-  playFlood() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    const bufferSize = this.ctx.sampleRate * 1.8;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(350, this.ctx.currentTime);
-    filter.Q.setValueAtTime(2.5, this.ctx.currentTime);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 1.8);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    noise.start();
+  /** Los vecinos que se están dibujando y lo que hace cada uno (solo de cerca). */
+  _people(game) {
+    const life = game.renderer && game.renderer.cityLife;
+    if (!life || !life.shown) return [];
+    return life.slots.slice(0, life.shown).filter((q) => q.life).map((q) => ({ act: q.act, x: q.s.x, y: q.s.y, kind: q.life.kind }));
   }
 
-  /**
-   * Zumbido térmico sofocante para olas de calor
-   */
-  playHeat() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, this.ctx.currentTime);
-    osc.frequency.linearRampToValueAtTime(190, this.ctx.currentTime + 1.2);
-
-    gain.gain.setValueAtTime(0.08, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 1.6);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(this.ctx.currentTime + 1.6);
+  /** ¿Hay algo que ponga la música en tensión? Una criatura pequeña no basta. */
+  dangerOf(sim) {
+    return !!((sim.crisis && sim.crisis.isActive) || (sim.disasters && sim.disasters.activeDisaster)
+      || (sim.threats && sim.threats.active.some((t) => t.health > 0 && t.size >= 2)));
   }
 
-  /**
-   * Tintineo de recaudación o éxito de investigación
-   */
-  playChime() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(587.33, this.ctx.currentTime); // D5
-    osc.frequency.setValueAtTime(880, this.ctx.currentTime + 0.08); // A5
-
-    gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.35);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.35);
-  }
-
-  /**
-   * Clic mecánico sutil para botones y rotación
-   */
-  playClick() {
-    if (this.muted) return;
-    this.ensureContext();
-    if (!this.ctx) return;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(600, this.ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(300, this.ctx.currentTime + 0.03);
-
-    gain.gain.setValueAtTime(0.08, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.04);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-
-    osc.start();
-    osc.stop(this.ctx.currentTime + 0.04);
-  }
+  playClick() { this.play('click'); }
+  playOpen() { this.play('open'); }
+  playClose() { this.play('close'); }
+  playBuild() { this.play('build'); }
+  playDemolish() { this.play('demolish'); }
+  playUpgrade() { this.play('upgrade'); }
+  playChime() { this.play('chime'); }
+  playSiren() { this.play('siren'); }
+  playRoar() { this.play('roar'); }
+  playEarthquake() { this.play('earthquake'); }
+  playFlood() { this.play('flood'); }
+  playHeat() { this.play('heat'); }
 }

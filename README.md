@@ -88,3 +88,6 @@ docs/                   Guía de estilo, planes e investigación
 ## Licencia
 
 Proyecto libre bajo licencia MIT.
+
+Grabaciones de animales, viento y mar: Joseph Sardin - [BigSoundBank.com](https://bigsoundbank.com) (CC0). El detalle de
+cada una está en `sounds/CREDITOS.md`.

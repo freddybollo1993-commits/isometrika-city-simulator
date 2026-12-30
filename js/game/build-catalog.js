@@ -83,6 +83,7 @@ export class BuildCatalog {
   open(tab = null) {
     this.tab = tab || this.tab || (this.recent().length >= 3 ? 'recent' : 'housing');
     if (!this.root) {
+      if (this.game.audio) this.game.audio.playOpen();
       const root = document.createElement('div');
       root.className = 'build-catalog';
       ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach((evt) => {

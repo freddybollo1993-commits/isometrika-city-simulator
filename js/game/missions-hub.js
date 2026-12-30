@@ -41,7 +41,6 @@ export class MissionsHub extends FullscreenHub {
     if (action !== 'claim') return;
     const res = this.ms.claim(btn.dataset.id);
     if (res.ok) {
-      if (this.game.audio) this.game.audio.playChime();
       this.ui.showToast(`🎁 ${res.mission.title}: ${rewardText(res.reward)}`);
       this.ui.updateHUD(this.game.simulation, this.game.research);
     }

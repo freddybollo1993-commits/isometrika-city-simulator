@@ -893,7 +893,7 @@ export class Game {
     const res = this.grid.upgradeBuilding(rootGx, rootGy);
     if (res.success) {
       this.simulation.spendForBuilding(def, afford.cost);
-      this.audio.playChime();
+      this.audio.playUpgrade();
       const fundLabel = afford.funding === 'public' ? '🏛️ Obra Pública' : '💼 Inversión Privada';
       this.ui.showToast(`⚡ ¡${def.name} mejorado a Nivel ${res.newLevel}! (${fundLabel})`);
       if (res.maxBonus) {
@@ -1026,6 +1026,7 @@ export class Game {
     this.traffic.update(this.grid, dt, this.simulation.population, dayProgress);
     this.grid.vehicles = this.traffic.vehicles;
     this.grid.junctions = this.traffic.junctions;
+    this.audio.update(this, dayProgress);
 
     if (this.ui) {
       this.ui.updateDayProgress(dayProgress);

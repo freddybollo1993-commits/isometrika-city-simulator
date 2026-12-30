@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261230-1030';
+const BUILD = '20261230-1759';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -18,6 +18,18 @@ const PRECACHE = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/js/audio/director.js',
+  '/js/audio/forge/city.js',
+  '/js/audio/forge/dsp.js',
+  '/js/audio/forge/nature.js',
+  '/js/audio/forge/play.js',
+  '/js/audio/forge/recipes.js',
+  '/js/audio/forge/worker.js',
+  '/js/audio/mixer.js',
+  '/js/audio/music.js',
+  '/js/audio/recordings.js',
+  '/js/audio/scene.js',
+  '/js/audio/studio.js',
   '/js/engine/ambient-life.js',
   '/js/engine/behavior.js',
   '/js/engine/camera.js',

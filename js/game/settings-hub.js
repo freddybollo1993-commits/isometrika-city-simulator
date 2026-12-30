@@ -121,6 +121,18 @@ export class SettingsHub {
       </div>`;
   }
 
+  /** Volumen de la música o del ambiente: no, bajo o normal. */
+  _volume(label, id) {
+    const now = this.game.audio.volumeOf(id);
+    const buttons = [[0, 'NO'], [0.5, 'BAJO'], [1, 'NORMAL']]
+      .map(([v, name]) => `<button data-action="volume" data-id="${id}" data-v="${v}" class="${now === v ? (v ? 'on' : 'on no') : ''}">${name}</button>`).join('');
+    return `
+      <div class="st-row">
+        <div class="st-lab">${label}</div>
+        <div class="st-tg three">${buttons}</div>
+      </div>`;
+  }
+
   render() {
     if (!this.root) return;
     const smart = !!Preferences.get('smartDock');
@@ -187,6 +199,7 @@ export class SettingsHub {
           ${this._toggle('Ver a través al construir', 'xray', xray)}
           ${this._toggle('Limitar a 60 fps (ahorra batería)', 'fpscap', fpsCap)}
           ${this._toggle('Sonido', 'sound', sound)}
+          ${sound ? this._volume('Música', 'music') + this._volume('Ambiente de la ciudad', 'ambient') : ''}
           ${this._toggle('Pantalla completa', 'fullscreen', full)}
           <div class="st-row">
             <div class="st-lab">Detalle gráfico</div>
@@ -200,6 +213,7 @@ export class SettingsHub {
           </div>
           <p class="st-note">Al cambiarlo el juego se guarda y se recarga. ${choice === 'auto' ? `Automático usa ${engineName(resolveEngine('auto'))} (el mejor que ya funcionó aquí). ` : ''}Si un motor falla, el juego vuelve solo al compatible y lo anota aquí. Resultados en este dispositivo: ${resultLines.replace(/</g, '&lt;')}</p>
           <p class="st-note">Dificultad: ${this.game.simulation.difficulty.icon} ${this.game.simulation.difficulty.name} · Motor: ${engineLabel} · Autoguardado cada 30 s · Versión ${APP_BUILD}${this.latestBuild && this.latestBuild !== APP_BUILD ? ` · ⚠️ hay una más nueva (${this.latestBuild})` : this.latestBuild ? ' · al día ✅' : ''}</p>
+          <p class="st-note">Grabaciones de animales, viento y mar: Joseph Sardin - BigSoundBank.com</p>
           ${this.latestBuild && this.latestBuild !== APP_BUILD ? '<button class="st-btn" data-action="reload">🔄 Actualizar el juego</button>' : ''}
           ${errorNote}
           <button class="st-btn" data-action="diag">🩺 ${this.showDiag ? 'Ocultar diagnóstico' : 'Diagnóstico del motor'}</button>
@@ -294,6 +308,8 @@ export class SettingsHub {
       return;
     } else if (action === 'sound') {
       if (yes === !!game.audio.muted) game.audio.toggleMute();
+    } else if (action === 'volume') {
+      game.audio.setVolume(btn.dataset.id, Number(btn.dataset.v));
     } else if (action === 'fullscreen') {
       const full = !!(document.fullscreenElement || document.webkitFullscreenElement);
       if (yes !== full) ui.toggleFullscreen();

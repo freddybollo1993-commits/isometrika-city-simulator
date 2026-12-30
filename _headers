@@ -4,6 +4,9 @@
 /manifest.webmanifest
   Content-Type: application/manifest+json
 
+/sounds/*
+  Cache-Control: public, max-age=2592000
+
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

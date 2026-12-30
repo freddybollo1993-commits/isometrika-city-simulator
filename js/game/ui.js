@@ -1287,6 +1287,7 @@ export class UIManager {
 
   showToast(message) {
     if (!this.elToastContainer) return;
+    if (this.game && this.game.audio) this.game.audio.playToast(message);
     // Como mucho tres avisos a la vez, y ninguno repetido: si llegan muchos juntos, quedan los últimos
     const shown = [...this.elToastContainer.children];
     shown.filter((t) => t.textContent === message).forEach((t) => t.remove());
