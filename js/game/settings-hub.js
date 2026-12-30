@@ -107,9 +107,6 @@ export class SettingsHub {
 
   _setSpeed(speed) {
     this.game.setSpeed(speed);
-    document.querySelectorAll('[data-speed]').forEach((b) => {
-      b.classList.toggle('active', parseInt(b.dataset.speed, 10) === speed);
-    });
   }
 
   _toggle(label, key, on) {

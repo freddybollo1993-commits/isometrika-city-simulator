@@ -135,9 +135,7 @@ export class Game {
     this.ui.updateHUD(this.simulation, this.research);
     this.ui.showTitleScreen();
 
-    // Iniciar bucle de simulación por intervalos con velocidad inicial
-    this.lastTickTime = performance.now();
-    this.setSpeed(1);
+    // El tiempo no corre en el menú de inicio: empieza al entrar en la partida (ui.hideTitleScreen)
 
     // Iniciar bucle de renderizado a 60 FPS
     this.loop = this.loop.bind(this);
@@ -147,6 +145,8 @@ export class Game {
   setSpeed(speed) {
     this.simulation.speed = speed;
     this.simulation.isPaused = (speed === 0);
+    if (speed > 0) this.playSpeed = speed; // la que se recupera al reanudar
+    this.ui.syncSpeedButtons(speed);
 
     // Fracción del día ya transcurrida: al reanudar o cambiar de velocidad el día continúa
     const progress = this._lastDayProgress || 0;
@@ -449,6 +449,7 @@ export class Game {
   bindKeyboardShortcuts() {
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (this.ui.isTitleOpen()) return;
 
       switch (e.key) {
         case '1':
@@ -500,7 +501,7 @@ export class Game {
           if (this.ghostState.active) this.confirmGhostPlacement();
           break;
         case ' ':
-          this.simulation.isPaused = !this.simulation.isPaused;
+          this.setSpeed(this.simulation.isPaused ? this.playSpeed || 1 : 0);
           this.ui.showToast(this.simulation.isPaused ? '⏸️ Simulación pausada' : '▶️ Simulación en marcha');
           e.preventDefault();
           break;
@@ -943,6 +944,8 @@ export class Game {
     this.setupInitialTown();
     this.simulation.demands.update(this.simulation.day);
     this.camera.centerOnGrid();
+    this._lastDayProgress = 0;
+    this.setSpeed(this.ui.isTitleOpen() ? 0 : 1);
     if (this.ui) {
       this.ui.updateHUD(this.simulation, this.research);
       this.ui.updateTitleScreen();

@@ -224,9 +224,6 @@ export class UIManager {
       btn.addEventListener('click', () => {
         const spd = parseInt(btn.dataset.speed, 10);
         this.game.setSpeed(spd);
-
-        document.querySelectorAll('[data-speed]').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
         this.showToast(spd === 0 ? '⏸️ Simulación pausada' : spd === 1 ? '▶️ Velocidad normal (10s/d)' : '⏩ Velocidad rápida (5s/d)');
       });
     });
@@ -1047,7 +1044,18 @@ export class UIManager {
     this.updateTitleScreen();
     this.elTitleScreen.classList.remove('hidden');
     this.closeModals();
-    this.game.simulation.isPaused = true;
+    this.game.setSpeed(0);
+  }
+
+  isTitleOpen() {
+    return !!this.elTitleScreen && !this.elTitleScreen.classList.contains('hidden');
+  }
+
+  /** Marca en la barra la velocidad que lleva el juego. */
+  syncSpeedButtons(speed) {
+    document.querySelectorAll('[data-speed]').forEach((b) => {
+      b.classList.toggle('active', parseInt(b.dataset.speed, 10) === speed);
+    });
   }
 
   /** Cambia el menú de inicio por las tres dificultades (o lo restaura). */
@@ -1062,7 +1070,7 @@ export class UIManager {
   hideTitleScreen() {
     if (!this.elTitleScreen) return;
     this.elTitleScreen.classList.add('hidden');
-    this.game.simulation.isPaused = false;
+    this.game.setSpeed(this.game.playSpeed || 1);
     if (this.crisisPanel) this.crisisPanel.refresh();
   }
 
