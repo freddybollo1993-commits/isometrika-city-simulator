@@ -131,7 +131,7 @@ export function renderCityHall(o) {
         ck.dome(1.43, 2.5, T.h, 6, roofR, stone, 1.5);
       }
       const [fx, fy] = at(1.43, 2.5, T.h);
-      body.rect(fx, fy - 22, 1, 6, STEEL.light);
+      body.rect(fx, fy - 22, 1, 13, STEEL.light);
       for (let i = 0; i < 3; i++) body.rect(fx + 1, fy - 22 + i, 4, 1, i % 2 ? WHITE.light : hex('#2563eb'));
     }));
     props.push(() => ck.portico(C.F1, 2.08, 2.92, 0.45, 11, stone, 4, false));

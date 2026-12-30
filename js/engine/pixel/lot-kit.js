@@ -181,6 +181,20 @@ export function createLotKit(c) {
   const hedge = (f0, f1, l0, l1, h = 3) => prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
     const tt = Math.max(0, Math.min(1, look.tint * 1.2));
     const rp = ramp(lerpStops([hex(HEDGE), LEAF_STOPS[1], LEAF_STOPS[2], LEAF_STOPS[3]], tt));
+    if (rich) {
+      // hoja recortada: matas de 4 px con su luz, canto superior claro y pie en sombra
+      const t = toneRamp(rp.mid);
+      const bare = Math.max(0, 0.5 - look.cover);
+      const leaf = (level) => (u, v, z, x, y) => {
+        const n = hash01(x >> 2, (y + ((x >> 2) % 2) * 2) >> 2, seed + 34);
+        const m = hash01(x >> 1, y >> 1, seed + 35);
+        if (m < bare) return WOOD.dark;
+        const k = level + (n - 0.5) * 1.5 + (m - 0.5) * 0.9 + (z > h - 0.7 ? 0.7 : z < 0.9 ? -0.9 : 0);
+        return t[Math.max(0, Math.min(4, Math.round(k)))];
+      };
+      box(f0, f1, l0, l1, 0, h, rp, { left: leaf(1.9), right: leaf(1), top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : leaf(2.4)(u, v, 1.5, x, y)) });
+      return;
+    }
     box(f0, f1, l0, l1, 0, h, rp, {
       top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : hash01(x, y, seed + 34) < 0.2 ? rp.light : rp.mid),
     });
@@ -202,6 +216,11 @@ export function createLotKit(c) {
       body.rect(x, y - 3, 1, 3, STEEL.mid);
       body.rect(x + 2, y - 3, 1, 3, STEEL.mid);
       body.rect(x, y - 4, 3, 1, STEEL.light);
+    }
+    if (rich && look.snow < 0.6) for (let i = 0; i < 3; i++) {
+      if (hash01(Math.round(f * 40) + i, Math.round(l * 40), seed + 36) > (c.night ? 0.35 : 0.85)) continue;
+      const [x, y] = at(f + 0.03, l + (i - 1) * 0.17);
+      dio.bicycle(x, y, ['#d9362c', '#2f6fd0', '#2f9e6a', '#e8a22c', '#e9e4d8'][Math.floor(hash01(i, Math.round(l * 40), seed + 37) * 5)]);
     }
   });
   /** Coche aparcado con el eje largo a lo largo de f (`alongL` lo gira 90°). */
@@ -238,5 +257,8 @@ export function createLotKit(c) {
     if (c.night && !c.suspended) lightPool(f, l, 17, 0.4);
   };
 
-  return { uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
+  /** Sitios donde no puede estar de pie nadie: [f, l, radio]. */
+  const blocked = [];
+
+  return { blocked, uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
 }

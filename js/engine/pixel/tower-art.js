@@ -13,7 +13,7 @@
  * nieve en cubiertas y balcones, y estados (cerrado, sin servicio, desgaste).
  */
 
-import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createLotKit, WHITE, PAVE, SNOW, STEEL, WOOD, CAR_COLORS } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 import { createParkKit } from './park-kit.js';
@@ -22,7 +22,7 @@ export const TOWER_LOT_DESIGNS = ['Plaza', 'Aparcamiento', 'Jardín', 'Bicicleta
 export const SOCIAL_LOT_DESIGNS = ['Árboles', 'Bancos', 'Bicicletas', 'Reciclaje'];
 
 const TOWER_STYLES = [
-  { wall: '#b8c0ca', tex: 'concrete', win: 'tall', pitch: 4, frame: '#e2e8f0', cornice: '#e5e7eb', crown: 'garden', pilasters: '#d6dce3' },
+  { wall: '#dccdb4', tex: 'concrete', win: 'tall', pitch: 4, frame: '#51606e', cornice: '#efe6d6', crown: 'garden', pilasters: '#efe4d0' },
   { wall: '#b4533a', tex: 'brick', win: 'punched', pitch: 4, frame: '#f5f1e8', cornice: '#e7e0d0', crown: 'tank' },
   { wall: '#9cc9e8', tex: 'panel', win: 'band', pitch: 3, frame: '#e2e8f0', cornice: '#f1f5f9', crown: 'helipad', bandWall: '#dbeafe' },
   { wall: '#e8c48a', tex: 'stone', win: 'punched', pitch: 4, frame: '#f5f1e8', cornice: '#f5ecd7', crown: 'antenna', awning: '#dc2626' },
@@ -55,6 +55,50 @@ function setup(o, top) {
 // Torre de departamentos
 // ---------------------------------------------------------------------------
 
+/** Piscina con borde de piedra, escalerilla, sombrilla y tumbonas. */
+function pool(c, f0, f1, l0, l1) {
+  const { kit, ck, pk, body } = c;
+  const { fl, prop, box, snowAt } = kit;
+  const { sk } = ck;
+  const ice = c.look.snow > 0.55;
+  fl(f0 - 0.2, f1 + 0.24, l0 - 0.12, l1 + 0.12, sk.slabs('#e0d6c2', 6, 0.95));
+  kit.blocked.push([(f0 + f1) / 2, (l0 + l1) / 2, Math.max(f1 - f0, l1 - l0) / 2 + 0.05]);
+  fl(f0, f1, l0, l1, (u, v, z, x, y) => {
+    const [f, l] = [ck.fOf(u, v), ck.lOf(u, v)];
+    const e = Math.min(f - f0, f1 - f, l - l0, l1 - l);
+    if (e < 0.03) return snowAt(x, y, 0.8) ? SNOW.light : sk.tone('#f3ede0', 3, x, y);
+    if (ice) return hash01(x >> 2, y, c.seed + 52) < 0.06 ? hex('#bfd7ea') : hex('#dbeafe');
+    if (Math.min(f - f0, l - l0) < 0.075) return sk.tone('#5fa8c4', (f * 30) % 1 < 0.2 || (l * 30) % 1 < 0.2 ? 1.4 : 2.4, x, y); // pared alicatada
+    const w = Math.sin(f * 34 + Math.sin(l * 22) * 1.6) + Math.sin(l * 30 + f * 9);
+    return w > 1.25 ? hex('#b8f0f7') : w > 0.7 ? hex('#6fd3e6') : e > 0.18 ? hex('#3fb0d2') : hex('#52bfdc');
+  });
+  prop(f1 + 0.02, l1 - 0.1, () => { for (const d of [0, 0.07]) { const P = (z, k) => sk.P(f1 + k, l1 - 0.18 + d, z); sk.wire(P(0, 0.04), P(2, 0.04), hex('#c3ccd6'), 1); sk.wire(P(2, 0.04), P(1.6, -0.03), hex('#eef2f6'), 1); } });
+  if (c.look.snow > 0.3) return;
+  const cloth = ['#e8703a', '#2f8fb0', '#d9453a', '#3f9e6a'][c.seed % 4];
+  const [pf, pl] = [f0 - 0.1, (l0 + l1) / 2];
+  for (const d of [-0.2, 0.2]) prop(pf, pl + d, () => {
+    box(pf - 0.1, pf + 0.08, pl + d - 0.05, pl + d + 0.05, 0.8, 1.3, ramp('#f5f1e8'));
+    box(pf - 0.14, pf - 0.1, pl + d - 0.05, pl + d + 0.05, 1, 3, ramp('#f5f1e8'));
+  });
+  prop(pf + 0.01, pl + 0.01, () => {
+    const [x, y] = sk.P(pf, pl);
+    sk.wire([x, y], [x, y - 7], hex('#e9e4d8'), 2);
+    sk.revolve(pf, pl, 5.6, [[0, 0.24], [0.6, 0.22], [2.6, 0.03]], (q) => sk.tone(Math.floor(((q.ang + Math.PI) * 5) / Math.PI) % 2 ? cloth : '#faf5ea', q.v, q.px, q.py));
+  });
+  void pk; void body;
+}
+
+/** Seto a tramos cortos para que se ordene bien con lo que tiene cerca. */
+function hedgeRun(kit, f0, f1, l0, l1, h = 2.6) {
+  const alongL = l1 - l0 > f1 - f0;
+  const [a, b] = alongL ? [l0, l1] : [f0, f1];
+  for (let q = a; q < b - 0.08; q += 0.4) {
+    const e = Math.min(b, q + 0.38);
+    if (alongL) kit.hedge(f0, f1, q, e, h);
+    else kit.hedge(q, e, l0, l1, h);
+  }
+}
+
 export function renderTower(o) {
   const level = Math.min(o.level || 1, 3);
   const tier3 = level >= 3;
@@ -63,17 +107,37 @@ export function renderTower(o) {
   const c = setup(o, floors * floorH + 30);
   const { kit, ck, pk, body } = c;
   const { at, snowAt, pave, fl, box, lightPool, prop } = kit;
-  const { on, lOf, fOf, roofTop } = ck;
+  const { on, lOf, fOf, roofTop, sk } = ck;
+  const { gk } = pk;
+  const rich = c.S >= 4;
   const kind = (o.kind || 0) % 4;
   const lot = (o.lot || 0) % 4;
   const st = TOWER_STYLES[kind];
 
   // suelo: plaza de acceso, céspedes y acera
   c.ground.floor(0, 4, 0, 4, 0, kit.lawnShade);
-  const plaza = pave(ramp('#d6d0c4'), (u, v) => (fOf(u, v) * 4) % 1 < 0.04 || (lOf(u, v) * 4) % 1 < 0.04, 0.95);
+  const plaza = sk.slabs('#d6d0c4', 3.4, 0.95);
   fl(0.7, 3.72, 0.75, 2.85, plaza);
   if (lot === 1) ck.parking(2.9, 3.68, 2.95, 3.9, true);
-  else if (lot === 2) pk.flowerBed(3.0, 3.5, 3.05, 3.8, '#f472b6');
+  else {
+    // jardín de vecinos: sendero de lajas, parterre curvo y bancos
+    const trail = sk.curve([[1.95, 2.85], [2.1, 3.3], [2.7, 3.5], [3.3, 3.35], [3.72, 3.3]], 8);
+    fl(1.8, 3.72, 2.85, 3.9, (u, v, z, x, y) => {
+      if (sk.near(trail, fOf(u, v), lOf(u, v)) > 0.13) return null;
+      if (snowAt(x, y, 0.9)) return SNOW.light;
+      const [a, b] = [Math.floor(fOf(u, v) * 9 + (Math.floor(lOf(u, v) * 9) % 2) * 0.5), Math.floor(lOf(u, v) * 9)];
+      const joint = (fOf(u, v) * 9 + (b % 2) * 0.5) % 1 < 0.14 || (lOf(u, v) * 9) % 1 < 0.14;
+      return joint ? sk.tone('#7f9a5a', 1.6, x, y) : sk.tone('#bdb6a6', 2 + hash01(a, b, c.seed + 88) * 1.4, x, y);
+    });
+    gk.curvedBed([[2.55, 3.12], [2.95, 3.08], [3.3, 3.02]], 0.11, lot === 2 ? ['#e8578a', '#f8fafc', '#e8578a'] : lot === 3 ? ['#8a5ac2', '#f8fafc', '#8a5ac2'] : ['#d9453a', '#e8a22c', '#f8fafc']);
+    if (lot === 2) gk.curvedBed([[2.5, 3.72], [3.0, 3.76], [3.45, 3.68]], 0.1, ['#e8a22c', '#d9453a', '#8a5ac2']);
+  }
+  pool(c, 0.75, 1.5, 3.12, 3.62);
+  hedgeRun(kit, 0.12, lot === 1 ? 2.8 : 3.6, 3.86, 3.95);
+  hedgeRun(kit, 0.12, 0.2, 2.95, 3.84);
+  hedgeRun(kit, 1.78, 1.86, 3.05, 3.84);
+  hedgeRun(kit, 2.75, 3.6, 0.3, 0.38);
+  hedgeRun(kit, 0.12, 0.2, 0.2, 2.6);
   fl(3.72, 4, 0, 4, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
   fl(3.95, 4, 0, 4, () => hex('#e9edf2'));
 
@@ -83,21 +147,29 @@ export function renderTower(o) {
     roofColor: ramp('#9ca3af'), feats: [], bands: [], groundFloor: false,
   };
   if (st.crown === 'helipad') T.pad = [1.75, 1.8, 0.5, false];
+  // zócalo oscuro con escaparates en los que se ve el interior iluminado
+  const shopFront = (p, z, dk) => {
+    const v = dk ? 1.2 : 2.2;
+    if (z < 0.9 || z > floorH - 0.8 || (p * 16) % 6 < 0.7) return sk.tone('#47525f', z > floorH - 0.35 ? v + 1.2 : v, 0, 0);
+    if (z > floorH - 1.5) return sk.tone('#5f7f96', v + 0.6, 0, 0);
+    const n = hash01(Math.floor(p * 40), Math.floor(z * 1.4), c.seed + 98);
+    if (!ck.lit) return sk.tone('#46586a', v, 0, 0);
+    const warm = mix(hex('#c9a05e'), hex('#f0cf8c'), (z - 0.9) / 3);
+    const inside = z < 2.4 && n < 0.45 ? mix(warm, hex(['#6b4427', '#a5553a', '#4f6f5a'][Math.floor(n * 7) % 3]), 0.7) : warm;
+    const glare = ((p * 16 + z * 0.8) % 9) < 1.2;
+    return o.night ? mix(inside, hex('#ffe9ad'), 0.5) : mix(inside, hex(glare ? '#d7ecf5' : '#6f98b0'), glare ? 0.6 : dk ? 0.42 : 0.3);
+  };
   // planta baja: vestíbulo acristalado a la calle y, en la de arenisca, locales con toldo en el lateral
   T.feats.push({ face: 'front', p0: 1.55, p1: 2.05, z0: 0, z1: 4.2, draw: ck.gdoor(ramp(st.frame)) });
   T.feats.push({
     face: 'front', p0: T.L0, p1: T.L1, z0: 0, z1: floorH, draw: (p, z, dk) => {
       // resto de la planta baja: escaparate de vidrio sobre zócalo
-      if (z < 0.8 || z > floorH - 0.6) return dk ? T.wall.dark : T.wall.mid;
-      if ((p * 16) % 6 < 0.6) return dk ? T.frame.dark : T.frame.mid;
-      return ck.glassAt(z > 2.5 ? 0 : 1);
+      return shopFront(p, z, dk);
     },
   });
   T.feats.push({
     face: 'side', p0: T.F0, p1: T.F1, z0: 0, z1: floorH, draw: (p, z, dk) => {
-      if (z < 0.8 || z > floorH - 0.6) return dk ? T.wall.dark : T.wall.mid;
-      if ((p * 16) % 5 < 0.7) return dk ? T.frame.dark : T.frame.mid;
-      return on ? hex('#fde68a') : ck.glassAt(z > 2.5 ? 0 : 1);
+      return shopFront(p, z, dk);
     },
   });
   if (st.win === 'band') T.bands.push(...Array.from({ length: floors }, (_, k) => [k * floorH, k * floorH + 1.2, hex(st.bandWall)]));
@@ -110,6 +182,31 @@ export function renderTower(o) {
       for (let l = T.L0 + 0.2; l < T.L1 - 0.05; l += 0.4) box(T.F1, T.F1 + 0.05, l - 0.03, l + 0.03, floorH, T.h, pl, { top: roofTop(pl) });
       for (let f = T.F0 + 0.2; f < T.F1 - 0.05; f += 0.4) box(f - 0.03, f + 0.03, T.L1, T.L1 + 0.05, floorH, T.h, pl, { top: roofTop(pl) });
     }
+    /** Vida en el balcón: macetas que cuelgan, toldo o ropa tendida según el vecino. */
+    const dressBalcony = (face, p, z, i) => {
+      const n = hash01(i, 5, c.seed + 85);
+      const P = (q, out, h) => (face === 'front' ? sk.P(T.F1 + out, p + 0.28 * q, z + h) : sk.P(p + 0.28 * q, T.L1 + out, z + h));
+      const v = face === 'front' === (c.front === 'u') ? 1.4 : 2.5;
+      if (n < 0.5 && c.look.snow < 0.6) {
+        const leaf = c.look.cover > 0.35 ? '#4b9146' : '#8a7a4a';
+        for (const q of n < 0.22 ? [0.15, 0.4, 0.65, 0.88] : [0.2, 0.82]) {
+          for (let k = 0; k < 9; k++) {
+            const [a, b] = [hash01(i, k, seedB + Math.round(q * 9)), hash01(k, i, seedB + 3)];
+            const [x, y] = P(q, 0.1, 2.5);
+            const pt = [x + (a - 0.5) * 2.6, y - 1 + (b - 0.35) * (n < 0.22 ? 3.4 : 2.2)];
+            sk.wire(pt, pt, k === 8 && c.look.cover > 0.35 ? hex(['#e8578a', '#e8a22c', '#d9453a'][i % 3]) : sk.tone(leaf, v - 0.8 + a * 2, 0, 0), 3);
+          }
+        }
+      } else if (n > 0.86 && ck.lit && !o.night) {
+        sk.wire(P(0.04, 0.12, 3.4), P(0.96, 0.12, 3.4), hex('#d7dde4'), 1);
+        ['#e8578a', '#5f9fd9', '#e8b93a', '#f4f4f0'].forEach((col, k) => { const [x, y] = P(0.16 + k * 0.22, 0.12, 3.3); sk.wire([x, y], [x, y + 1.5], sk.tone(col, v + 0.6, 0, 0), 4); });
+      } else if (n > 0.62 && n < 0.76) {
+        const col = ['#d9704a', '#4f9a8f', '#d9a33a'][i % 3];
+        const pts = face === 'front' ? [kit.sv(T.F1, p - 0.02, z + 5), kit.sv(T.F1, p + 0.3, z + 5), kit.sv(T.F1 + 0.13, p + 0.3, z + 3.7), kit.sv(T.F1 + 0.13, p - 0.02, z + 3.7)] : [kit.sv(p - 0.02, T.L1, z + 5), kit.sv(p + 0.3, T.L1, z + 5), kit.sv(p + 0.3, T.L1 + 0.13, z + 3.7), kit.sv(p - 0.02, T.L1 + 0.13, z + 3.7)];
+        body.surface(pts, (u, vv, zz, x, y) => sk.tone(Math.floor((face === 'front' ? lOf(u, vv) : fOf(u, vv)) * 26) % 2 ? '#f7f0e2' : col, v + 0.7, x, y));
+      }
+    };
+    const seedB = c.seed + 86;
     // balcones alternos con barandilla de vidrio en la torre de hormigón
     if (st.pilasters) {
       const slab = ramp('#f1f5f9');
@@ -123,11 +220,31 @@ export function renderTower(o) {
           const f = T.F0 + 0.26 + n * 0.4;
           box(f, f + 0.28, T.L1, T.L1 + 0.14, z, z + 0.7, slab, { top: roofTop(slab) });
           box(f, f + 0.28, T.L1 + 0.12, T.L1 + 0.14, z + 0.7, z + 2.2, glass, { top: () => slab.light });
+          if (rich) { dressBalcony('front', l, z, k * 7 + n); dressBalcony('side', f, z, k * 11 + n + 3); }
         }
       }
+    } else if (rich && kind !== 2) {
+      // balcones de forja en las torres de ladrillo y arenisca
+      const slab = ramp(st.cornice);
+      for (let k = 1; k < floors; k++) for (let n = (k + 1) % 2; n < 3; n += 2) {
+        const z = k * floorH;
+        const l = T.L0 + 0.16 + n * 0.46;
+        const f = T.F0 + 0.16 + n * 0.46;
+        const rail = (P) => { for (let i = 0; i <= 8; i++) sk.wire(P(i / 8, 0.7), P(i / 8, 2.4), hex('#2f3640'), 1); sk.wire(P(0, 2.4), P(1, 2.4), hex('#4a5563'), 2); };
+        box(T.F1, T.F1 + 0.13, l, l + 0.28, z, z + 0.7, slab, { top: roofTop(slab) });
+        dressBalcony('front', l, z, k * 7 + n);
+        rail((q, h) => sk.P(T.F1 + 0.125, l + 0.28 * q, z + h));
+        box(f, f + 0.28, T.L1, T.L1 + 0.13, z, z + 0.7, slab, { top: roofTop(slab) });
+        dressBalcony('side', f, z, k * 11 + n + 3);
+        rail((q, h) => sk.P(f + 0.28 * q, T.L1 + 0.125, z + h));
+      }
     }
-    // marquesina del vestíbulo
-    box(T.F1, T.F1 + 0.3, 1.5, 2.1, 4.2, 4.8, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
+    // marquesina del vestíbulo, de listones sobre postes de acero
+    for (const l of [1.45, 2.15]) box(T.F1 + 0.36, T.F1 + 0.4, l - 0.02, l + 0.02, 0, 4.4, ramp('#47525f'));
+    box(T.F1, T.F1 + 0.42, 1.42, 2.18, 4.4, 5.2, ramp('#47525f'), {
+      top: (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : Math.min(fOf(u, v) - T.F1, T.F1 + 0.42 - fOf(u, v), lOf(u, v) - 1.42, 2.18 - lOf(u, v)) < 0.03 ? sk.tone('#47525f', 2.8, x, y) : sk.tone('#a9743f', (lOf(u, v) * 14) % 1 < 0.14 ? 0.8 : 2.8, x, y)),
+    });
+    for (const [a, b] of [[1.05, 1.36], [2.24, 2.55]]) box(T.F1 + 0.04, T.F1 + 0.18, a, b, 0, 1.8, ramp('#cfc8b8'), { top: (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : gk.boxwood(2.6, x, y)) });
     if (st.awning) {
       for (let f = T.F0 + 0.15; f < T.F1 - 0.2; f += 0.5) {
         box(f, f + 0.4, T.L1, T.L1 + 0.15, 3.6, 4.4, ramp(st.awning), {
@@ -147,9 +264,12 @@ export function renderTower(o) {
     }
     if (st.crown === 'garden') {
       if (!tier3) {
-        // césped de azotea con camino, pérgola y antena
+        // jardín de azotea: césped, tarima, jardineras de madera y pérgola con mesa
         const lawn = ramp('#6fae5a');
-        box(1.5, 2.45, 1.1, 2.45, z, z + 0.5, lawn, { top: (u, v, zz, x, y) => (c.look.snow > 0.3 ? SNOW.light : (lOf(u, v) - 1.75 > 0 && lOf(u, v) - 1.75 < 0.12 ? hex('#d6d0c4') : hash01(x, y, c.seed + 90) < 0.2 ? lawn.light : lawn.mid)) });
+        const deck = ramp('#b98a5a');
+        const deckTop = (u, v, zz, x, y) => (snowAt(x, y, 1) ? SNOW.light : sk.tone('#b98a5a', (fOf(u, v) * 14) % 1 < 0.14 ? 1.2 : 2.8, x, y));
+        box(1.5, 2.45, 1.1, 2.45, z, z + 0.5, lawn, { top: (u, v, zz, x, y) => { const l = lOf(u, v); return l > 1.68 && l < 1.86 ? deckTop(u, v, zz, x, y) : kit.lawnShade(u, v, zz, x, y); } });
+        box(1.55, 2.0, 1.12, 1.66, z + 0.5, z + 0.8, deck, { top: deckTop });
         for (const [f, l] of [[1.1, 1.15], [1.1, 1.55]]) ck.hvac(f, l, z, 0.11);
         const [ax, ay] = at(1.15, 1.9, z);
         body.rect(ax, ay - 9, 1, 9, STEEL.dark);
@@ -157,16 +277,28 @@ export function renderTower(o) {
         body.rect(ax - 1, ay - 7, 3, 1, STEEL.mid);
       }
       box(1.05, 1.45, 2.05, 2.45, z, z + 4, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
-      if (!tier3) for (const [f, l] of [[1.6, 1.3], [2.1, 1.3], [2.1, 1.9], [1.6, 1.9]]) pk.planter(f, l, 0.15, 0.15, 3);
+      if (!tier3) {
+        const bed = (f0, f1, l0, l1, green) => box(f0, f1, l0, l1, z + 0.5, z + 2.3, ramp('#8a5a34'), {
+          top: (u, v, zz, x, y) => (snowAt(x, y, 1) ? SNOW.light : Math.min(fOf(u, v) - f0, f1 - fOf(u, v), lOf(u, v) - l0, l1 - lOf(u, v)) < 0.02 ? sk.tone('#8a5a34', 3, x, y) : green ? gk.boxwood(2.5, x, y) : gk.bloom(['#e8578a', '#f8fafc', '#e8a22c', '#d9453a'][Math.floor((fOf(u, v) + lOf(u, v)) * 7) % 4], x, y)),
+        });
+        bed(1.52, 2.02, 1.95, 2.07);
+        // pérgola
+        box(1.72, 1.84, 1.32, 1.46, z + 0.8, z + 2.4, ramp('#efe9dc'));
+        for (const [f, l] of [[1.58, 1.16], [1.58, 1.62], [1.97, 1.16], [1.97, 1.62]]) box(f - 0.015, f + 0.015, l - 0.015, l + 0.015, z + 0.8, z + 6.4, ramp('#8a5a34'));
+        for (let f = 1.55; f < 2.02; f += 0.075) box(f, f + 0.025, 1.1, 1.68, z + 6.4, z + 7, ramp('#8a5a34'), { top: (u, v, zz, x, y) => (snowAt(x, y, 1) ? SNOW.light : hash01(x >> 2, y >> 2, c.seed + 91) < c.look.cover * 0.5 ? gk.boxwood(2.6, x, y) : sk.tone('#a9743f', 2.9, x, y)) });
+        bed(2.08, 2.2, 1.14, 1.62, true);
+        bed(2.3, 2.42, 1.14, 1.64);
+        bed(2.3, 2.42, 1.9, 2.42);
+        for (const [f, l] of [[1.62, 2.32], [2.16, 2.34], [2.12, 1.98]]) gk.clipped(f, l, z + 0.5, [[0, 0.06], [1.4, 0.085], [2.8, 0.06], [3.6, 0.02]], '#4b8f3f', false);
+      }
     } else if (st.crown === 'tank') {
-      // depósito de agua de madera sobre patas
-      const [x, y] = at(1.35, 1.4, z);
-      for (const dx of [-3, 3]) body.rect(x + dx, y - 5, 1, 5, STEEL.dark);
-      const wd = ramp('#8a6a48');
-      for (let k = 0; k < 7; k++) for (let i = -4; i <= 4; i++) body.set(x + i, y - 5 - k, i < -1 ? wd.light : i < 2 ? wd.mid : wd.dark);
-      for (let i = -3; i <= 3; i++) body.set(x + i, y - 12, ramp('#57534e').mid);
-      body.set(x, y - 13, ramp('#57534e').dark);
-      if (c.look.snow > 0.2) for (let i = -3; i <= 3; i++) body.set(x + i, y - 12, SNOW.light);
+      // depósito de agua de madera con aros sobre castillete
+      const [wf, wl] = tier3 ? [2.2, 1.35] : [1.4, 1.4];
+      sk.lattice(wf, wl, z, 5, 0.15, 0.15, '#6b7684', 5, 3);
+      sk.vat(wf, wl, z + 5, 0.21, 7, '#9a7048', { cap: 'cone', ribs: 'boards', roof: '#5f5a55', capH: 3.4 });
+      const [x, y] = at(wf, wl, z + 15);
+      body.rect(x, y - 1, 1, 2, ramp('#57534e').dark);
+      sk.turbine(1.35, 2.3, z, 0.08);
       ck.hvac(2.15, 2.2, z, 0.14);
     } else if (st.crown === 'antenna') {
       ck.hvac(2.1, 2.1, z, 0.15);
@@ -184,7 +316,9 @@ export function renderTower(o) {
   if (on) lightPool(2.8, 1.8, 16, 0.4);
 
   // patio
-  for (const [f, l] of [[0.5, 0.5], [3.3, 0.5], [0.5, 3.4], [3.35, 2.55]]) kit.tree(f, l, 4, false);
+  for (const [f, l] of [[0.5, 0.5], [3.3, 0.62], [0.42, 3.7], [3.3, 2.62], [1.4, 0.5]]) kit.tree(f, l, 4, false);
+  if (lot !== 1) { kit.tree(2.2, 3.7, 5, false); pk.bench(3.1, 3.66, false); pk.lamp(2.35, 3.05, 9); }
+  for (const f of [1.1, 1.75, 2.4]) gk.shrub(f, 2.72, 0.07, 3.6);
   if (lot === 0 || lot === 2) { pk.bench(3.2, 1.0); pk.bench(3.2, 2.5); }
   if (lot === 1) {
     for (let i = 0; i < 2; i++) if (hash01(c.seed, i, 80) < 0.7) kit.car(3.3, 3.14 + i * 0.38, CAR_COLORS[Math.floor(hash01(c.seed, i, 81) * CAR_COLORS.length)]);

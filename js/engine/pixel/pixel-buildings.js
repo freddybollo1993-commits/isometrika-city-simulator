@@ -248,7 +248,7 @@ export function renderPixelJob(job) {
   plot.gy = job.params.gy || 0;
   const out = withDamage(job);
   // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
-  return CALM.has(job.kind) ? out : streetLife(out, job.params);
+  return CALM.has(job.kind) ? out : streetLife(out, job.params, job.kind);
 }
 
 const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry']);

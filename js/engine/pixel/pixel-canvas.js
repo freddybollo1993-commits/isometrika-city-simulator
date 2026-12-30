@@ -56,14 +56,18 @@ export function hash01(x, y, seed = 0) {
 // Geometría
 // ---------------------------------------------------------------------------
 
-function pointInPolygon(x, y, pts) {
-  let inside = false;
+/** Cortes de la horizontal `y` con los lados del polígono, de izquierda a derecha: dentro es [c0, c1), [c2, c3)… */
+function rowCrossings(y, pts, out) {
+  out.length = 0;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i];
-    const [xj, yj] = pts[j];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    const yi = pts[i][1];
+    const yj = pts[j][1];
+    if ((yi > y) !== (yj > y)) out.push(((pts[j][0] - pts[i][0]) * (y - yi)) / (yj - yi) + pts[i][0]);
   }
-  return inside;
+  if (out.length === 2) {
+    if (out[0] > out[1]) { const t = out[0]; out[0] = out[1]; out[1] = t; }
+  } else out.sort((a, b) => a - b);
+  return out;
 }
 
 /**
@@ -254,11 +258,14 @@ export class PixelCanvas {
       kind = du < 1e-6 ? 2 : dv < 1e-6 ? 1 : dz < 1e-6 ? 3 : 4;
       if (kind < 3 ? dz < 9 || du + dv < 0.4 : du < 0.4 || dv < 0.4) kind += 10;
     }
+    const cuts = [];
     for (let py = y0 * S; py < y1 * S; py++) {
-      for (let px = x0 * S; px < x1 * S; px++) {
+      const cy = (py + 0.5) / S;
+      rowCrossings(cy, pts, cuts);
+      for (let q = 0; q + 1 < cuts.length; q += 2) for (let px = Math.max(x0 * S, Math.floor(cuts[q] * S - 1)); px < x1 * S; px++) {
         const cx = (px + 0.5) / S;
-        const cy = (py + 0.5) / S;
-        if (!pointInPolygon(cx, cy, pts)) continue;
+        if (cx < cuts[q]) continue;
+        if (cx >= cuts[q + 1]) break;
         const p = inv(cx, cy);
         const c = fn(p.u, p.v, p.z, px, py);
         if (!c) continue;

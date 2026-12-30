@@ -137,8 +137,12 @@ function machineSolids(m, o) {
       add('#3b4250', tube([-4, 0, 2.2], [-7, 0, 2.2], 0.35), null, 0);
       wheels(-11.6, 2.9, 1.5, 1, '#cbd5e1');
       slab('#8a5a2b', -15.2, -6.8, 3, 2.4, 3.6, 0.15, (A, C, Z, n) => (((A + 40) % 1.4) < 0.25 ? -1 : null));
-      const [tone, look] = cargo[kind];
-      if (kind === 'hay') for (const [a, z] of [[-12.9, 5], [-9.1, 5], [-11, 7.8]]) slab(tone, a - 1.8, a + 1.8, 2.7, z - 1.4, z + 1.4, 0.4, look);
+      const [tone, look] = cargo[kind === 'grain' ? 'sand' : kind];
+      if (kind === 'grain') {
+        // caja metálica con el grano colmado
+        add('paint', (A, C, Z) => smax(roundBox(A, C, Z, -15.2, -6.8, 2.7, 3.4, 6.2, 0.2), -Math.max(-14.8 - A, A + 7.2, Math.abs(C) - 2.3, 5 - Z), 0.1), (A, C, Z, n) => (Math.abs(n[1]) > 0.6 && ((A + 40) % 1.7) < 0.3 ? -1 : null));
+        add(tone, (A, C, Z) => Math.max(Math.hypot((A + 11) / 1.6, C, (Z - 4.4) * 1.1) - 2.9, Math.abs(C) - 2.35, Math.abs(A + 11) - 3.9, 4.6 - Z) * 0.75, look, 0);
+      } else if (kind === 'hay') for (const [a, z] of [[-12.9, 5], [-9.1, 5], [-11, 7.8]]) slab(tone, a - 1.8, a + 1.8, 2.7, z - 1.4, z + 1.4, 0.4, look);
       else for (const [a, z] of [[-13.4, 4.8], [-10.9, 4.8], [-8.4, 4.8], [-12.1, 7]]) slab(tone, a - 1.15, a + 1.15, 2.5, z - 1.2, z + 1, 0.15, look);
     }
   } else if (m.machine === 'combine') {

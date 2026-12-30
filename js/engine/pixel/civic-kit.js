@@ -14,6 +14,8 @@ import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
 import { createDiorama } from './diorama-kit.js';
 import { WHITE, STEEL, SNOW } from './lot-kit.js';
+import { createSolidKit } from './solid-kit.js';
+import { smooth } from './ground-hd.js';
 
 export const TIRE = ramp('#1f2937');
 
@@ -30,6 +32,8 @@ export function createCivicKit(kit, o, c) {
   const wear = o.wear || 0;
   const hd = S >= 2;
   const { sv, at, snowAt, box, frontBox, prop } = kit;
+  const sk = createSolidKit(kit, o, c);
+  const rich = S >= 4;
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
   const darkFace = (face) => (face === 'front') === (front === 'u');
@@ -169,6 +173,22 @@ export function createCivicKit(kit, o, c) {
       }
     }
     const rc = B.roofColor || ramp('#cbd2da');
+    if (rich) {
+      // lámina de cubierta: paños solapados, remates de zinc junto al pretil, charcos secos y sumideros
+      const e = Math.min(f - B.F0, B.F1 - f, l - B.L0, B.L1 - l) * 16;
+      if (e < 1.5) return sk.tone(rc.mid, 1.2, x, y);
+      if (e < 1.8) return sk.tone(rc.mid, 3, x, y);
+      const lane = (f - B.F0) * 5;
+      const row = Math.floor(lane);
+      const cross = (l - B.L0) * 1.7 + hash01(row, 2, seed + 84);
+      if (lane - row < 0.045 || cross % 1 < 0.014) return sk.tone(rc.mid, 1, x, y);
+      if (lane - row < 0.1) return sk.tone(rc.mid, 2.9, x, y);
+      const own = hash01(row, Math.floor(cross), seed + 85);
+      let col = own < 0.25 ? shade(rc.mid, 0.965) : own > 0.8 ? shade(rc.mid, 1.035) : rc.mid;
+      const wet = smooth(f * 3 + seed, l * 3, seed + 86);
+      if (wet > 0.7) col = shade(col, 1 - (wet - 0.7) * 0.45);
+      return hash01(x, y, seed + 82) < 0.03 ? shade(col, 1.07) : col;
+    }
     return hash01(x, y, seed + 82) < 0.08 ? shade(rc.mid, 1.05) : rc.mid;
   };
   const block = (B) => frontBox(B.F0, B.F1, B.L0, B.L1, B.z0 || 0, B.h, B.wall, { front: facade(B, 'front'), side: facade(B, 'side'), top: roof(B) });
@@ -198,8 +218,9 @@ export function createCivicKit(kit, o, c) {
     box(f - s, f + s, l - s, l + s, z, z + 3.5, g, {
       left: (u, v, zz) => (zz > z + 0.8 && zz < z + 3 && Math.floor(zz * 2) % 2 ? g.dark : g.mid),
       right: (u, v, zz) => (zz > z + 0.8 && zz < z + 3 && Math.floor(zz * 2) % 2 ? shade(g.dark, 0.85) : g.dark),
-      top: roofTop(g),
+      top: rich ? sk.fanTop(f, l, s) : roofTop(g),
     });
+    if (rich) return;
     const [x, y] = at(f, l, z + 3.5);
     body.disk(x - 1, y - 1, 1, ramp('#64748b'));
   };
@@ -375,41 +396,70 @@ export function createCivicKit(kit, o, c) {
       return dk ? shade(stone.light, 0.85) : shade(stone.light, 0.95);
     });
   });
-  /** Cúpula sobre tambor con ventanas y linterna; R es la mitad del ancho en píxeles. */
+  /**
+   * Cúpula sobre tambor con ventanas en arco, cornisa, nervios y linterna; R es la mitad del ancho en
+   * píxeles. Devuelve la altura del remate.
+   */
   const dome = (f, l, z, R, rp, drumRp, drumH = 4) => {
-    const [cx, cy] = at(f, l, z);
-    for (let px = Math.floor((cx - R) * S); px <= Math.ceil((cx + R) * S); px++) {
-      const t = ((px + 0.5) / S - cx) / R;
-      if (Math.abs(t) > 1) continue;
-      const k = Math.sqrt(1 - t * t);
-      const e = (R / 2) * k;
-      const tone = t < -0.35 ? 'light' : t < 0.3 ? 'mid' : 'dark';
-      const top = cy - drumH - e - R * 0.85 * k;
-      for (let py = Math.floor(top * S); py <= Math.ceil((cy + e) * S); py++) {
-        const y = (py + 0.5) / S;
-        if (y < top) continue;
-        let col;
-        if (y > cy - drumH + e) {
-          col = drumRp[tone];
-          if (Math.floor(((px / S) - cx + 40) / 2.5) % 2 === 0 && y < cy + e - 1 && y > cy - drumH + e + 1) col = on ? hex('#fde68a') : hex('#64748b');
-        } else {
-          col = rp[tone];
-          if (Math.floor(t * 6 + 6) % 2 === 0) col = shade(col, 0.94); // nervios
-          if (snowAt(px, py, 1.1, 7)) col = SNOW.light;
-        }
-        body.setPhys(px, py, col);
+    const r = R / 22.63;
+    const capH = R * 0.98;
+    const grand = drumH >= 3; // con tambor de ventanas y linterna; si no, un anillo y un remate sencillo
+    const prof = grand
+      ? [[0, r * 1.04], [0.5, r * 1.04], [0.51, r * 0.94], [drumH - 0.8, r * 0.94], [drumH - 0.79, r * 1.03], [drumH, r * 1.03]]
+      : [[0, r], [drumH, r]];
+    for (let i = 0; i <= 8; i++) { const a = (i / 8) * (Math.PI / 2) * 0.93; prof.push([drumH + 0.01 + capH * Math.sin(a), r * 0.96 * Math.cos(a)]); }
+    const bays = 14;
+    sk.revolve(f, l, z, prof, (q) => {
+      const k = (((q.ang / (Math.PI * 2)) * bays) % 1 + 1) % 1;
+      if (q.z > drumH) {
+        const up = (q.z - drumH) / capH;
+        const rib = Math.min(k, 1 - k) * Math.cos(Math.asin(Math.min(1, up)));
+        let v = q.v + 0.2;
+        if (rib < (rich ? 0.045 : 0.09)) v += 0.9;
+        else if (rib < 0.09) v -= 0.8;
+        else if (rich && (up * 7) % 1 < 0.09) v -= 0.45; // hiladas de plomo
+        return sk.tone(rp.mid, v, q.px, q.py);
       }
+      if (!grand || q.z < 0.5 || q.z > drumH - 0.8) return sk.tone(drumRp.mid, q.v + 0.7, q.px, q.py);
+      // tambor: ventana en arco entre pilastras
+      const w = Math.abs(k - 0.5);
+      const zz = q.z - 0.5;
+      const hh = drumH - 1.5;
+      const arch = w < 0.25 && zz > 0.35 && (zz < hh - 0.75 || Math.hypot((w / 0.25) * 0.75, zz - (hh - 0.75)) < 0.75);
+      if (arch) return on ? hex('#fde68a') : sk.tone('#5b7fa6', q.v + (w < 0.03 ? 1.6 : zz > hh * 0.6 ? 0.8 : -0.2), q.px, q.py);
+      return sk.tone(drumRp.mid, q.v - (w > 0.42 ? -0.5 : 0.35), q.px, q.py);
+    });
+    if (!grand) {
+      const [x, y] = at(f, l, z + drumH + capH);
+      body.rect(x, y - 2, 1, 3, STEEL.light);
+      return z + drumH + capH + 2;
     }
-    const lantY = Math.round(cy - drumH - R / 2 - R * 0.85) + 1; // en lo alto de la cúpula
-    body.rect(cx - 1, lantY - 3, 3, 3, drumRp.light);
-    body.rect(cx, lantY - 5, 1, 2, STEEL.light);
+    // linterna: columnillas, cupulín y aguja
+    const zl = z + drumH + capH * 0.97;
+    const rl = r * 0.2;
+    sk.revolve(f, l, zl, [[0, rl * 1.25], [0.5, rl * 1.25], [0.51, rl], [2.6, rl], [2.61, rl * 1.2], [3, rl * 1.2], [3.9, rl * 0.8], [4.6, rl * 0.2]], (q) => {
+      if (q.z > 0.5 && q.z < 2.6) return (((q.ang * 4) / Math.PI + 8) % 1 < 0.45) ? (on ? hex('#fde68a') : hex('#4c5f7c')) : sk.tone(drumRp.mid, q.v + 0.6, q.px, q.py);
+      return sk.tone(q.z > 3 ? rp.mid : drumRp.mid, q.v + 0.4, q.px, q.py);
+    }, { cast: false });
+    const [x, y] = at(f, l, zl + 4.6);
+    body.rect(x, y - 3, 1, 3, STEEL.light);
+    return zl + 7.6;
   };
   /** Personas paseando (solo de día y si el edificio funciona). */
   const people = (f0, f1, l0, l1, n, salt = 0) => {
     if (night || !lit) return;
     for (let i = 0; i < n; i++) {
-      const f = f0 + hash01(i, 1, seed + 95 + salt) * (f1 - f0);
-      const l = l0 + hash01(i, 2, seed + 95 + salt) * (l1 - l0);
+      // nadie de pie dentro de una fuente, un parterre o un objeto (kit.blocked)
+      let f = 0;
+      let l = 0;
+      let free = false;
+      for (let k = 0; k < 6 && !free; k++) {
+        f = f0 + hash01(i, 1 + k * 7, seed + 95 + salt) * (f1 - f0);
+        l = l0 + hash01(i, 2 + k * 7, seed + 95 + salt) * (l1 - l0);
+        free = !(kit.blocked || []).some(([a, b, r]) => Math.hypot(f - a, l - b) < r + 0.06);
+      }
+      if (!free) continue;
+      kit.blocked.push([f, l, 0.07]);
       const shirt = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#f8fafc'][Math.floor(hash01(i, 3, seed + 96 + salt) * 6)];
       prop(f, l, () => {
         const [x, y] = at(f, l);
@@ -515,23 +565,7 @@ export function createCivicKit(kit, o, c) {
     body.rect(x0, y0 - 4, 1, 4, WHITE.light);
     body.rect(x1, y1 - 4, 1, 4, WHITE.light);
   });
-  /** Fuente: pilón de piedra en el suelo y surtidor en el volumen. */
-  const fountain = (f, l, r = 0.3) => {
-    kit.fl(f - r, f + r, l - r, l + r, (u, v, z, x, y) => {
-      const d = Math.hypot(fOf(u, v) - f, lOf(u, v) - l) / r;
-      if (d > 1) return null;
-      if (d > 0.78) return snowAt(x, y, 0.8) ? SNOW.light : hex('#d6d3d1');
-      if (look.snow > 0.55) return hex('#dbeafe');
-      return hash01(x >> 1, y, seed + 50) < 0.08 ? hex('#bfdbfe') : hex('#60a5fa');
-    });
-    prop(f, l, () => {
-      const [x, y] = at(f, l);
-      body.rect(x - 1, y - 3, 3, 3, ramp('#d6d3d1').mid);
-      if (!lit || look.snow > 0.5) return;
-      body.rect(x, y - 8, 1, 5, hex('#bfdbfe'));
-      for (let i = -3; i <= 3; i++) body.set(x + i, y - 8 + Math.round(Math.abs(i) * 1.2), hex('#dbeafe'));
-    });
-  };
+  const fountain = (f, l, r = 0.3) => sk.fountain(f, l, r, { on: lit, bowls: r > 0.3 ? 2 : 1 });
 
   /** Cierra el dibujo: gris si no da servicio, contorno y composición final. */
   const finish = (W, H, ox, oy, emitters, wallH) => {
@@ -553,6 +587,6 @@ export function createCivicKit(kit, o, c) {
     night, lit, on, hd, fOf, lOf, darkFace, glassAt, roofTop, glowAt,
     facade, roof, block, gdoor, garage, hvac, radioMast, flagpole, hydrant, charger, parking,
     vehicle, patrol, ambulance, fireEngine, helicopter, drone, finish,
-    portico, dome, people, schoolBus, bus, hipRoof, court, hoop, goal, fountain,
+    sk, portico, dome, people, schoolBus, bus, hipRoof, court, hoop, goal, fountain,
   };
 }

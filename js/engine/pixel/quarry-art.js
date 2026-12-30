@@ -18,6 +18,9 @@ import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
 import { drawWildTree } from './trees-hd.js';
 import { createLotKit, WOOD, PAVE, SNOW, STEEL } from './lot-kit.js';
+import { createSolidKit } from './solid-kit.js';
+import { createGardenKit } from './garden-kit.js';
+import { smooth } from './ground-hd.js';
 
 export const QUARRY_LOT_DESIGNS = ['Pinos', 'Báscula', 'Acopios', 'Combustible'];
 
@@ -49,6 +52,9 @@ export function renderQuarry(o) {
   const emitters = [];
   const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
   const { sv, at, snowAt, pave, lawnShade, fl, box, lightPool, prop } = kit;
+  const sk = createSolidKit(kit, o, { body, ground, front, S, seed, look });
+  const gk = createGardenKit(kit, o, { body, ground, front, S, seed, look }, sk);
+  const rich = S >= 4;
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
   const glass = night && lit ? [hex('#fde68a'), hex('#f5c96a')] : [hex('#a9d4f2'), hex('#7fb4dd')];
@@ -87,6 +93,18 @@ export function renderQuarry(o) {
   // la pared que mira a +f es la cara derecha si la calle está en u: más oscura
   const wallTone = { f: front === 'u' ? 'dark' : 'mid', l: front === 'u' ? 'mid' : 'dark' };
   const rockWall = (k, side, z0) => (u, v, z, x, y) => {
+    if (rich) {
+      // frente de roca: estratos ondulados, bloques fracturados, grietas y derrubio al pie
+      if (snowAt(x, y, z > z0 - 0.7 ? 1 : 0.25, 9)) return SNOW.light;
+      const s = side === 'f' ? lOf(u, v) : fOf(u, v);
+      const d = z0 - z + smooth(s * 3 + 5, k, seed + 41) * 1.8 - 0.9; // hondura con las capas onduladas
+      const block = hash01(Math.floor(s * 7 + Math.floor(d / 1.4) * 0.37), Math.floor(d / 1.4), seed + 42 + k);
+      const base = side === 'f' ? (front === 'u' ? 1.3 : 2.2) : (front === 'u' ? 2.2 : 1.3);
+      const crack = ((s * 7 + Math.floor(d / 1.4) * 0.37) % 1) < 0.09 || ((d + 9) % 1.4) < 0.24;
+      const foot = z < z0 - P.dz + 0.9 ? 0.5 : 0;
+      const tint = d < 0.9 ? (kind === 0 ? '#8a6a48' : '#b98a4c') : block > 0.86 ? (kind === 0 ? '#9a8f88' : '#d2a468') : kind === 0 ? '#878c95' : kind === 2 ? '#c08f55' : '#7a5a3a';
+      return sk.tone(tint, base + (block - 0.5) * 1.6 - (crack ? 0.9 : 0) + foot + (hash01(x >> 1, y >> 1, seed + 40 + k) - 0.5) * 0.5 + (d < 0.3 ? 0.9 : 0), x, y);
+    }
     let col = rock[wallTone[side]];
     const band = Math.floor((z0 - z) / 1.5 + hash01(Math.floor(x / (3 * S)), 0, seed + 41) * 0.8) % 2;
     if (band) col = shade(col, 0.9);
@@ -101,12 +119,24 @@ export function renderQuarry(o) {
     const l = lOf(u, v);
     if (last && (kind === 1 || (kind === 2 && l < pondL))) return water(x, y);
     if (last && kind === 0 && ((f - bottom[0]) / 0.45) ** 2 + ((l - bottom[2]) / 0.7) ** 2 < 1) return water(x, y); // charco
+    if (rich) {
+      if (snowAt(x, y, 0.95, 9)) return SNOW.light;
+      // piso de obra: polvo y grava en manchas, piedras sueltas, rodadas en arco y humedad junto al agua
+      const n = smooth(f * 4 + 3, l * 4 + 3, seed + 30 + k);
+      const g = hash01(x >> 1, y >> 1, seed + 31 + k);
+      const r = Math.hypot(f - bottom[0] - 0.2, l - bottom[2] - 0.2);
+      const rut = last && [1.15, 1.35, 1.72, 1.92].some((q) => Math.abs(r - q) < 0.035) ? 0.7 : 0;
+      const wet = last && kind === 0 ? Math.max(0, 1.25 - Math.hypot((f - bottom[0]) / 0.45, (l - bottom[2]) / 0.7)) * 2 : 0;
+      const stone = hash01(x >> 2, y >> 2, seed + 33) < 0.035 ? (y % 4 < 2 ? 1.2 : -1) : 0;
+      const base = kind === 0 ? (n > 0.6 ? '#a89a86' : '#a3a5a8') : n > 0.6 ? '#cfa868' : '#dcbf86';
+      return sk.tone(base, 2.5 - k * 0.12 + (n - 0.5) * 0.9 + (g - 0.5) * 0.7 - rut - Math.min(1.2, wet) + stone, x, y);
+    }
     let col = hash01(x, y, seed + 30 + k) < 0.18 ? bench.light : bench.mid;
     col = shade(col, 1 - k * 0.05);
     if (snowAt(x, y, 0.95, 9)) col = SNOW.light;
     return col;
   };
-  const rampTop = (u, v, z, x, y) => (snowAt(x, y, 0.8, 9) ? SNOW.light : hash01(x, y, seed + 12) < 0.15 ? dirt.light : dirt.mid);
+  const rampTop = (u, v, z, x, y) => (rich ? sk.gravel('#a8835c', 1)(u, v, z, x, y) : snowAt(x, y, 0.8, 9) ? SNOW.light : hash01(x, y, seed + 12) < 0.15 ? dirt.light : dirt.mid);
   const rampSide = (u, v, z, x, y) => (hash01(x >> 1, y >> 1, seed + 13) < 0.1 ? rock.mid : dirt.dark);
   // de la terraza más honda a la superior: el borde delantero de cada una tapa lo que queda dentro
   for (let k = P.n - 1; k >= 0; k--) {
@@ -121,7 +151,7 @@ export function renderQuarry(o) {
     ground.surface([sv(f0, l0, z0), sv(f1, l0, z0), sv(f1, l0, z), sv(f0, l0, z)], rockWall(k + 7, 'l', z0));
   }
   // rampas de acarreo: bajan una terraza cada una, alternando el lado del fondo
-  if (tier2 && kind !== 1) {
+  if (kind !== 1) {
     for (let k = 0; k < P.n; k++) {
       const r = rect(k);
       const zt = -k * P.dz;
@@ -157,7 +187,8 @@ export function renderQuarry(o) {
       return lawnShade(u, v, z, x, y);
     };
   ground.floor(0, w, 0, w, 0, (u, v, z, x, y) => (inside(rect(0), u, v) ? null : baseShade(u, v, z, x, y)));
-  const road = (u, v, z, x, y) => (snowAt(x, y, 0.7) ? SNOW.light : hash01(x, y, seed + 11) < 0.15 ? dirt.light : (fOf(u, v) * 16) % 3 < 0.5 && hd ? shade(dirt.mid, 0.92) : dirt.mid);
+  const earth = sk.gravel('#a8835c', 1);
+  const road = (u, v, z, x, y) => (rich ? earth(u, v, z, x, y) : snowAt(x, y, 0.7) ? SNOW.light : hash01(x, y, seed + 11) < 0.15 ? dirt.light : (fOf(u, v) * 16) % 3 < 0.5 && hd ? shade(dirt.mid, 0.92) : dirt.mid);
   const fr = P.f[1] + 0.1;
   const lr = P.l[1] + 0.1;
   if (kind !== 1) {
@@ -166,7 +197,7 @@ export function renderQuarry(o) {
     fl(fr + 0.3, sidewalkF, gate[0], gate[1], road); // entrada
   } else {
     // patio de virutas delante de la nave y camino de la entrada
-    const yard = (u, v, z, x, y) => (snowAt(x, y, 0.8) ? SNOW.light : hash01(x, y, seed + 16) < 0.12 ? hex('#c8a46c') : hash01(x, y, seed + 17) < 0.3 ? dirt.light : dirt.mid);
+    const yard = (u, v, z, x, y) => (rich ? earth(u, v, z, x, y) : snowAt(x, y, 0.8) ? SNOW.light : hash01(x, y, seed + 16) < 0.12 ? hex('#c8a46c') : hash01(x, y, seed + 17) < 0.3 ? dirt.light : dirt.mid);
     fl(2.85, sidewalkF, 0.2, 4.8, yard);
     fl(1.25, 2.85, 2.55, 2.95, yard);
   }
@@ -183,6 +214,26 @@ export function renderQuarry(o) {
 
   /** Cono de grava, arena o serrín, dibujado píxel a píxel con la punta redondeada. */
   const pile = (f, l, r, h, rp, z = 0) => prop(f, l, () => {
+    if (rich) {
+      // montón de material suelto: varios conos fundidos, regueros por la ladera y piedras al pie
+      const col = rp.mid;
+      if (z >= 0) sk.contact(f, l, r, 0.3);
+      const cone = (ff, ll, rr, hh, k) => sk.revolve(ff, ll, z, [[0, rr], [hh * 0.12, rr * 0.93], [hh * 0.55, rr * 0.5], [hh * 0.88, rr * 0.17], [hh, rr * 0.06]], (q) => {
+        const run = smooth(q.ang * 5 + 20, q.z * 0.35 + 3, seed + 26 + k);
+        const g = hash01(q.px >> 1, q.py >> 1, seed + 27 + k);
+        const lump = hash01(q.px >> 2, q.py >> 2, seed + 28 + k) < 0.12 ? ((q.py >> 1) % 2 ? 1 : -1) : 0;
+        return sk.tone(col, q.v + (run - 0.5) * 1.5 + (g - 0.5) * 1.1 + lump * 0.8, q.px, q.py);
+      }, { cast: k === 0 && z >= 0 });
+      if (h > 5) cone(f - r * 0.35, l + r * 0.4, r * 0.72, h * 0.62, 1);
+      cone(f, l, r, h, 0);
+      if (h > 5) cone(f + r * 0.6, l - r * 0.35, r * 0.45, h * 0.34, 2);
+      for (let i = 0; i < 9; i++) {
+        const a = hash01(i, 1, seed + 29) * 3 - 0.7;
+        const [x, y] = sk.P(f + Math.cos(a) * r * 1.12, l + Math.sin(a) * r * 1.12, z);
+        sk.wire([x, y - 0.3], [x, y - 0.3], sk.tone(col, 1.2 + (i % 3), 0, 0), 2 + (i % 3));
+      }
+      return;
+    }
     const [cx, cy] = at(f, l, z);
     const A = 22.6 * r;
     const B = 11.3 * r;
@@ -297,6 +348,21 @@ export function renderQuarry(o) {
   /** Cinta transportadora entre dos puntos [f, l, z], con patas; cubierta en el nivel 3. */
   const beltR = ramp(kind === 2 ? '#f97316' : '#64748b');
   const conveyor = (a, b) => {
+    if (rich) {
+      // cinta sobre viga de celosía con rodillos, material encima y caballetes
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const at3 = (t, dz = 0) => sk.P(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t + dz);
+      for (const t of len > 0.7 ? [0.4, 0.85] : [0.7]) {
+        const [f, l, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+        for (const d of [-0.09, 0.09]) { sk.wire(sk.P(f + d, l - 0.06, 0), sk.P(f, l - 0.06, z), hex('#5b6573'), 2); sk.wire(sk.P(f + d, l + 0.06, 0), sk.P(f, l + 0.06, z), hex('#7b8696'), 2); }
+      }
+      sk.truss([a[0], a[1], a[2] - 1], [b[0], b[1], b[2] - 1], 1.6, 0.06, kind === 2 ? '#e07a2f' : '#6f7c8e');
+      sk.wire(at3(0, 1.1), at3(1, 1.1), hex('#2b3038'), 8);
+      sk.wire(at3(0, 1.7), at3(1, 1.7), look.snow > 0.3 ? SNOW.light : tier3 ? hex('#aab4c2') : hex(kind === 2 ? '#dcbf86' : '#a3a5a8'), 4);
+      if (lit) for (let i = 0; i < 6 && !tier3; i++) { const p = at3(hash01(i, 4, seed + 21), 2); sk.wire(p, p, hex('#c9ccd0'), 3); }
+      if (lit) for (let i = 1; i < 7; i++) { const p = at3(1, 1); sk.wire([p[0] + 0.7 + (i % 2) * 0.5, p[1] + i * 0.4], [p[0] + 0.7 + (i % 2) * 0.5, p[1] + i * 0.4], hex(kind === 2 ? '#e3c48f' : '#b0b4ba'), 3); }
+      return;
+    }
     const [xa, ya] = at(a[0], a[1], a[2]);
     const [xb, yb] = at(b[0], b[1], b[2]);
     const legs = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.4));
@@ -318,6 +384,30 @@ export function renderQuarry(o) {
   const crusher = (f, l, big) => {
     const s = big ? 0.24 : 0.18;
     const base = ramp('#475569');
+    if (rich) {
+      // trituradora: bancada de hormigón, cuerpo con volante, tolva abierta con roca y plataforma
+      const zt = big ? 9 : 8;
+      sk.contactBox(f - s - 0.08, f + s + 0.08, l - s - 0.08, l + s + 0.08);
+      box(f - s - 0.06, f + s + 0.06, l - s - 0.06, l + s + 0.06, 0, 1.2, ramp('#b9b3a6'));
+      for (const [df, dl] of [[-1, 1], [1, 1], [1, -1]]) box(f + df * s - 0.025, f + df * s + 0.025, l + dl * s - 0.025, l + dl * s + 0.025, 1.2, zt - 3, ramp('#5b6573'));
+      box(f - s * 0.75, f + s * 0.75, l - s * 0.75, l + s * 0.75, 1.2, zt - 3, base, machFns(base));
+      const lip = zt + 1.5;
+      const k = s + 0.09;
+      const side = (v) => (u, vv, z, x, y) => worn(sk.tone(tier3 ? '#22a35a' : '#eab308', v - (z > lip - 0.5 ? -0.8 : ((z * 0.9) % 1 < 0.14 ? 0.8 : 0)), x, y), x, y);
+      body.surface([sv(f - s, l + s, zt - 3), sv(f + s, l + s, zt - 3), sv(f + k, l + k, lip), sv(f - k, l + k, lip)], side(front === 'u' ? 2.3 : 1.3));
+      body.surface([sv(f + s, l - s, zt - 3), sv(f + s, l + s, zt - 3), sv(f + k, l + k, lip), sv(f + k, l - k, lip)], side(front === 'u' ? 1.3 : 2.3));
+      body.surface([sv(f - k, l - k, lip), sv(f + k, l - k, lip), sv(f + k, l + k, lip), sv(f - k, l + k, lip)], (u, vv, z, x, y) => {
+        const e = k - Math.max(Math.abs(fOf(u, vv) - f), Math.abs(lOf(u, vv) - l));
+        if (e < 0.025) return sk.tone(tier3 ? '#22a35a' : '#eab308', 3.3, x, y);
+        if (snowAt(x, y, 0.8)) return SNOW.light;
+        const n = hash01(x >> 2, y >> 2, seed + 20);
+        return sk.tone(kind === 2 ? '#cfa868' : '#9a9da3', (e < 0.07 ? 0.4 : 1.4) + n * 2.2 - (y % 4 === 3 ? 0.8 : 0), x, y);
+      });
+      if (body.casters) { const [p, q] = [kit.uv(f - k, l - k), kit.uv(f + k, l + k)]; body.casters.push([p[0], q[0], p[1], q[1], 0, lip]); }
+      sk.catwalk([f - s, l + s + 0.1, zt - 2.8], [f + s, l + s + 0.1, zt - 2.8], 0.05);
+      sk.ladder(f + s + 0.02, l + s + 0.12, 0, zt - 2, false);
+      return;
+    }
     box(f - s, f + s, l - s, l + s, 0, big ? 6 : 5, base, machFns(base));
     box(f - s - 0.05, f + s + 0.05, l - s - 0.05, l + s + 0.05, big ? 6 : 5, big ? 9 : 8, machine, {
       ...machFns(),
@@ -395,6 +485,27 @@ export function renderQuarry(o) {
   });
   /** Pila de troncos con las testas mirando a la calle. */
   const logs = (f, l, len = 0.6) => prop(f, l, () => {
+    if (rich) {
+      // troncos uno a uno, apilados al tresbolillo entre estacas
+      sk.contactBox(f - len / 2, f + len / 2, l - 0.24, l + 0.24);
+      const R = 1.75;
+      for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) {
+        const lc = l + (i - (3 - row) / 2) * 0.155;
+        const z = R + row * R * 1.65;
+        const n = hash01(i + row * 5, Math.round(l * 20), seed + 18);
+        const [a, b] = [sk.P(f - len / 2 + n * 0.04, lc, z), sk.P(f + len / 2 - 0.02 + n * 0.05, lc, z)];
+        const bark = ['#8a5a2b', '#7a4f2a', '#946338'][Math.floor(n * 3)];
+        for (let k = -6; k <= 6; k++) sk.wire([a[0], a[1] + k / 4], [b[0], b[1] + k / 4], k < -4 && look.snow > 0.3 ? SNOW.light : sk.tone(bark, 2 - k * 0.27 + (hash01(k, i + row * 5, seed + 19) - 0.5) * 1.1, 0, 0), 2);
+        for (let py = -7; py <= 7; py++) for (let px = -5; px <= 5; px++) {
+          const d = Math.hypot(px / 5.2, py / 7.2);
+          if (d > 1) continue;
+          const col = d > 0.82 ? sk.tone(bark, 1.2, 0, 0) : sk.tone('#e0b878', 2.4 + (Math.floor(d * 8) % 2 ? -0.6 : 0.3) - (d < 0.2 ? 1 : 0), 0, 0);
+          body.setPhys(Math.round(b[0] * S) + px, Math.round(b[1] * S) + py, col);
+        }
+      }
+      if (body.casters) { const [p, q] = [kit.uv(f - len / 2, l - 0.22), kit.uv(f + len / 2, l + 0.22)]; body.casters.push([p[0], q[0], p[1], q[1], 0, 7]); }
+      return;
+    }
     const end = (u, v, z, x, y) => {
       const a = ((lOf(u, v) * 16) % 2.2) - 1.1;
       const b = (z % 2.2) - 1.1;
@@ -415,6 +526,12 @@ export function renderQuarry(o) {
   }));
   /** Silo cilíndrico de astillas con tapa cónica. */
   const silo = (f, l, r, h, rp) => prop(f, l, () => {
+    if (rich) {
+      sk.contact(f, l, r);
+      sk.vat(f, l, 0, r, h, rp.mid, { cap: 'cone', ribs: 'corrugated', capH: 5, roof: '#8593a5' });
+      sk.ladder(f + r * 0.95, l - r * 0.5, 0, h + 1);
+      return;
+    }
     const [cx, cy] = at(f, l, 0);
     const A = 22.6 * r;
     const B = 11.3 * r;
@@ -456,6 +573,10 @@ export function renderQuarry(o) {
     if (kind === 0) {
       // roca volada al pie de la pared
       const rubble = ramp('#9ca3af');
+      if (rich) for (const [a, b, q] of [[0.2, 0.5, 0.1], [0.5, 0.12, 0.08], [0.16, 0.86, 0.12]]) {
+        const [ff, ll] = [vis[0] + a, vis[2] + (vis[3] - vis[2]) * b];
+        prop(ff, ll, () => sk.revolve(ff, ll, zb, [[0, q], [q * 14, q * 0.95], [q * 24, q * 0.6], [q * 30, q * 0.25]], (p) => sk.tone('#8d929b', p.v + (hash01(Math.floor(p.ang * 2.4 + p.z * 0.3), Math.floor(p.z), seed + 61) - 0.5) * 1.8, p.px, p.py), { cast: false }));
+      }
       pile(vis[0] + 0.12, vis[2] + (vis[3] - vis[2]) * 0.72, 0.14, 3, rubble, zb);
       pile(vis[0] + 0.3, vis[2] + 0.15, 0.1, 2, rubble, zb);
     }
@@ -583,6 +704,11 @@ export function renderQuarry(o) {
     : [[0.1, 0.12], [0.1, 1.5], [1.4, 0.1]];
   if (lotDesign === 0) pines.push([0.1, 0.8], [0.1, 2.3], [0.7, 0.1], [2.3, 0.1], [4.35, 0.15], [4.35, 4.85], [0.12, 4.8]);
   pines.forEach(([f, l], i) => pine(f, l, 13 + (i % 3) * 3));
+  if (rich && kind !== 1) {
+    // bloques de roca que cierran el borde del foso y obreros en la planta
+    for (const [f, l, r] of [[fr + 0.42, 0.55, 0.09], [fr + 0.45, 2.05, 0.08], [0.55, lr + 0.42, 0.08], [3.45, 4.62, 0.1], [2.7, 4.72, 0.07]]) gk.boulder(f, l, r, r * 30, kind === 2 ? '#c09a68' : '#959aa3');
+  }
+  if (!night && lit) for (const [f, l] of kind === 1 ? [[3.5, 2.0], [2.6, 3.3]] : [[1.25, plantL + 0.35], [3.75, 3.3]]) kit.customer(f, l, { hat: '#f2b705', shirt: '#f97316' }, 0.6);
   kit.lamp(4.5, gate[0] - 0.15, 18);
   kit.lamp(4.5, gate[1] + 0.15, 18);
 

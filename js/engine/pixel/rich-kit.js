@@ -39,30 +39,54 @@ export function richBox(u0, u1, v0, v1, z0, z1, rp, fns) {
   };
 }
 
-const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4'];
+const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#e9e4d8', '#0f766e', '#8c2f39', '#475569'];
+const PANTS = ['#2f4a7a', '#3b3f4c', '#6b5a44', '#274b45', '#59637a'];
+/** Oficios: en la puerta de estos sitios se ve sobre todo a la plantilla, con casco y chaleco. */
+const CREW = new Set(['agro', 'powerplant', 'waterplant', 'quarry', 'factory', 'components', 'maintenance', 'logistics']);
 
-/** Vecinos en la acera del frente de la parcela. */
-export function streetLife(out, p) {
+/**
+ * Vecinos en la acera del frente de la parcela: sueltos, en pareja charlando o con un niño de la mano,
+ * a distancias desiguales y mirando a sitios distintos, para que ninguna acera parezca copiada de otra.
+ */
+export function streetLife(out, p, kind = '') {
   const look = p.season || { snow: 0 };
   if (out.S < 4 || p.closed || p.suspended || (p.night && look.snow > 0.3)) return out;
   const w = Math.round((out.W - 8) / 32);
   if (w < 1 || out.W !== 32 * w + 8) return out;
   const dio = createDiorama(out.ground, out.body);
-  const seed = p.seed || 0;
+  const seed = (p.seed || 0) + w * 131 + kind.length * 17;
   const alongU = (p.rotation || 0) % 2 === 0;
-  const count = Math.max(1, Math.round((p.night ? 0.6 : 1.3) * w));
-  for (let i = 0; i < count; i++) {
-    const l = ((i + 0.2 + hash01(seed, i, 61) * 0.6) / count) * w;
-    const f = w - 0.14 - hash01(seed, i, 62) * 0.1;
-    const [x, y] = out.body.project(alongU ? f : l, alongU ? l : f, 0);
-    dio.person(x, y, {
-      seed: (seed + i) % 9,
-      shirt: SHIRTS[Math.floor(hash01(seed, i, 63) * SHIRTS.length)],
-      child: hash01(seed, i, 64) < 0.15,
-      carry: hash01(seed, i, 65) < 0.3 ? 'bag' : undefined,
-      back: hash01(seed, i, 66) < 0.35,
-      mirror: hash01(seed, i, 67) < 0.5,
-    });
+  const crew = CREW.has(kind);
+  const h = (i, q) => hash01(seed, i, q);
+  const list = [];
+  const add = (i, l, f, o = {}) => {
+    if (l < 0.08 || l > w - 0.08) return;
+    const staff = crew && h(i, 60) < 0.38;
+    list.push([f, l, {
+      seed: Math.floor(h(i, 61) * 12),
+      shirt: staff ? (h(i, 62) < 0.5 ? '#f07a1f' : '#d3e04a') : SHIRTS[Math.floor(h(i, 63) * SHIRTS.length)],
+      pants: PANTS[Math.floor(h(i, 64) * PANTS.length)],
+      hat: staff ? (h(i, 65) < 0.7 ? '#f6c62c' : '#f3f5f8') : h(i, 65) < 0.12 ? '#b9472f' : undefined,
+      carry: !o.child && h(i, 66) < 0.26 ? 'bag' : undefined,
+      back: h(i, 67) < 0.4,
+      mirror: h(i, 68) < 0.5,
+      ...o,
+    }]);
+  };
+  // de un extremo a otro de la acera, con huecos desiguales
+  let l = 0.12 + h(0, 69) * 0.9;
+  for (let i = 1; l < w - 0.1 && i < 40; i++) {
+    const f = w - 0.08 - h(i, 70) * 0.16;
+    const g = h(i, 71);
+    add(i, l, f);
+    if (g < 0.2) { add(i + 100, l + 0.2, f - 0.02, { mirror: true, back: false }); l += 0.2; } // charlan
+    else if (g < 0.32 && !crew) { add(i + 100, l + 0.15, f + 0.02, { child: true, back: false }); l += 0.15; }
+    l += (p.night ? 1.5 : 0.55) + h(i, 72) * h(i, 73) * (p.night ? 3 : 2.6);
+  }
+  list.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+  for (const [f, q, opts] of list) {
+    const [x, y] = out.body.project(alongU ? f : q, alongU ? q : f, 0);
+    dio.person(x, y, opts);
   }
   if (out.comp) {
     out.comp.draw(out.ground);

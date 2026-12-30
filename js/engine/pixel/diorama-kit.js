@@ -247,5 +247,25 @@ export function createDiorama(ground, body) {
     stamp(g, x, y);
   };
 
-  return { person, bicycle, lamp, board, handTruck, shadow, stamp };
+  /** Estatua de pie con toga, libro y brazo alzado. */
+  const statue = (x, y, color = '#5f8f7c', snow = false) => {
+    const g = stencil(24, 38);
+    const c = hex(color);
+    const t = toneRamp(c);
+    g.block(7, 32, 11, 4, shade(c, 0.8));
+    for (let j = 0; j < 20; j++) {
+      const half = 3 + j * 0.16;
+      for (let i = -Math.round(half); i <= Math.round(half); i++) g.set(12 + i, 13 + j, t[i < -half * 0.4 ? 3 : (i + j) % 4 === 0 ? 0 : i > half * 0.4 ? 1 : 2]);
+    }
+    g.line(16, 15, 20, 8, t[2], 2); // brazo alzado
+    g.line(20, 8, 20, 4, t[3], 1);
+    g.block(5, 18, 6, 5, shade(c, 1.12)); // libro
+    g.rect(5, 20, 6, 1, t[0]);
+    g.oval(12, 9, 3, 3.6, c);
+    g.oval(12, 7, 3.2, 2, shade(c, 0.85));
+    if (snow) { g.rect(9, 5, 7, 2, hex('#f1f6fb')); g.rect(6, 17, 5, 1, hex('#f1f6fb')); }
+    stamp(g, x, y);
+  };
+
+  return { person, bicycle, lamp, board, handTruck, statue, shadow, stamp };
 }

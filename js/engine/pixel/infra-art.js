@@ -16,6 +16,8 @@ import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createLotKit, WHITE, SNOW, STEEL } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 import { createParkKit } from './park-kit.js';
+import { createDiorama } from './diorama-kit.js';
+import { smooth } from './ground-hd.js';
 
 export const INFRA_LOT_DESIGNS = ['Sencillo', 'Con farolas', 'Con banco', 'Con señales'];
 
@@ -187,11 +189,26 @@ export function renderDike(o) {
   const kind = (o.kind || 0) % 3;
   const lot = (o.lot || 0) % 4;
   const waterF = kind === 2 ? 0.45 : 0.55;
+  const { sk } = ck;
+  const { gk } = pk;
+  const rich = c.S >= 4;
   // mar delante y talud de hierba detrás (las cotas «f» se miden desde el borde del mar)
   const m = (f) => 2 - f;
   c.ground.floor(0, 2, 0, 2, 0, (u, v, z, x, y) => {
     const f = m(ck.fOf(u, v));
     if (f < waterF) {
+      if (c.S >= 4) {
+        // oleaje hacia el muro: crestas onduladas, aguas más claras y espuma al romper
+        const l = ck.lOf(u, v);
+        const sway = smooth(l * 2.5 + 3, f * 3 + 3, c.seed + 51) * 0.16;
+        const w = ((f + sway) * 7) % 1;
+        const toWall = f / waterF;
+        const foam = smooth(l * 7 + 5, f * 16 + 5, c.seed + 53);
+        if (toWall > 0.84 - (foam - 0.5) * 0.24) return foam > 0.42 ? hex('#f2fafd') : hex('#a9dbe8');
+        if (toWall > 0.5 && foam > 0.8) return hex('#d5eef5');
+        const deep = toWall < 0.35 ? '#2f6796' : toWall < 0.7 ? '#3a78a8' : '#4a90ba';
+        return sk.tone(deep, 2 + (w < 0.16 ? 1.5 : w < 0.3 ? 0.6 : w > 0.85 ? -0.7 : 0) + (hash01(x >> 1, y >> 1, c.seed + 50) < 0.03 ? 1.4 : 0), x, y);
+      }
       return hash01(x >> 1, y, c.seed + 50) < 0.06 ? hex('#a7cdee') : f < 0.25 ? hex('#3f78aa') : hex('#4a86b8');
     }
     return kit.lawnShade(u, v, z, x, y);
@@ -202,10 +219,22 @@ export function renderDike(o) {
   if (kind === 2) {
     // dique verde: talud de tierra con carril bici arriba
     const crest = [0.85, 1.15];
+    // escollera: la mitad baja del talud va cubierta de bloques de piedra
+    const riprap = (z, u, v, x, y) => {
+      const l = ck.lOf(u, v);
+      if (!rich || z > wallH * 0.45 + (smooth(l * 5 + 2, 3, c.seed + 54) - 0.5) * 2.4) return null;
+      const row = Math.floor(z / 1.7);
+      const s = l * 9 + (row % 2) * 0.5 + hash01(row, 2, c.seed) * 0.3;
+      const n = hash01(Math.floor(s), row, c.seed + 55);
+      const [a, b] = [s % 1, (z / 1.7) % 1];
+      if (a < 0.12 || b < 0.16) return hex('#4a5560');
+      if (snowAt(x, y, 0.7)) return SNOW.light;
+      return sk.tone(z < 1.6 ? '#6f7f6a' : '#a3a29c', 1.2 + n * 1.5 + b * 0.9 - a * 0.5, x, y);
+    };
     const toe = [waterF, 1.75];
     prop(m(1.0), 1.0, () => {
       const grass = (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : kit.lawnShade(u, v, z, x, y));
-      body.surface([sv(m(toe[0]), 0, 0), sv(m(toe[0]), 2, 0), sv(m(crest[0]), 2, wallH), sv(m(crest[0]), 0, wallH)], (u, v, z, x, y) => shade(grass(u, v, z, x, y), 0.9));
+      body.surface([sv(m(toe[0]), 0, 0), sv(m(toe[0]), 2, 0), sv(m(crest[0]), 2, wallH), sv(m(crest[0]), 0, wallH)], (u, v, z, x, y) => riprap(z, u, v, x, y) || shade(grass(u, v, z, x, y), 0.9));
       body.surface([sv(m(crest[0]), 0, wallH), sv(m(crest[0]), 2, wallH), sv(m(crest[1]), 2, wallH), sv(m(crest[1]), 0, wallH)], (u, v, z, x, y) => {
         const f = m(ck.fOf(u, v));
         if (snowAt(x, y, 0.8)) return SNOW.light;
@@ -217,9 +246,12 @@ export function renderDike(o) {
       if (ck.lit && !c.look.snow && !o.night) {
         // ciclista por el carril
         const [x, y] = at(m(1.0), 0.7 + hash01(c.seed, 3, 9) * 0.6, wallH);
-        body.rect(x - 1, y - 1, 3, 1, hex('#1f2937'));
-        body.rect(x, y - 4, 1, 3, hex('#22c55e'));
-        body.set(x, y - 5, hex('#e9b48c'));
+        if (rich) {
+          const dio = createDiorama(c.ground, body);
+          dio.person(x, y - 1.5, { shirt: '#22a35a', seed: c.seed });
+          dio.bicycle(x, y, '#d9362c');
+        } else body.rect(x - 1, y - 1, 3, 1, hex('#1f2937'));
+        if (!rich) { body.rect(x, y - 4, 1, 3, hex('#22c55e')); body.set(x, y - 5, hex('#e9b48c')); }
       }
     });
     if (tier2) for (const l of [0.3, 1.7]) pk.lamp(m(1.82), l, 10); // al pie del talud, junto al camino
@@ -230,15 +262,60 @@ export function renderDike(o) {
       frame: STEEL, cornice: ramp('#e5e7eb'), roofColor: ramp('#a8a29e'), feats: [],
     };
     const gate = kind === 1 ? [0.7, 1.3] : [0.8, 1.2];
+    // marca de la marea: verdín y percebes al pie, manchas de humedad que chorrean
+    const tide = (p, z, dk, ft) => {
+      if (!rich) return null;
+      const line = 2.2 + (smooth(p * 9 + 3, 4, c.seed + 56) - 0.5) * 1.2;
+      const drip = hash01(Math.floor(p * 18), 6, c.seed + 57) < 0.22 && z > wallH * 0.45 - hash01(Math.floor(p * 18), 7, c.seed) * 3 && z < wallH - 0.9;
+      const v = dk ? 1.3 : 2.3;
+      if (z < 0.6) return hex('#eaf6fa');
+      if (z < line) return sk.tone(z < 1.5 ? '#4f6a52' : '#7f8f78', v + (hash01(Math.floor(p * 60), Math.floor(z * 4), c.seed + 58) - 0.5) * 1.3, 0, 0);
+      void ft;
+      return drip ? sk.tone('#a9adaa', v + 0.1, 0, 0) : null;
+    };
+    /** Contrafuertes, paseo de losas detrás del muro y bloques rompeolas al pie. */
+    const defences = (spans) => {
+      if (!rich) return;
+      const F = m(waterF);
+      for (const l of spans) prop(F + 0.05, Math.max(1, l), () => { // siempre después del muro
+        box(F, F + 0.07, l - 0.05, l + 0.05, 0, wallH - 2, concrete, { [c.front === 'u' ? 'right' : 'left']: (u, v, z, x, y) => tide(ck.lOf(u, v), z, c.front === 'u') || sk.tone('#cfd4da', c.front === 'u' ? 1.3 : 2.4, x, y) });
+      });
+      for (let i = 0; i < 9; i++) {
+        const l = 0.08 + i * 0.23 + (hash01(i, 1, c.seed + 59) - 0.5) * 0.08;
+        if (l > gate[0] - 0.12 && l < gate[1] + 0.12) continue;
+        const f = F + 0.12 + hash01(i, 2, c.seed + 59) * 0.09;
+        gk.boulder(f, l, 0.05 + hash01(i, 3, c.seed + 59) * 0.025, 1.8 + hash01(i, 4, c.seed + 59) * 1.4, i % 3 ? '#8f948f' : '#a59c8c');
+      }
+      const back = m(waterF + 0.32);
+      fl(back - 0.42, back, 0, 2, sk.slabs('#cfc8b8', 5, 0.95));
+      for (const l of [0.45, 1.55]) pk.bench(back - 0.3, l);
+    };
+    /** Compuerta de acero con nervios, óxido y volantes de accionamiento encima. */
+    const steelGate = (p, z, dk) => {
+      if (!rich) return gateFeat(p, z, dk);
+      const v = dk ? 1.2 : 2.2;
+      if (z < 0.7) return hex('#eaf6fa');
+      const rib = ((z * 0.55) % 1) < 0.2 || Math.min(p - gate[0], gate[1] - p) < 0.03 || Math.abs(p - 1) < 0.015;
+      const rust = smooth(p * 12 + 3, z * 0.7 + 3, c.seed + 60) > 0.66 || (z < 2.6 && hash01(Math.floor(p * 50), Math.floor(z * 3), c.seed) < 0.5);
+      return sk.tone(rust ? '#9a5f3c' : '#4f7f9a', v + (rib ? 0.9 : ((z * 0.55) % 1) < 0.34 ? -0.7 : 0), 0, 0);
+    };
     const gateFeat = (p, z, dk) => {
       if (Math.floor(z * 1.4) % 2) return dk ? STEEL.dark : STEEL.mid;
       return dk ? shade(STEEL.dark, 0.85) : STEEL.light;
     };
     if (kind === 0) {
-      wall.feats.push({ face: 'front', p0: gate[0], p1: gate[1], z0: 0.5, z1: wallH - 1, draw: gateFeat });
+      wall.feats.push({ face: 'front', p0: gate[0], p1: gate[1], z0: rich ? 0 : 0.5, z1: wallH - 1, draw: steelGate });
       if (tier3) for (const [p0, p1] of [[gate[0] - 0.12, gate[0]], [gate[1], gate[1] + 0.12]]) wall.feats.push({ face: 'front', p0, p1, z0: 0, z1: 3, draw: stripes });
+      wall.feats.push({ face: 'front', p0: 0, p1: 2, z0: 0, z1: wallH, draw: tide });
+      defences([0.3, 0.62, 1.38, 1.7]);
       prop(m(waterF + 0.15), 1.0, () => {
         ck.block(wall);
+        if (rich) for (const l of [0.9, 1.1]) {
+          // husillos y volantes de la compuerta
+          const [x, y] = sk.P(m(waterF + 0.12), l, wallH);
+          sk.wire([x, y], [x, y - 3.6], hex('#7b8696'), 3);
+          for (let i = 0; i < 12; i++) { const [a, b] = [(i / 12) * 6.283, ((i + 1) / 12) * 6.283]; sk.wire([x + Math.cos(a) * 1.9, y - 3.6 + Math.sin(a) * 0.95], [x + Math.cos(b) * 1.9, y - 3.6 + Math.sin(b) * 0.95], hex('#d63a2f'), 2); }
+        }
         // barandilla de la pasarela
         const [x0, y0] = at(m(waterF + 0.05), 0, wallH + 2);
         const [x1, y1] = at(m(waterF + 0.05), 2, wallH + 2);
@@ -247,18 +324,27 @@ export function renderDike(o) {
       });
     } else {
       // gran compuerta entre dos pilas, con muros más bajos a los lados
-      const low = { ...wall, h: wallH - 2, feats: [] };
+      const low = { ...wall, h: wallH - 2, feats: [{ face: 'front', p0: 0, p1: 2, z0: 0, z1: wallH, draw: tide }] };
+      defences([0.2, 1.8]);
       prop(m(waterF + 0.15), 1.0, () => {
         ck.block({ ...low, L1: gate[0] - 0.2 });
         ck.block({ ...low, key: 2, L0: gate[1] + 0.2 });
         box(m(waterF + 0.22), m(waterF + 0.02), gate[0], gate[1], 0, wallH + 2, STEEL, {
-          [c.front === 'u' ? 'right' : 'left']: (u, v, z) => gateFeat(ck.lOf(u, v), z, ck.darkFace('front')),
+          [c.front === 'u' ? 'right' : 'left']: (u, v, z) => steelGate(ck.lOf(u, v), z, ck.darkFace('front')),
           top: ck.roofTop(STEEL),
         });
         for (const l of [gate[0] - 0.2, gate[1]]) {
           const pier = { ...wall, key: 3, F0: m(waterF + 0.45), F1: m(waterF - 0.05), L0: l, L1: l + 0.2, h: wallH + 4, feats: [] };
-          pier.feats.push({ face: 'front', p0: l, p1: l + 0.2, z0: 0, z1: 3, draw: stripes });
+          pier.feats.push({ face: 'front', p0: l, p1: l + 0.2, z0: rich ? 3 : 0, z1: rich ? 5.5 : 3, draw: stripes }, { face: 'front', p0: l, p1: l + 0.2, z0: 0, z1: wallH, draw: tide });
           ck.block(pier);
+          if (rich) {
+            // motor de elevación y baliza sobre la pila
+            const [a, b] = [m(waterF + 0.28), l + 0.1];
+            box(a - 0.09, a + 0.09, b - 0.055, b + 0.055, wallH + 4, wallH + 6.4, ramp('#e0a52c'));
+            const [x, y] = sk.P(m(waterF + 0.02), b, wallH + 4);
+            sk.wire([x, y], [x, y - 2.4], hex('#7b8696'), 2);
+            sk.wire([x, y - 2.8], [x, y - 2.8], ck.on ? hex('#ff5a4a') : hex('#b8342a'), 6);
+          }
         }
       });
     }

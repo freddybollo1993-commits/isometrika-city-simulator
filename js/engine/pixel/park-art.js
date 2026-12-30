@@ -187,40 +187,99 @@ export function drawBotanical(c, f0, l0, kind, level, lot = 0) {
       }
     }
   };
+  const { gk, sk } = pk;
+  const walk = sk.gravel('#d9c6a0', 1);
   if (kind === 0) {
-    fl(F(2.3), F(2.7), L(0.2), L(4.8), pk.gravel);
-    fl(F(0.2), F(4.8), L(2.3), L(2.7), pk.gravel);
+    // glorieta alrededor del estanque y paseos curvos hasta los cuatro lados
+    const paths = [[[2.5, 0.2], [2.45, 1.2], [2.5, 2.5], [2.6, 3.7], [2.5, 4.8]], [[2.5, 2.5], [3.6, 2.45], [5, 2.5]], [[1.95, 1.5], [2.3, 2.1], [2.5, 2.5]]]
+      .map((p) => sk.curve(p.map(([a, b]) => [F(a), L(b)]), 8));
+    fl(F(0.15), F(5), L(0.15), L(4.85), (u, v, z, x, y) => {
+      const f = pk.fOf(u, v);
+      const l = pk.lOf(u, v);
+      const d = Math.min(...paths.map((p, i) => sk.near(p, f, l) - (i === 1 ? 0.24 : 0.2)), Math.hypot(f - F(2.5), l - L(2.5)) - 0.95);
+      if (d > 0.045) return null;
+      if (d > 0) return kit.snowAt(x, y, 0.8) ? SNOW.light : hex('#b7b0a1');
+      return walk(u, v, z, x, y);
+    });
     hedgeRing([2.5]);
-    pk.greenhouse(F(0.35), F(1.3), L(0.45), L(2.1), 7);
-    if (tier2) pk.greenhouse(F(0.35), F(1.3), L(2.9), L(4.55), tier3 ? 10 : 7);
-    const beds = [[2.85, 3.45, 0.4, 2.1, '#ef4444'], [3.65, 4.25, 0.4, 2.1, '#a78bfa'], [2.85, 3.45, 2.9, 4.6, '#f8fafc'], [3.65, 4.25, 2.9, 4.6, '#facc15']];
-    beds.slice(0, tier2 || lot === 1 ? 4 : 2).forEach(([a, b, d, e, col]) => pk.flowerBed(F(a), F(b), L(d), L(e), col));
-    if (tier2 || lot === 3) pk.pergola(F(1.55), F(2.1), L(2.95), L(4.5));
-    if (tier3) pk.fountain(F(2.5), L(2.5), 0.3);
-    pk.bench(F(2.1), L(1.2));
-    pk.bench(F(2.1), L(3.8));
-    for (const [a, b] of [[2.15, 2.15], [2.85, 2.85], [4.6, 2.2]]) pk.lamp(F(a), L(b));
-    if (!tier2) { pk.broadleaf(F(0.8), L(3.6), 4, 6); pk.pine(F(0.6), L(4.4), 15); }
-  } else if (kind === 1) {
-    fl(F(0.2), F(4.8), L(0.2), L(4.8), pk.gravel);
-    hedgeRing([2.5]);
-    for (const [a, b] of [[0.65, 0.65], [0.65, 2.95], [2.95, 0.65], [2.95, 2.95]]) {
-      // parterre: césped enmarcado por seto bajo y un cono en el centro
-      fl(F(a), F(a + 1.4), L(b), L(b + 1.4), kit.lawnShade);
-      kit.hedge(F(a), F(a + 1.4), L(b), L(b + 0.12), 2);
-      kit.hedge(F(a), F(a + 0.12), L(b + 0.12), L(b + 1.4), 2);
-      kit.hedge(F(a + 1.28), F(a + 1.4), L(b + 0.12), L(b + 1.4), 2);
-      kit.hedge(F(a + 0.12), F(a + 1.28), L(b + 1.28), L(b + 1.4), 2);
-      pk.topiary(F(a + 0.7), L(b + 0.7), tier2 ? 9 : 7);
-      if (lot === 1 || tier3) pk.flowerBed(F(a + 0.3), F(a + 0.5), L(b + 0.25), L(b + 1.15), '#f472b6', false);
+    // palmeral de hierro y cristal al fondo, con plantas a su alrededor
+    const arm = tier3 ? 0.55 : tier2 ? 0.48 : 0.34;
+    gk.conservatory(F(1.2), L(1.25), tier2 ? 0.52 : 0.44, arm, { back: true, k: tier3 ? 1.12 : tier2 ? 1 : 0.88 });
+    for (const [a, b, k] of [[1.75, 1.85, 1.1], [1.62, 2.02, 0.9], [1.95, 1.72, 0.8], [1.85, 0.75, 1], [0.75, 1.95, 1]]) gk.fern(F(a), L(b), k);
+    if (tier2) { gk.palm(F(0.62), L(2.25), 13); gk.palm(F(1.0), L(2.5), 11); }
+    if (tier3) gk.palm(F(2.0), L(0.5), 12);
+    // parterres curvos de flores en franjas
+    const beds = [
+      [[[3.0, 1.95], [3.25, 1.6], [3.3, 1.2]], 0.2, ['#7c5cc4', '#f29b38', '#e0453a']],
+      [[[3.15, 0.55], [3.9, 0.5], [4.5, 0.85], [4.5, 1.7]], 0.2, ['#e0453a', '#7c5cc4', '#f2b134', '#f8fafc', '#e8578a']],
+      [[[3.75, 1.15], [4.0, 1.35], [3.85, 1.75]], 0.17, ['#e0453a', '#f29b38', '#f8fafc']],
+    ];
+    beds.slice(0, tier2 || lot === 1 ? 3 : 2).forEach(([p, w, cols]) => gk.curvedBed(p.map(([a, b]) => [F(a), L(b)]), w, lot === 1 ? [...cols].reverse() : cols));
+    gk.lilyPond(F(2.5), L(2.5), 0.6, 3);
+    pk.bridge(F(2.5), L(2.5), 1.46, lot % 2 === 1, tier3);
+    // arboleda con cerezos y sauces
+    const grove = [[0.55, 3.3, 'pine'], [0.6, 4.35, 'cherry'], [1.25, 3.85, 'willow'], [1.75, 4.45, 'cherry']];
+    if (tier2) grove.push([1.1, 3.05, 'cherry'], [2.0, 3.55, 'willow']);
+    grove.forEach(([a, b, k]) => (k === 'pine' ? pk.pine(F(a), L(b), 17) : k === 'willow' ? pk.willow(F(a), L(b), 4) : pk.broadleaf(F(a), L(b), 4, 6, 'cherry')));
+    if (tier2) {
+      // jardín seco: arena, rocas, cactus y agaves
+      fl(F(2.95), F(4.72), L(2.95), L(4.72), (u, v, z, x, y) => {
+        const f = pk.fOf(u, v);
+        const l = pk.lOf(u, v);
+        const d = Math.hypot((f - F(3.85)) / 0.86, (l - L(3.85)) / 0.86) + (hash01(Math.floor(Math.atan2(f - F(3.85), l - L(3.85)) * 6), 1, c.seed + 77) - 0.5) * 0.05;
+        if (d > 1.03) return null;
+        if (kit.snowAt(x, y, 0.9)) return SNOW.light;
+        if (d > 0.97) return sk.tone('#b7a184', hash01(x >> 2, y >> 2, c.seed + 78) * 3, x, y);
+        return sk.tone('#e0b98a', 2.4 + Math.sin((f + l) * 26 + Math.sin((f - l) * 5) * 1.4) * 0.35 + (hash01(x >> 1, y >> 1, c.seed + 79) - 0.5) * 0.7, x, y);
+      });
+      gk.boulder(F(3.45), L(4.05), 0.19, 6);
+      gk.boulder(F(4.05), L(3.35), 0.17, 5);
+      gk.boulder(F(4.35), L(4.2), 0.1, 2.6);
+      gk.cactus(F(3.35), L(3.5), 12);
+      gk.cactus(F(3.9), L(4.35), 10);
+      gk.cactus(F(4.35), L(3.7), 9, '#5f9a4a');
+      for (const [a, b] of [[3.65, 3.55], [4.0, 3.85], [3.75, 4.15]]) gk.cactus(F(a), L(b), 3.4, '#5fa04e');
+      gk.agave(F(4.2), L(3.95));
+      gk.agave(F(3.95), L(3.65), 0.8);
+      gk.agave(F(3.55), L(4.4), 0.9, '#7fae7a');
+      gk.agave(F(4.5), L(3.4), 0.9);
+    } else {
+      pk.broadleaf(F(3.6), L(3.7), 5, 7);
+      pk.picnic(F(4.1), L(3.5));
+      gk.shrub(F(4.3), L(4.3));
+      gk.shrub(F(3.4), L(4.4), 0.1, 3.4);
     }
-    pk.fountain(F(2.5), L(2.5), tier2 ? 0.45 : 0.36);
-    if (tier2) for (const [a, b] of [[2.5, 0.4], [2.5, 4.6], [0.4, 2.5], [4.6, 2.5]]) pk.topiary(F(a), L(b), 7);
-    if (tier3) { pk.statue(F(1.9), L(1.9)); pk.statue(F(3.1), L(3.1)); pk.greenhouse(F(0.25), F(0.6), L(1.0), L(4.0), 6); }
-    pk.bench(F(2.05), L(1.5));
-    pk.bench(F(2.05), L(3.5));
-    for (const [a, b] of [[2.15, 2.15], [2.85, 2.85], [2.15, 2.85], [2.85, 2.15]].slice(0, tier2 ? 4 : 2)) pk.lamp(F(a), L(b));
+    if (lot === 2) for (const [a, b] of [[4.5, 2.05], [4.5, 2.95], [3.05, 2.15], [3.05, 2.95]]) gk.topiary(F(a), L(b), 8, 1);
+    if (lot === 3 || tier3) gk.roseArch(F(3.75), L(2.48), 0.27, 11);
+    gk.roseArch(F(4.86), L(2.5), 0.27, 12);
+    pk.bench(F(1.62), L(2.75));
+    pk.bench(F(2.9), L(3.42), false);
+    for (const [a, b] of [[1.72, 2.35], [3.45, 2.12], [2.85, 4.2]]) pk.lamp(F(a), L(b));
+    c.ck.people(F(3.2), F(4.7), L(2.35), L(2.65), tier2 ? 4 : 2, 1);
+    c.ck.people(F(2.4), F(2.6), L(3.5), L(4.6), 2, 2);
+    c.ck.people(F(2.35), F(2.6), L(0.4), L(1.5), 2, 3);
+  } else if (kind === 1) {
+    fl(F(0.2), F(5), L(0.2), L(4.8), walk);
+    hedgeRing([2.5]);
+    const cols = lot === 1 ? ['#e8578a', '#f8fafc', '#f8fafc', '#e8578a'] : lot === 3 ? ['#f2b134', '#f2b134', '#f29b38', '#f29b38'] : ['#e0453a', '#f2b134', '#7c5cc4', '#e8578a'];
+    [[0.72, 0.62], [0.72, 2.98], [3.05, 0.62], [3.05, 2.98]].forEach(([a, b], i) => gk.parterre(F(a), L(b), 1.4, cols[i], (f, l) => gk.topiary(f, l, tier2 ? 10 : 8, i % 2)));
+    pk.fountain(F(2.58), L(2.5), tier2 ? 0.45 : 0.36);
+    if (tier2) for (const [a, b] of [[2.58, 0.45], [2.58, 4.55], [4.6, 2.12], [4.6, 2.88], [2.05, 0.4], [3.1, 0.4], [2.05, 4.6], [3.1, 4.6]]) gk.topiary(F(a), L(b), 7);
+    if (tier3) { pk.statue(F(1.95), L(1.95)); pk.statue(F(3.2), L(3.05)); }
+    if (tier2) gk.orangery(F(0.22), F(0.62), L(tier3 ? 0.4 : 1.2), L(tier3 ? 4.6 : 3.8), 4.6, 3.4);
+    if (lot === 2) for (const b of [1.4, 1.95, 3.05, 3.6]) pk.planter(F(2.12), L(b), 0.09, 0.09, 1);
+    pk.bench(F(2.28), L(1.3));
+    pk.bench(F(2.28), L(3.7));
+    for (const [a, b] of [[2.2, 2.1], [2.98, 2.9], [2.2, 2.9], [2.98, 2.1]].slice(0, tier2 ? 4 : 2)) pk.lamp(F(a), L(b));
+    c.ck.people(F(3.0), F(4.8), L(2.25), L(2.75), tier2 ? 5 : 3, 1);
+    c.ck.people(F(2.3), F(2.9), L(0.7), L(4.3), 4, 2);
   } else {
+    // senderos de grava alrededor del estanque
+    const loop = sk.curve([[4.95, 2.5], [4.0, 2.35], [3.75, 1.2], [2.3, 0.9], [0.85, 1.6], [0.95, 2.9], [1.9, 3.8], [3.3, 3.6], [4.0, 2.35]].map(([a, b]) => [F(a), L(b)]), 8);
+    fl(F(0.4), F(5), L(0.4), L(4.4), (u, v, z, x, y) => {
+      const d = sk.near(loop, pk.fOf(u, v), pk.lOf(u, v));
+      return d < 0.13 ? walk(u, v, z, x, y) : d < 0.17 ? (kit.snowAt(x, y, 0.8) ? SNOW.light : sk.tone('#8c8f94', 1 + hash01(x >> 2, y >> 2, c.seed + 46) * 2, x, y)) : null;
+    });
     pk.pond(F(2.3), L(2.4), 1.05, 0.95, 0);
     // carpas en el estanque
     if (!pk.frozen) {
@@ -249,8 +308,16 @@ export function drawBotanical(c, f0, l0, kind, level, lot = 0) {
     if (tier2) {
       // pabellón de té
       c.kit.prop(F(0.85), L(3.75), () => {
-        c.kit.box(F(0.55), F(1.15), L(3.45), L(4.05), 0.8, 5, WOOD, { top: () => WOOD.light });
-        c.kit.box(F(0.45), F(1.25), L(3.35), L(4.15), 5, 6.2, ramp('#3f3f46'), { top: c.pk.roofTop(ramp('#3f3f46')) });
+        // tarima, paneles de papel con celosía y tejado de teja curvado
+        c.kit.box(F(0.45), F(1.25), L(3.35), L(4.15), 0, 1, WOOD, { top: (u, v, z, x, y) => (kit.snowAt(x, y, 0.9) ? SNOW.light : sk.tone('#a9743f', (pk.fOf(u, v) * 12) % 1 < 0.12 ? 1 : 2.8, x, y)) });
+        const shoji = (v) => (u, vv, z, x, y) => {
+          const s = v > 1.5 ? pk.fOf(u, vv) : pk.lOf(u, vv);
+          if (z > 5.4 || z < 1.6 || ((s * 5) % 1 + 1) % 1 < 0.12) return sk.tone('#6b4427', v, x, y);
+          return ((s * 15) % 1 + 1) % 1 < 0.14 || (z * 0.7) % 1 < 0.16 ? sk.tone('#8a5a34', v, x, y) : pk.on ? hex('#ffe9a3') : sk.tone('#efe6d2', v + 0.6, x, y);
+        };
+        const dk = c.front === 'u';
+        c.kit.box(F(0.57), F(1.13), L(3.47), L(4.03), 1, 6, WOOD, { left: shoji(dk ? 2.3 : 1.3), right: shoji(dk ? 1.3 : 2.3) });
+        gk.pagodaRoof(F(0.4), F(1.3), L(3.3), L(4.2), 6, 5);
       });
     }
     if (tier3 || lot === 1) {

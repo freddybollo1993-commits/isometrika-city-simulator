@@ -177,7 +177,7 @@ export function relight(out, p = {}) {
 function castShadows(pc, casters, pointAt) {
   const { pw, ph, S, ox, oy } = pc;
   const hit = new Uint8Array(pw * ph);
-  for (const [u0, u1, v0, v1, z0, z1] of casters) {
+  for (const [u0, u1, v0, v1, z0, z1, round] of casters) {
     if (z1 - z0 < 0.8) continue;
     // caja en pantalla que ocupa la sombra: el volumen y su proyección hasta el suelo
     let x0 = Infinity;
@@ -201,9 +201,17 @@ function castShadows(pc, casters, pointAt) {
         if (hit[n]) continue;
         const q = pointAt(n);
         if (!q || q[2] >= z1) continue;
-        // tramo del rayo dentro de la caja (t = altura ganada)
+        // tramo del rayo dentro del volumen (t = altura ganada)
         let lo = Math.max(0.05, z0 - q[2]);
         let hi = z1 - q[2];
+        if (round) {
+          // cuerpo redondo: corte del rayo con el círculo de la planta
+          const [a, b] = [q[0] - (u0 + u1) / 2, q[1] - (v0 + v1) / 2];
+          const [qa, qb, qc] = [DU * DU + DV * DV, a * DU + b * DV, a * a + b * b - ((u1 - u0) / 2) ** 2];
+          const disc = qb * qb - qa * qc;
+          if (disc > 0 && Math.min(hi, (-qb + Math.sqrt(disc)) / qa) - Math.max(lo, (-qb - Math.sqrt(disc)) / qa) > 0.15) hit[n] = 1;
+          continue;
+        }
         const ta = (u0 - q[0]) / DU;
         const tb = (u1 - q[0]) / DU;
         lo = Math.max(lo, Math.min(ta, tb));
