@@ -16,6 +16,8 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01, mix } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
+import { drawWildTree } from './trees-hd.js';
 import { createLotKit, WOOD, PAVE, SNOW, STEEL, LEAF_STOPS, lerpStops } from './lot-kit.js';
 
 export const FARM_LOT_DESIGNS = ['Estanque', 'Colmenas', 'Molino', 'Puesto de venta'];
@@ -538,6 +540,10 @@ export function renderFarm(o) {
   /** Chopo cortavientos: copa alta y estrecha que amarillea y se queda desnuda. */
   const poplar = (f, l, h = 20) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (body.S >= 4) { // ciprés cortavientos
+      drawWildTree(ground, body, x, y, 1, 1954 + (Math.round(f * 97 + l * 53) + seed) % 900, look, (h + 6) / 21);
+      return;
+    }
     const { tt, keepP } = leafTone(hash01(Math.round(f * 10), Math.round(l * 10), seed + 21));
     body.rect(x, y - 6, 1, 6, WOOD.dark);
     const rp = ramp(lerpStops(LEAF_STOPS, tt));
@@ -566,6 +572,19 @@ export function renderFarm(o) {
     const { tt, keepP } = leafTone(th);
     const keep = (px, py) => hash01(px, py, seed + 31) < keepP;
     const r = tier2 ? 3.5 : 3;
+    if (body.S >= 4) {
+      const own = (Math.round(f * 97 + l * 53) + seed + i * 7) % 900;
+      drawWildTree(ground, body, x, y, 0, own, look, tier2 ? 0.62 : 0.54);
+      const tones = [['#c81e1e', '#ff6b5e'], ['#e0a100', '#ffe066'], ['#6b21a8', '#b26be0']][i % 3].map((q) => hx(q));
+      for (let k = 0; k < 26; k++) {
+        const px = Math.round((x + (hash01(own, k, 3) - 0.5) * r * 2.4) * S);
+        const py = Math.round((y - 5.4 - hash01(own, k, 4) * r * 2) * S);
+        if (!body.isOpaquePhys(px, py) || !body.isOpaquePhys(px + 2, py + 2)) continue;
+        if (crop.blossom) { body.setPhys(px, py, hx('#fdf2f8')); body.setPhys(px + 1, py, hx('#f9b8d8')); body.setPhys(px, py + 1, hx('#f9b8d8')); }
+        else if (crop.fruit && keepP > 0.4 && k < 12) for (const [a, b, c] of [[0, 0, 1], [1, 0, 0], [0, 1, 0], [1, 1, 0]]) body.setPhys(px + a, py + b, tones[c]);
+      }
+      return;
+    }
     body.rect(x, y - 4, 1, 4, WOOD.mid);
     const cy = y - 4 - r + 1;
     body.disk(x, cy, r, ramp(lerpStops(LEAF_STOPS, tt)), keep);
@@ -653,6 +672,10 @@ export function renderFarm(o) {
     body.set(x, y, hx('#facc15'));
   };
   const tractor = (f, l, alongL, color = '#16a34a', load = null) => vehicle(f, l, alongL, ({ bx, P, faces }) => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: load ? 'tractortrailer' : 'tractor', load, dir: alongL === (front === 'u') ? 1 : 0, color, night: o.night, lights: on, snow: look.snow > 0.4 });
+      return;
+    }
     const c = ramp(color);
     const vg = night ? glassOff : glassDay;
     if (load) {
@@ -677,6 +700,10 @@ export function renderFarm(o) {
     if (on) { const [lx, ly] = P(0.25, 0, 3); body.set(lx, ly, hx('#fef08a')); }
   });
   const combine = (f, l) => vehicle(f, l, false, ({ bx, P, faces }) => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'combine', dir: front === 'u' ? 0 : 1, color: '#dc2626', night: o.night, lights: on, snow: look.snow > 0.4 });
+      return;
+    }
     const c = ramp('#dc2626');
     wheel(P, -0.18, -0.13, 2.4);
     bx(0.22, 0.34, -0.32, 0.32, 0.6, 2.6, ramp('#facc15'), {
@@ -693,6 +720,10 @@ export function renderFarm(o) {
     wheel(P, 0.1, 0.13, 1.6);
   });
   const reefer = (f, l) => vehicle(f, l, false, ({ bx, P }) => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'truck', dir: front === 'u' ? 0 : 1, color: '#2563eb', night: o.night, lights: false, snow: look.snow > 0.4, scale: 0.92 });
+      return;
+    }
     const cab = ramp('#2563eb');
     bx(-0.45, 0.12, -0.13, 0.13, 1, 7, ramp('#f8fafc'), { top: roofTop(ramp('#f8fafc')) });
     bx(-0.47, -0.4, -0.1, 0.1, 4, 6.5, STEEL);

@@ -50,7 +50,7 @@ export function renderStall(o) {
   const ground = new PixelCanvas(W, H, ox, oy, S);
   const body = new PixelCanvas(W, H, ox, oy, S);
   const emitters = [];
-  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
+  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended, closed: o.closed });
   const { sv, at, snowAt, pave, fl, box, lightPool, prop } = kit;
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
@@ -81,6 +81,7 @@ export function renderStall(o) {
     const [x, y] = at(f, l);
     body.rect(x, y - 2, 1, 2, WOOD.dark);
     box(f - 0.045, f + 0.045, l - 0.045, l + 0.045, 2, 3, c0, { top: snowTop(c0.light) });
+    kit.guest(f, l, 0, { sit: true, back: f > 0.5 }, 0.7);
   });
   const menuBoard = (f, l) => prop(f, l, () => {
     const [x, y] = at(f, l);
@@ -155,6 +156,8 @@ export function renderStall(o) {
     // Carrito con ruedas y sombrilla
     const f = 0.45;
     const l = 0.52;
+    kit.customer(f - 0.2, l, { apron: '#f8fafc', hat: '#ffffff', step: false }, 1);
+    kit.customer(0.8, 0.66, { back: true, carry: 'bag' }, 0.8);
     prop(f, l, () => {
       const cartRamp = kind === 1 ? WOOD : kind === 2 ? ramp('#1f2937') : c0;
       box(f - 0.13, f + 0.13, l - 0.2, l + 0.2, 1.5, 5.5, cartRamp, {
@@ -162,14 +165,35 @@ export function renderStall(o) {
         left: (u, v, z) => (kind === 2 ? cartRamp.mid : z > 4.5 ? STEEL.light : cartRamp.mid),
         right: (u, v, z) => (kind === 2 ? cartRamp.dark : z > 4.5 ? STEEL.mid : cartRamp.dark),
       });
-      const [wx, wy] = at(f + 0.13, l - 0.14);
-      body.disk(wx, wy - 1, 1, ramp('#1f2937'));
+      for (const dl of [-0.14, 0.14]) {
+        const [wx, wy] = at(f + 0.14, l + dl);
+        body.disk(wx, wy - 1, 1, ramp('#1f2937'));
+        body.set(wx, wy - 1, hex('#cbd5e1'));
+      }
       const [hx, hy] = at(f, l + 0.2, 5);
       body.line(hx, hy, hx + 2, hy - 1, STEEL.dark);
       cooking(f, l, 5.5);
       umbrella(f, l, 15);
     });
     stool(0.74, 0.4);
+    // pizarra del menú y maceta junto al carrito
+    prop(0.86, 0.12, () => {
+      const [x, y] = at(0.86, 0.12);
+      body.rect(x - 2, y - 6, 5, 5, WOOD.mid);
+      body.rect(x - 1, y - 5, 3, 3, hex('#1f2937'));
+      body.rect(x - 1, y - 5, 2, 1, hex('#facc15'));
+      body.rect(x - 1, y - 3, 3, 1, hex('#f8fafc'));
+      body.rect(x - 2, y - 1, 1, 2, WOOD.dark);
+      body.rect(x + 2, y - 1, 1, 2, WOOD.dark);
+    });
+    prop(0.14, 0.86, () => {
+      const [x, y] = at(0.14, 0.86);
+      body.rect(x - 1, y - 3, 3, 3, ramp('#b45309').mid);
+      body.rect(x - 1, y - 3, 3, 1, ramp('#b45309').light);
+      body.disk(x, y - 5, 2, ramp('#3f9e55'));
+      body.set(x - 1, y - 6, hex('#f472b6'));
+      body.set(x + 1, y - 5, hex('#facc15'));
+    });
     if (kind === 3) crate(0.72, 0.75);
   } else {
     // Quiosco: mostrador, estante de fondo, postes y toldo (o casita de madera en el de fideos)
@@ -179,6 +203,7 @@ export function renderStall(o) {
     const l1 = 0.82;
     prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
       box(0.16, f0, l0, l1, 0, 9, kind === 1 ? WOOD : STEEL, { top: () => STEEL.light }); // estante de fondo
+      kit.guest(f0 + 0.05, 0.42, 0, { apron: '#f8fafc', hat: '#ffffff', step: false }, 1);
       const counterSide = (dark) => (u, v, z) => {
         if (kind === 1) return (lOf(u, v) * 16) % 2 < 0.6 ? WOOD.dark : (dark ? WOOD.mid : WOOD.light);
         if (kind === 2) return Math.floor(lOf(u, v) * 16 / 2) % 2 === 0 ? (dark ? ramp('#dc2626').dark : ramp('#dc2626').mid) : WHITE.mid;
@@ -222,8 +247,8 @@ export function renderStall(o) {
       }
       // Nivel 3: rótulo sobre el techo con el nombre (legible en Ultra) y bombillas en el alero
       if (tier3) {
-        const sl0 = l0 + 0.08;
-        const sl1 = l1 - 0.08;
+        const sl0 = l0 - 0.02;
+        const sl1 = l1 + 0.02;
         box(0.17, 0.21, sl0, sl1, 13, 17.5, c0, {
           [front === 'u' ? 'right' : 'left']: (u, v, z) => {
             const a = (front === 'u' ? sl1 - v : u - sl0) * 16;

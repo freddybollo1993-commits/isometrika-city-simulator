@@ -17,6 +17,7 @@
  */
 
 import { PixelCanvas, hex, shade, mix, ramp, hash01 } from './pixel-canvas.js';
+import { smooth } from './ground-hd.js';
 import { createLotKit, PAVE, SNOW, STEEL, LEAF_STOPS, lerpStops } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 
@@ -186,14 +187,18 @@ export function renderRoad(o) {
       if (frac(u * 2) < J || frac(v * 2) < J) col = PAVE.dark;
       if (leaves && d < 0.12 && hash01(x, y, seed + 5) < leaves * 0.4) col = leafAt(x, y);
       if (snowAt(x, y, 1.05)) {
-        col = n < 0.15 ? SNOW_SHADE : SNOW.light;
+        // de cerca, ondulaciones suaves en lugar de grano
+        const soft = S >= 4 ? smooth(x / 14, y / 7, seed + 16) : 0;
+        col = S >= 4 ? (soft > 0.66 ? mix(SNOW.light, SNOW_SHADE, 0.55) : SNOW.light) : n < 0.15 ? SNOW_SHADE : SNOW.light;
         if (snow > 0.3 && Math.abs(d - 0.1) < LW && frac((u + v) * 4) < 0.18) col = hex('#aebfd2'); // pisadas
       }
       return col;
     }
     if (d >= 0) return snowAt(x, y, 1.1) ? SNOW.light : CURB; // bordillo
     let col = n < 0.08 ? ASPH.light : n > 0.97 ? ASPH.dark : ASPH.mid;
-    if (d > -0.03) col = ASPH.dark; // cuneta
+    // en Ultra el grano va en motas suaves y escasas, no píxel a píxel
+    if (S >= 4) col = hash01(x >> 2, y >> 1, seed + 2) < 0.07 ? mix(ASPH.mid, ASPH.light, 0.5) : ASPH.mid;
+    if (d > -0.03) col = S >= 4 ? shade(ASPH.mid, 0.88) : ASPH.dark; // cuneta
     for (const [u0, u1, v0, v1] of patches) {
       if (u > u0 && u < u1 && v > v0 && v < v1) col = u - u0 < 0.03 || v - v0 < 0.03 ? shade(ASPH.mid, 0.82) : n < 0.1 ? ASPH.mid : shade(ASPH.mid, 0.88);
     }
@@ -230,8 +235,13 @@ export function renderRoad(o) {
     // invierno: asfalto mojado, aguanieve y nieve apartada contra el bordillo
     if (snow > 0.05) {
       col = shade(col, 1 - 0.12 * snow);
-      if (hash01(x >> 2, y >> 2, seed + 12) < snow * 0.16 && n < 0.6) col = SLUSH;
-      const bank = 0.05 + 0.06 * snow + (hash01(x >> 1, y >> 1, seed + 14) - 0.5) * 0.03;
+      const near = S >= 4;
+      if (near) { // roderas de aguanieve con el borde deshecho
+        const s = smooth(x / 22, y / 11, seed + 12);
+        const edge = 0.72 - snow * 0.12;
+        if (s > edge) col = s > edge + 0.07 ? SLUSH : mix(col, SLUSH, 0.5);
+      } else if (hash01(x >> 2, y >> 2, seed + 12) < snow * 0.16 && n < 0.6) col = SLUSH;
+      const bank = 0.05 + 0.06 * snow + ((near ? smooth(x / 9, y / 5, seed + 14) : hash01(x >> 1, y >> 1, seed + 14)) - 0.5) * (near ? 0.06 : 0.03);
       if (d > -bank && snowAt(x, y, 1.3, 15)) col = d < -bank + 0.02 ? SNOW_SHADE : SNOW.light;
     }
     // otoño: hojas en la cuneta

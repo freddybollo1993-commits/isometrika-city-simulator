@@ -16,6 +16,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { renderCarModel, MODELS } from './car-model.js';
 
 // sentido de marcha: 0 = +u (abajo a la derecha), 1 = +v (abajo a la izquierda), 2 = −u, 3 = −v
 export const dirOf = (dx, dy) => (dx > 0 ? 0 : dy > 0 ? 1 : dx < 0 ? 2 : 3);
@@ -46,6 +47,13 @@ const TAIL = hex('#b91c1c');
 const TAIL_ON = hex('#ff5a5a');
 const SNOW = hex('#f4f8fb');
 
+/** Variantes de carrocería: el mismo tipo y color dan siempre el mismo modelo. */
+const VARIANTS = { sedan: ['sedan', 'classic', 'wagon', 'sedan'], hatch: ['hatch', 'sport', 'hatch'] };
+const modelFor = (type, color) => {
+  const list = VARIANTS[type];
+  return list ? list[Math.floor(hash01(parseInt(String(color).slice(1), 16) & 4095, 7, 11) * list.length)] : type;
+};
+
 const VW = 40; // lienzo de un vehículo (lógico) y su origen
 const VH = 32;
 const VOX = 20;
@@ -58,6 +66,10 @@ const VOY = 22;
 export function renderVehicle(o) {
   const S = o.S || 1;
   const type = VEHICLES[o.type] ? o.type : 'sedan';
+  if (S >= 2 && MODELS[type]) {
+    const color = o.color || VEHICLES[type].color || '#3b82f6';
+    return renderCarModel({ type: modelFor(type, color), dir: o.dir, color, night: !!o.night, snow: !!o.snow, S });
+  }
   const pc = new PixelCanvas(VW, VH, VOX, VOY, S);
   const axis = o.dir % 2 === 0 ? 'u' : 'v';
   const s = o.dir < 2 ? 1 : -1; // el frente apunta a +u/+v (1) o a −u/−v (−1)
@@ -87,6 +99,30 @@ export function renderVehicle(o) {
   const wheels = (L, Wd, at = [0.33, -0.33], r = 0.055) => {
     for (const k of at) for (const c of [-Wd / 2 + 0.01, Wd / 2 - 0.035]) part(k * L - r, k * L + r, c, c + 0.025, 0, 1.8, { end: () => TIRE, side: () => TIRE, top: () => TIRE });
   };
+  // ---- Detalles de cerca (Alto y Ultra): láminas pegadas a la carrocería que solo pintan lo suyo ----
+  const hd = S >= 2;
+  const none = () => null;
+  const HUB = hex('#cbd5e1');
+  /** Pinta `side(a, z)` sobre el costado visible, apenas por fuera de un cuerpo de ancho Wd. */
+  const decal = (a0, a1, Wd, z0, z1, side) => part(a0, a1, -Wd / 2 - 0.003, Wd / 2 + 0.003, z0, z1, { end: none, top: none, side: (a, c, z) => side(a, z) });
+  /** Ruedas redondas con llanta, tapacubos y paso de rueda. */
+  const rims = (L, Wd, at = [0.33, -0.33], R = 1.9) => {
+    if (!hd) return;
+    for (const k of at) {
+      decal(k * L - 0.085, k * L + 0.085, Wd, 0, R * 2 + 0.6, (a, z) => {
+        const d = Math.hypot((a - k * L) * 30, z - R * 0.8);
+        return d < 0.6 ? TIRE : d < 1.15 ? HUB : d < R ? TIRE : d < R + 0.55 && z > 1 ? shade(rp.dark, 0.65) : null;
+      });
+    }
+  };
+  /** Espejos, faros con brillo y tubo de escape. */
+  const trim = (L, Wd, mirrorA, z) => {
+    if (!hd) return;
+    // solo el espejo del lado visible: el del otro lado queda tapado por la carrocería
+    part(mirrorA - 0.014, mirrorA + 0.01, Wd / 2 + 0.006, Wd / 2 + 0.024, z, z + 0.9, { end: () => rp.dark, side: () => rp.mid, top: () => rp.light });
+    if (s < 0) part(-L / 2 - 0.025, -L / 2, -Wd / 2 + 0.035, -Wd / 2 + 0.06, 1, 1.8, { end: () => hex('#64748b'), side: () => hex('#94a3b8'), top: () => HUB });
+  };
+
   // sombra de contacto y, de noche, el haz de los faros sobre la calzada
   const shadowAndBeam = (L, Wd) => {
     floor(-L / 2 - 0.02, L / 2 + 0.06, -Wd / 2 - 0.02, Wd / 2 + 0.06, [10, 20, 40, 60]);
@@ -129,7 +165,31 @@ export function renderVehicle(o) {
     const helmet = ramp(moto ? '#111827' : '#16a34a');
     part(-0.07, -0.01, -0.03, 0.03, 2.8, 4.6, solid(jacket));
     part(-0.03, 0.03, -0.03, 0.03, 4.4, 5.6, solid(jacket)); // hombros inclinados hacia el manillar
-    part(-0.02, 0.04, -0.024, 0.024, 5.6, 7, solid(helmet));
+    if (!hd) part(-0.02, 0.04, -0.024, 0.024, 5.6, 7, solid(helmet));
+    else {
+      // casco redondo con brillo y visera mirando al frente
+      const [u, , v] = range(0.01, 0.01, 0, 0);
+      const [hx, hy] = pc.project(u, v, 6.5);
+      pc.disk(hx, hy, 1, helmet);
+      pc.rect(hx - 1, hy + 2, 3, 1, jacket.dark); // cuello
+      for (const k of [L / 2 - 0.045, -L / 2 + 0.045]) {
+        part(k - 0.065, k + 0.065, -0.015, 0.015, 0, 4, { end: none, top: none, side: (a, c, z) => {
+          const dx = (a - k) * 30;
+          const d = Math.hypot(dx, z - 1.7);
+          if (d > 1.95) return null;
+          if (d > 1.25) return TIRE;
+          return d < 0.35 || Math.abs(dx) < 0.16 || Math.abs(z - 1.7) < 0.16 ? HUB : hex('#475569');
+        } });
+      }
+      part(L / 2 - 0.07, L / 2 - 0.05, -0.05, 0.05, 3.6, 4, { end: () => TIRE, side: () => TIRE, top: () => hex('#64748b') });
+      const front = axis === 'u' ? s : -s; // lado de la pantalla hacia el que mira
+      // moto: visera estrecha; bici: la cara al aire
+      if (s > 0) {
+        const tall = moto ? (S * 3) >> 2 : S;
+        for (let j = 0; j < tall; j++) for (let i = 0; i < S; i++) pc.setPhys(hx * S + (front > 0 ? S / 2 + i : S / 2 - 1 - i), hy * S + (moto ? 0 : S >> 1) + j, !moto ? hex('#e0ac85') : j < S / 4 ? hex('#e8f6ff') : GLASS);
+      }
+      for (let i = 0; i < S / 2; i++) pc.setPhys(hx * S + i, (hy - 1) * S + S / 2, hex('#e2e8f0'));
+    }
     if (night && type === 'moto') floor(L / 2 - 0.02, L / 2 + 0.01, -0.01, 0.01, LIGHT_ON);
     return { canvas: pc, ox: VOX, oy: VOY, W: VW, H: VH, S };
   }
@@ -163,6 +223,20 @@ export function renderVehicle(o) {
       },
       top: (a, c, z, x, y) => (snow && hash01(x, y, 3) < 0.85 ? SNOW : white.light),
     });
+    if (hd) {
+      decal(-L / 2 + 0.02, L / 2 - 0.02, Wd, 4.2, 4.8, (a) => (doors.some((d) => Math.abs(a - d) < 0.037) ? null : hex('#facc15')));
+      decal(-L / 2 + 0.03, L / 2 - 0.1, Wd, 5.2, 8.4, (a, z) => {
+        if (doors.some((d) => Math.abs(a - d) < 0.05)) return null;
+        const seat = Math.floor((a + 0.5) / 0.12);
+        const x = (((a + 0.5) / 0.12) % 1) - 0.6;
+        if (hash01(seat, 4, 9) > 0.62) return null;
+        if (Math.hypot(x * 3.6, z - 6.9) < 0.75) return hex(['#8d5a3b', '#e0ac85', '#2b2118'][seat % 3]);
+        return Math.abs(x) < 0.3 && z < 6.3 ? hex(['#334155', '#7c3aed', '#0f766e', '#b91c1c'][seat % 4]) : null;
+      });
+      rims(L, Wd, [0.32, -0.3], 2.5);
+      trim(L, Wd, L / 2 - 0.02, 6.4);
+      for (const a of [-0.34, 0.18]) part(a, a + 0.14, -0.07, 0.07, 10, 10.6, { end: () => white.dark, side: (p, c, z) => (frac(p / 0.028) < 0.5 ? white.dark : hex('#64748b')), top: () => (snow ? SNOW : white.mid) });
+    }
     // equipos del techo
     part(-0.2, 0.05, -0.08, 0.08, 10, 11, { end: () => white.dark, side: () => white.mid, top: () => (snow ? SNOW : white.light) });
     return { canvas: pc, ox: VOX, oy: VOY, W: VW, H: VH, S };
@@ -197,6 +271,18 @@ export function renderVehicle(o) {
     });
     // la parte más alejada primero: si va hacia arriba de la pantalla, la cabina queda detrás de la caja
     if (s > 0) { drawCargo(); drawCab(); } else { drawCab(); drawCargo(); }
+    if (hd) {
+      const top = type === 'truck' ? 10 : 8.5;
+      decal(-L / 2 + 0.01, L / 2 - 0.25, Wd, 2.2, top - 0.3, (a, z) => {
+        if (frac((a + 1) / 0.1) < 0.07) return cargo.dark;
+        if (z > top - 1) return cargo.light;
+        return type === 'truck' && z > 5 && z < 6.4 ? hex(a > -0.2 ? '#2563eb' : '#93c5fd') : null;
+      });
+      decal(L / 2 - 0.22, L / 2 - 0.02, Wd, 2, 4.2, (a, z) => (Math.abs(a - (L / 2 - 0.16)) < 0.006 ? cab.dark : a > L / 2 - 0.14 && a < L / 2 - 0.11 && z > 3.3 && z < 3.8 ? HUB : null));
+      rims(L, Wd, [0.3, -0.18, -0.32], 2.3);
+      trim(L, Wd, L / 2 - 0.03, 4.8);
+      part(L / 2 - 0.235, L / 2 - 0.21, -Wd / 2, -Wd / 2 + 0.03, 6, type === 'truck' ? 12 : 10.5, { end: () => hex('#475569'), side: () => hex('#94a3b8'), top: () => TIRE });
+    }
     return { canvas: pc, ox: VOX, oy: VOY, W: VW, H: VH, S };
   }
 
@@ -228,6 +314,27 @@ export function renderVehicle(o) {
     });
   } else {
     cabin(D.cab[0], D.cab[1], Wd, zb, zc, type !== 'compact');
+  }
+  if (hd) {
+    const [c0, c1] = D.cab;
+    const mid = (c0 + c1) / 2;
+    decal(-L / 2 + 0.02, L / 2 - 0.02, Wd, 1.7, zb, (a, z) => {
+      if (z > zb - 0.35) return rp.light;
+      if (type !== 'van' && (Math.abs(a - c1) < 0.006 || Math.abs(a - c0) < 0.006)) return rp.dark;
+      if (z > zb - 1.1 && z < zb - 0.65 && (Math.abs(a - mid - 0.035) < 0.018 || Math.abs(a - c0 - 0.035) < 0.018)) return HUB;
+      return type === 'taxi' && z < 2.3 && frac(a / 0.05) < 0.5 ? TIRE : null;
+    });
+    // conductor y reflejo en la luna delantera lateral
+    const head = c1 - 0.065;
+    decal(mid, c1 - 0.022, Wd - (type === 'van' ? 0.02 : 0.04), zb + 0.5, zc - 0.55, (a, z) => {
+      if (type === 'van' && z < zb + 1.4) return null;
+      const h = Math.hypot((a - head) * 34, z - (zc - 1.45));
+      if (h < 0.72) return z > zc - 1.2 ? hex('#3b2a1d') : hex('#e0ac85');
+      if (Math.abs(a - head) < 0.035 && z < zc - 2) return hex('#334155');
+      return !night && Math.abs(a - (c1 - 0.035) + (z - zb) * 0.008) < 0.006 ? hex('#e8f6ff') : null;
+    });
+    rims(L, Wd);
+    trim(L, Wd, c1 + 0.01, zb);
   }
   if (type === 'taxi') part(-0.03, 0.03, -0.04, 0.04, zc, zc + 1.4, { end: () => hex('#1f2937'), side: () => hex('#fde047'), top: () => hex('#fef08a') });
   return { canvas: pc, ox: VOX, oy: VOY, W: VW, H: VH, S };
@@ -360,6 +467,44 @@ export function renderWalker(o) {
       const py = OY * S - (y + 1) * b;
       for (let j = 0; j < b; j++) for (let i = 0; i < b; i++) pc.setPhys(px + i, py + j, c);
     }
+    if (S >= 4) {
+      // rect de medios píxeles (x espejado si mira a la izquierda) en píxeles reales
+      const fine = (x, y, dx, dy, w, h, c) => {
+        const gx = mirror ? -1 - x : x;
+        const px = OX * S + gx * b + (mirror ? b - dx - w : dx);
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) pc.setPhys(px + i, OY * S - (y + 1) * b + dy + j, c);
+      };
+      // volumen: canto claro a la izquierda, sombra a la derecha y abajo
+      const edge = [];
+      for (let py = 0; py < pc.ph; py++) {
+        for (let px = 0; px < pc.pw; px++) {
+          const c = pc.getPhys(px, py);
+          if (c[3] !== 255) continue;
+          const solid = (x, y) => pc.getPhys(x, y)[3] === 255;
+          if (!solid(px + 1, py) || !solid(px, py + 1)) edge.push([px, py, shade(c, 0.68)]);
+          else if (!solid(px - 1, py) || !solid(px, py - 1)) edge.push([px, py, shade(c, 1.22)]);
+        }
+      }
+      for (const [px, py, c] of edge) pc.setPhys(px, py, c);
+      const cx = tx + lean;
+      if (front) {
+        fine(hx + 2, hy + 1, 0, 0, b, b, skin);
+        fine(hx + 1, hy + 1, 0, 0, 1, b, hex('#1f2937'));
+        fine(hx + 2, hy + 1, 0, 0, 1, b, hex('#1f2937'));
+        fine(hx + 1, hy + 1, 0, -1, b, 1, shade(skin, 0.7)); // cejas
+        fine(hx + 1, hy, 0, 0, b, 1, shade(skin, 0.72)); // boca
+        fine(cx + 1, y0 + bodyH - 1, 0, 0, b, 1, shade(top, 1.35)); // cuello
+        for (let k = 0; k < bodyH - 2; k++) fine(cx + 1, y0 + 1 + k, 0, 0, 1, 1, shade(top, 1.4)); // botones
+      } else {
+        for (let k = 0; k < 3; k++) fine(hx + k, hy + 2, 0, k % 2, 1, 1, shade(hair, 1.3)); // mechones
+        if (type !== 'woman' && style !== 2) { // mochila
+          for (let k = 1; k < bodyH - 1; k++) fine(cx + 1, y0 + k, 0, 0, b, b, hex(k === 2 ? '#d97706' : '#92400e'));
+        }
+      }
+      for (let k = 0; k < tw; k++) fine(cx + k, y0, 0, 0, b, 1, hex('#111827')); // cinturón
+      fine(stride, frame === 2 ? 1 : 0, 0, 0, b, 1, hex('#94a3b8')); // brillo de los zapatos
+      fine(-1 - stride, frame === 5 ? 1 : 0, 0, 0, b, 1, hex('#94a3b8'));
+    }
   } else {
     const cells = new Map();
     for (const [key, c] of g) {
@@ -390,8 +535,11 @@ export function agentKey(a, night, look, S) {
 
 const walkerStyle = (a, look) => (look.snow > 0.3 ? 1 : look.tint > 0.5 && a.seed % 3 === 0 ? 2 : 0);
 
+/** Lo que necesita renderVehicle para dibujar un coche del tráfico. */
+export const vehicleParams = (a, night, look, S) => ({ type: a.type, dir: a.dir, color: a.color, night, snow: look.snow > 0.4, S });
+
 /** Dibuja un agente del tráfico. */
 export function renderAgent(a, night, look, S) {
-  if (a.kind === 'car') return renderVehicle({ type: a.type, dir: a.dir, color: a.color, night, snow: look.snow > 0.4, S });
+  if (a.kind === 'car') return renderVehicle(vehicleParams(a, night, look, S));
   return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), S });
 }

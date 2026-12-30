@@ -13,6 +13,7 @@
  */
 
 import { hash01 } from './pixel-canvas.js';
+import { grassTones, grassPatch, snowCover } from './ground-hd.js';
 
 export const TERRAIN_TYPES = { grass: 0, sand: 1, water: 2 };
 
@@ -96,6 +97,9 @@ export function paintTerrain(d, look, seed = 0) {
   for (let k = 0; k < 65536; k++) RT[k] = hash01(k, 77, seed + 11);
   const rnd = (x, y, s) => RT[(Math.imul(x, 7919) + Math.imul(y, 104729) + s * 40503) & 65535];
 
+  const tones = grassTones([lr, lg, lb, 255]);
+  const autumn = [tr, tg, tb];
+
   // Orillas: en vez de seguir el borde de cada casilla (en escalera), el tipo de cada píxel sale de
   // dos campos continuos interpolados entre los centros de las casillas: la profundidad del agua
   // (0 en tierra) y «no es césped». Los bordes rectos quedan en el borde de la casilla y las
@@ -176,20 +180,19 @@ export function paintTerrain(d, look, seed = 0) {
             }
           } else {
             // césped: base de la estación con manchas, matas, flores u hojas
-            const k = Math.max(0, nz - 0.45) * 0.6 + tileVar;
-            r = lr + (hr - lr) * k; g = lg + (hg - lg) * k; b = lb + (hb - lb) * k;
-            if (nz < 0.25) { r += (tr - r) * 0.25; g += (tg - g) * 0.25; b += (tb - b) * 0.25; }
-            const tuft = h < 0.035 || rnd(px, py + 1, 0) < 0.035;
-            if (tuft) { r = tr; g = tg; b = tb; }
+            // las mismas manchas suaves que el césped en alta densidad, con matas escasas
+            const base = grassPatch(tones, u, v);
+            r = base.col[0]; g = base.col[1]; b = base.col[2];
+            const tuft = h < 0.012;
+            if (tuft) { r = autumn[0]; g = autumn[1]; b = autumn[2]; }
             if (spring && h > 0.996) {
               if ((px + py) % 2) { r = 255; g = 251; b = 235; } else { r = 253; g = 224; b = 71; }
             }
             if (tint > 0.3 && h > 1 - tint * 0.02) {
               if (px % 3) { r = 217; g = 119; b = 6; } else { r = 180; g = 83; b = 9; }
             }
-            if (snow > 0.05 && !(tuft && snow < 0.9) && rnd(px >> 1, py >> 1, 2) < snow * 1.02) {
-              if (h < 0.12) { r = whr; g = whg; b = whb; } else { r = wr; g = wg; b = wb; }
-            }
+            const white = snowCover(look, u, v, base.patch);
+            if (white) { r = white[0]; g = white[1]; b = white[2]; }
           }
           // rejilla apenas insinuada en tierra firme, para orientar al construir
           if (ty !== 2 && (fu < 0.02 || fv < 0.02)) { r *= 0.97; g *= 0.97; b *= 0.97; }

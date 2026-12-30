@@ -20,6 +20,9 @@ import { DIFFICULTIES } from './difficulty.js';
 import { InspectionHub } from './inspection-hub.js';
 import { MissionsHub } from './missions-hub.js';
 import { ThreatPanel } from './threat-panel.js';
+import { CrisisPanel } from './crisis-panel.js';
+import { Collection } from './collection.js';
+import { CollectionHub } from './collection-hub.js';
 
 export const BUILDING_ICONS = {
   road: '🛣️',
@@ -72,6 +75,11 @@ export class UIManager {
     this.bindEvents();
     this.financeHud = new FinanceHUD(game, this);
     this.threatPanel = new ThreatPanel(game, this);
+    this.crisisPanel = new CrisisPanel(game, this);
+    this.collection = new Collection();
+    this.collectionHub = new CollectionHub(game, this.collection);
+    const btnCollection = document.getElementById('btn-menu-collection');
+    if (btnCollection) btnCollection.addEventListener('click', () => this.collectionHub.open());
     this.managementHub = new ManagementHub(game, this);
     this.financeHub = new FinanceHub(game, this);
     this.cityHub = new CityHub(game, this);
@@ -957,6 +965,8 @@ export class UIManager {
     // Banner de advertencia de desastre o servicios
     this.updateDisasterBanner(sim.disasters, sim);
     if (this.threatPanel) this.threatPanel.refresh();
+    if (this.crisisPanel) this.crisisPanel.refresh();
+    if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats);
   }
 
   updateDisasterBanner(disasters, sim) {
@@ -1053,6 +1063,7 @@ export class UIManager {
     if (!this.elTitleScreen) return;
     this.elTitleScreen.classList.add('hidden');
     this.game.simulation.isPaused = false;
+    if (this.crisisPanel) this.crisisPanel.refresh();
   }
 
   updateTitleScreen() {

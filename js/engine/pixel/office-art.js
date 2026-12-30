@@ -15,6 +15,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createLotKit, WHITE, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
+import { drawWildTree } from './trees-hd.js';
 
 export const OFFICE_LOT_DESIGNS = ['Plaza con escultura', 'Estanque', 'Jardín', 'Aparcamiento'];
 const NAMES = ['CIELO', 'PIEDRA', 'ECO'];
@@ -182,6 +183,7 @@ export function renderOffice(o) {
   // -------------------------------------------------------------------------
 
   /** Muro cortina: `a` a lo largo de la cara, `z` absoluta; `dark` para la cara lateral. */
+  body.panes = glassDay; // cristal tintado de esta torre: el paso de luz lo refleja como a los azules
   const curtain = (a, z, dark, cellSeed) => {
     const zz = z - podiumH;
     const floorIdx = Math.floor(zz / FLOOR);
@@ -196,7 +198,7 @@ export function renderOffice(o) {
         col = night ? (lit && cellLit ? glassLit[fz < 2.5 ? 1 : 0] : glassOff[0]) : glassDay[fz < 2.5 ? 2 : 1];
         if (fz < ft) col = shade(frame.mid, 0.85);
       } else {
-        col = hash01(Math.floor(a), Math.floor(z / 2), seed + 54) < 0.15 ? frame.light : frame.mid;
+        col = S < 4 && hash01(Math.floor(a), Math.floor(z / 2), seed + 54) < 0.15 ? frame.light : frame.mid; // en Ultra los sillares los pone la luz
         if (fz < ft * 0.6) col = shade(frame.mid, 0.9);
       }
     } else {
@@ -207,7 +209,7 @@ export function renderOffice(o) {
         if (night) col = lit && cellLit ? glassLit[fz < 2.5 ? 1 : 0] : glassOff[fz < 2.5 ? 1 : 0];
         else {
           col = glassDay[fz < 2.2 ? 2 : fz < 3.8 ? 1 : 0];
-          if (((a + z * 0.8) % 11) < (hd ? 0.8 : 1.2)) col = hex('#ffffff'); // reflejo en diagonal
+          if (S < 4 && ((a + z * 0.8) % 11) < (hd ? 0.8 : 1.2)) col = hex('#ffffff'); // reflejo en diagonal
         }
       }
       // torre verde: balcones con plantas en cada forjado
@@ -307,8 +309,10 @@ export function renderOffice(o) {
     const leaves = ramp(look.tint > 0.55 ? '#c08a2e' : '#3f8f4f');
     for (const [df, dl] of [[0.3, 0.3], [0.62, 0.55], [0.35, 0.72]]) {
       const [x, y] = at(tf0 + df * (tf1 - tf0), tl0 + dl * (tl1 - tl0), zRoof);
+      if (body.S >= 4) { drawWildTree(body, body, x, y, 0, (seed + Math.round(df * 100)) % 900, look, 0.55); continue; }
       body.rect(x, y - 3, 1, 3, hex('#7a5638'));
-      body.disk(x, y - 5, 2, leaves, (px, py) => hash01(px, py, seed + 31) < Math.max(0.3, look.cover));
+      const keep = (px, py) => hash01(px, py, seed + 31) < Math.max(0.3, look.cover);
+      body.disk(x, y - 5, 2, leaves, keep);
       if (look.snow > 0.3) body.set(x, y - 7, SNOW.light);
     }
   } else {

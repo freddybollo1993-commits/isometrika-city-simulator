@@ -9,6 +9,12 @@
  */
 
 import { hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { foliage, trunk, parkedCar, streetLamp, slats } from './detail-kit.js';
+import { toneRamp } from './hi-bit.js';
+import { grassAt, grassTones, plot, snowOnPixel } from './ground-hd.js';
+import { richBox } from './rich-kit.js';
+import { drawWildTree } from './trees-hd.js';
+import { createDiorama } from './diorama-kit.js';
 
 export const WHITE = ramp('#f1f5f9');
 export const WOOD = ramp('#8a5a2b');
@@ -21,6 +27,8 @@ export const SOIL = ramp('#7a5638');
 export const HEDGE = '#3f8f4f';
 export const CAR_COLORS = ['#ef4444', '#3b82f6', '#facc15', '#e2e8f0', '#10b981', '#a855f7', '#f97316', '#64748b'];
 export const LEAF_STOPS = [hex('#3f9e55'), hex('#d9b73a'), hex('#d27a2a'), hex('#b04a34')]; // verde → amarillo → naranja → rojo
+
+const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#f1f5f9', '#0f766e'];
 
 export const lerpStops = (stops, t) => {
   const p = Math.max(0, Math.min(0.999, t)) * (stops.length - 1);
@@ -51,7 +59,7 @@ export function textHit(name, a, zt, aStart, cell) {
 
 /**
  * Herramientas de dibujo atadas a un edificio.
- * @param {object} c { ground, body, front ('u'|'v'), seed, look, night, suspended }
+ * @param {object} c { ground, body, front ('u'|'v'), seed, look, night, suspended, closed }
  */
 export function createLotKit(c) {
   const { ground, body, front, seed, look } = c;
@@ -59,15 +67,31 @@ export function createLotKit(c) {
   const uv = (f, l) => (front === 'u' ? [f, l] : [l, f]);
   const sv = (f, l, z) => { const [u, v] = uv(f, l); return [u, v, z]; };
   const at = (f, l, z = 0) => { const [u, v] = uv(f, l); return body.project(u, v, z); };
-  const snowAt = (x, y, k = 1, s = 5) => hash01(x, y, seed + s) < look.snow * k;
+  const rich = body.S >= 4;
+  const snowAt = (x, y, k = 1, s = 5) => snowOnPixel(x, y, look.snow * k, seed + s, rich);
+  if (rich) {
+    body.finish = richBox;
+    body.track();
+  }
+  const tones = rich ? grassTones(lawn) : null;
 
   const pave = (rp, joint, k = 0.85) => (u, v, z, x, y) => {
     let col = hash01(x, y, seed + 3) < 0.06 ? rp.light : rp.mid;
     if (joint && joint(u, v)) col = rp.dark;
-    if (snowAt(x, y, k)) col = hash01(x, y, seed + 6) < 0.18 ? hex('#cfe3f3') : SNOW.light;
+    if (rich && joint) {
+      // losas con tono propio y un canto iluminado junto a cada junta
+      const t = toneRamp(rp.mid);
+      const tile = hash01(Math.floor(u * 2), Math.floor(v * 2), seed + 4);
+      col = joint(u, v) ? t[1] : joint(u - 0.03, v) || joint(u, v - 0.03) ? t[3] : tile < 0.3 ? mix(t[2], t[1], 0.18) : t[2];
+    }
+    if (snowAt(x, y, k)) col = !rich && hash01(x, y, seed + 6) < 0.18 ? hex('#cfe3f3') : SNOW.light;
     return col;
   };
   const lawnShade = (u, v, z, x, y) => {
+    if (rich) {
+      const { gx, gy } = plot;
+      return grassAt(lawn, look, u + gx, v + gy, x + ((gx - gy) * 16 - ground.ox) * body.S, y + ((gx + gy) * 8 - ground.oy) * body.S, 0, tones);
+    }
     const n = hash01(x, y, seed);
     let col = n < 0.07 ? shade(lawn, 0.9) : lawn;
     if (look.tint > 0.55 && look.cover < 0.92 && hash01(x, y, seed + 9) < 0.05) col = lerpStops(LEAF_STOPS, 0.4 + hash01(x, y, seed + 2) * 0.6);
@@ -102,20 +126,46 @@ export function createLotKit(c) {
   const prop = (f, l, draw) => { const [u, v] = uv(f, l); props.push({ k: u + v, draw }); };
   const drawProps = (pred) => props.filter((p) => pred(p.k)).sort((p, q) => p.k - q.k).forEach((p) => p.draw());
 
+  // Clientela: solo de cerca, con el local abierto y sin nevada fuerte
+  const dio = rich ? createDiorama(ground, body) : null;
+  const busy = !!dio && !c.closed && !c.suspended && look.snow < (c.night ? 0.3 : 0.7);
+  /** Dibuja ya a una persona (para usar dentro de un objeto); `odds` es la probabilidad de que esté. */
+  const guest = (f, l, z = 0, opts = {}, odds = 0.7) => {
+    if (!busy) return false;
+    const own = Math.round(f * 131 + l * 197) + z;
+    if (hash01(own, seed, 41) > odds * (c.night ? 0.8 : 1)) return false;
+    const [x, y] = at(f, l, z);
+    dio.person(x, y, {
+      seed: Math.floor(hash01(own, seed, 42) * 9),
+      shirt: SHIRTS[Math.floor(hash01(own, seed, 43) * SHIRTS.length)],
+      mirror: hash01(own, seed, 44) < 0.5,
+      shade: z === 0,
+      ...opts,
+    });
+    return true;
+  };
+  /** Persona suelta en la parcela, ordenada con los demás objetos. */
+  const customer = (f, l, opts, odds) => prop(f, l, () => guest(f, l, 0, opts, odds));
+
   const planter = (f, l, hs = 0.13) => box(f - hs, f + hs, l - hs, l + hs, 0, 3, WOOD, { top: () => SOIL.mid });
   const tree = (f, l, r, withPlanter = true) => prop(f, l, () => {
     if (withPlanter) planter(f, l);
     const [x, y] = at(f, l, withPlanter ? 3 : 0);
+    if (rich) {
+      const own = seed + Math.round(f * 977) + Math.round(l * 1954);
+      drawWildTree(ground, body, x, y, 0, own, look, Math.min(1, r / 8));
+      return;
+    }
     const th = hash01(Math.round(f * 10), Math.round(l * 10), seed + 21); // umbral propio de cada árbol
     const tt = Math.max(0, Math.min(1, look.tint * 1.35 - th * 0.35));
     const keepP = Math.max(0, Math.min(1, look.cover * 1.25 - th * 0.25));
     const keep = (px, py) => hash01(px, py, seed + 31) < keepP;
     const trunkH = 7;
-    body.rect(x - 1, y - trunkH, 2, trunkH, WOOD.mid);
+    trunk(body, x, y, trunkH, WOOD);
     const cy = y - trunkH - r + 1;
     const rp = ramp(lerpStops(LEAF_STOPS, tt));
-    body.disk(x, cy, r, rp, keep);
-    body.disk(x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep);
+    foliage(body, x, cy, r, rp, keep, seed);
+    foliage(body, x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep, seed + 1);
     if (keepP < 0.8) {
       body.line(x, y - trunkH, x - r, y - trunkH - r, WOOD.dark);
       body.line(x, y - trunkH, x + r - 1, y - trunkH - r + 1, WOOD.dark);
@@ -136,8 +186,9 @@ export function createLotKit(c) {
     });
   });
   const bench = (f, l) => prop(f, l, () => {
-    box(f - 0.06, f + 0.06, l - 0.2, l + 0.2, 2, 3.5, WOOD);
-    box(f - 0.08, f - 0.05, l - 0.2, l + 0.2, 3.5, 6.5, WOOD);
+    const wood = body.S >= 2 ? { top: slats(WOOD), left: slats(WOOD, 'z'), right: slats(WOOD, 'z') } : undefined;
+    box(f - 0.06, f + 0.06, l - 0.2, l + 0.2, 2, 3.5, WOOD, wood);
+    box(f - 0.08, f - 0.05, l - 0.2, l + 0.2, 3.5, 6.5, WOOD, wood);
     box(f - 0.05, f + 0.05, l - 0.19, l - 0.15, 0, 2, STEEL);
     box(f - 0.05, f + 0.05, l + 0.15, l + 0.19, 0, 2, STEEL);
   });
@@ -155,6 +206,11 @@ export function createLotKit(c) {
   });
   /** Coche aparcado con el eje largo a lo largo de f (`alongL` lo gira 90°). */
   const car = (f, l, color, alongL = false) => prop(f, l, () => {
+    if (body.S >= 2) {
+      const along = (front === 'u') !== alongL ? 'u' : 'v';
+      parkedCar(body, ...uv(f, l), along, color, { night: c.night, snow: look.snow > 0.4 });
+      return;
+    }
     const rp = ramp(color);
     const [hf, hl] = alongL ? [0.14, 0.28] : [0.28, 0.14];
     const [cf, cl] = alongL ? [0.11, 0.14] : [0.14, 0.11];
@@ -166,6 +222,10 @@ export function createLotKit(c) {
     prop(f, l, () => {
       const [x, y] = at(f, l);
       const on = c.night && !c.suspended;
+      if (body.S >= 2) {
+        streetLamp(body, x, y, h, on);
+        return;
+      }
       body.rect(x, y - h, 1, h, ramp('#334155').mid);
       body.line(x, y - h, x + 2, y - h - 1, ramp('#334155').mid);
       body.rect(x + 2, y - h - 1, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
@@ -178,5 +238,5 @@ export function createLotKit(c) {
     if (c.night && !c.suspended) lightPool(f, l, 17, 0.4);
   };
 
-  return { uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
+  return { uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
 }

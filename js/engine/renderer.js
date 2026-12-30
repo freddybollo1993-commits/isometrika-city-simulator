@@ -6,11 +6,14 @@
  */
 
 import { CONFIG, variantAt, buildingHeight, designOf } from '../game/config.js';
-import { computeFades, gatherOcclusion, occlusionEnabled, FADE } from './occlusion.js';
+import { placementFades, showsGhost, FADE } from './occlusion.js';
 import { IsoMath } from './iso.js';
-import { drawThreatsCanvas } from './threat-markers.js';
+import { landingZone } from './threat-markers.js';
+import { CreatureActors, creatureJobs } from './creatures.js';
+import { renderCreature } from './pixel/creature-model.js';
+import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Preferences } from '../game/preferences.js';
-import { DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
@@ -24,6 +27,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = ctx;
     this.animationTick = 0;
+    this.frameScale = 1; // fotogramas de 60 Hz por fotograma dibujado
     this.particles = [];
     this.currentDayProgress = 0;
     this.dpr = 1;
@@ -176,13 +180,14 @@ export class Renderer {
     }
     // coches y peatones, ordenados con los edificios (un edificio tapa al coche que pasa por detrás)
     for (const agent of grid.vehicles || []) drawables.push({ agent, depth: agent.px + agent.py - 0.125 });
+    this._creatures(ctx, grid, sim, drawables);
     drawables.sort((a, b) => a.depth - b.depth);
 
-    // Transparencia de los edificios que tapan: objetivo cada pocos fotogramas, suavizado en cada uno
+    // Transparencia de los edificios que tapan la obra que se coloca: objetivo cada pocos fotogramas, suavizado en cada uno
     this._fadeFrame = (this._fadeFrame || 0) + 1;
     this._fadeAlpha = this._fadeAlpha || new Map();
     if (this._fadeFrame % 8 === 1) {
-      this._fadeSet = occlusionEnabled() ? computeFades(...Object.values(gatherOcclusion(grid, window.gameInstance))) : new Set();
+      this._fadeSet = placementFades(grid, ghostState);
     }
     const fadeNow = this._fadeSet || new Set();
     for (const key of new Set([...this._fadeAlpha.keys(), ...fadeNow])) {
@@ -195,8 +200,8 @@ export class Renderer {
 
     const pixelFrame = new Map();
     ctx.imageSmoothingEnabled = false;
-    for (const { gx, gy, agent } of drawables) {
-      if (agent) continue;
+    for (const { gx, gy, agent, image } of drawables) {
+      if (agent || image) continue;
       const b = grid.tiles[gy][gx].building;
       if (!b || !b.isRoot) continue;
       const def = CONFIG.BUILDINGS[b.id];
@@ -209,7 +214,13 @@ export class Renderer {
     }
 
     const night = dayProgress >= 0.78;
-    for (const { gx, gy, agent } of drawables) {
+    for (const { gx, gy, agent, image } of drawables) {
+      if (image) {
+        ctx.globalAlpha = image.alpha;
+        ctx.drawImage(image.canvas, image.x, image.y, image.W, image.H);
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (agent) {
         this._drawAgent(ctx, agent, night);
         continue;
@@ -228,7 +239,7 @@ export class Renderer {
           ctx.drawImage(pe.body, iso.x - pe.ox, iso.y - pe.oy, pe.W, pe.H);
           // humo de las chimeneas (como en el motor GPU)
           for (const em of pe.emitters || []) {
-            if (Math.random() < 0.28 && this.particles.length < 200) {
+            if (Math.random() < 0.28 * this.frameScale && this.particles.length < 200) {
               this.particles.push({ x: iso.x + em.x, y: iso.y + em.y, vx: (Math.random() - 0.5) * 0.3 + 0.5, vy: -0.7 - Math.random() * 0.5, size: 1.6 * (1 + Math.random() * 0.6), alpha: 0.45, color: '120, 113, 108' });
             }
           }
@@ -281,16 +292,21 @@ export class Renderer {
     }
 
     // 2. Renderizado de la PREVISUALIZACIÓN FANTASMA con manipulador
-    if (ghostState && ghostState.active && ghostState.buildingId) {
+    if (showsGhost(ghostState)) {
       this.renderGhostPreview(ctx, grid, ghostState);
     }
 
     // 4. Partículas
     this.updateAndRenderParticles(ctx);
 
-    // 4 bis. Criaturas y zonas contaminadas o en cuarentena (marcas provisionales)
-    const threatSim = window.gameInstance && window.gameInstance.simulation;
-    if (threatSim && threatSim.threats) drawThreatsCanvas(ctx, threatSim.threats, performance.now() / 1000);
+    // 4 bis. Tramo de costa por el que saldrá la gran criatura
+    const zone = landingZone(sim && sim.crisis, this.animationTick);
+    if (zone) {
+      ctx.beginPath();
+      zone.pts.forEach((v, i) => { if (i % 2 === 0) ctx.lineTo(v, zone.pts[i + 1]); });
+      ctx.fillStyle = `rgba(239, 68, 68, ${zone.alpha})`;
+      ctx.fill();
+    }
 
     ctx.restore();
 
@@ -1630,7 +1646,7 @@ export class Renderer {
       ctx.fillStyle = '#78350f';
       ctx.fillRect(chimX - 4, chimY - 18, 8, 18);
 
-      if (Math.random() < 0.28) {
+      if (Math.random() < 0.28 * this.frameScale) {
         this.particles.push({
           x: chimX,
           y: chimY - 18,
@@ -1980,22 +1996,71 @@ export class Renderer {
     const frame = (Math.floor(this.animationTick * 7) + tile.gx) % 4;
     const f = this._fx(`fire${frame}`, () => renderFlame(frame, 2));
     ctx.drawImage(f.canvas, x - FLAME.OX, y - lift - FLAME.OY, f.W, f.H);
-    if (Math.random() < 0.35 && this.particles.length < 200) {
+    if (Math.random() < 0.35 * this.frameScale && this.particles.length < 200) {
       this.particles.push({ x: x + (Math.random() - 0.5) * 10, y: y - lift - 26, vx: (Math.random() - 0.5) * 0.4, vy: -0.7 - Math.random() * 0.4, size: 4 + Math.random() * 2, alpha: 0.75, color: '43, 43, 48' });
     }
-    if (Math.random() < 0.2 && this.particles.length < 200) {
+    if (Math.random() < 0.2 * this.frameScale && this.particles.length < 200) {
       this.particles.push({ x: x + (Math.random() - 0.5) * 8, y: y - lift - 20, vx: (Math.random() - 0.5) * 0.6, vy: -1 - Math.random() * 0.6, size: 1.2, alpha: 0.9, color: '251, 146, 60' });
     }
   }
 
   /** Coche o peatón del tráfico en pixel art (las figuras se dibujan al vuelo y se guardan). */
+  _creatures(ctx, grid, sim, drawables) {
+    if (!sim) return;
+    this.beasts = this.beasts || new CreatureActors();
+    this.beastArt = this.beastArt || new Map(); // última imagen de cada criatura
+    this.beastCache = this.beastCache || new Map();
+    this.pieceCache = this.pieceCache || new Map();
+    const game = window.gameInstance;
+    const stopped = sim.isPaused || sim.speed === 0;
+    const night = this.currentDayProgress >= 0.78;
+    const actors = this.beasts.update(stopped ? 0 : (this.frameScale || 1) / 60, { grid, threats: sim.threats, crisis: sim.crisis, daySeconds: ((game && game.currentTickInterval) || 10000) / 1000 });
+    this.beastTurn = (this.beastTurn || 0) + 1;
+    for (const a of actors) {
+      const [job] = creatureJobs(a, night, 1);
+      let e = this.beastCache.get(job.key);
+      if (!e && this.beastTurn % 4 === 0) { // en el hilo principal: una imagen nueva cada cuatro fotogramas
+        if (this.beastCache.size > 120) this.beastCache.clear();
+        const out = renderCreature(job.params);
+        e = { canvas: out.canvas.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H };
+        this.beastCache.set(job.key, e);
+      }
+      if (e) this.beastArt.set(a.id, e);
+      else e = this.beastArt.get(a.id);
+      if (!e) continue;
+      const p = IsoMath.gridToIso(a.x, a.y);
+      drawables.push({ depth: a.x + a.y - 0.875, image: { canvas: e.canvas, x: Math.round(p.x - e.ox), y: Math.round(p.y - e.oy), W: e.W, H: e.H, alpha: Math.max(0, a.alpha) } });
+    }
+    const beat = Math.floor(this.animationTick * 0.9);
+    for (const piece of threatPieces(sim.threats)) {
+      const frame = piece.ground ? (beat + piece.v) % 4 : piece.v === 0 ? beat % 2 : 0;
+      const key = `${piece.kind}|${piece.v}|${frame}`;
+      let e = this.pieceCache.get(key);
+      if (!e) {
+        const art = threatPiece(piece.kind, piece.v, frame, 2);
+        e = { canvas: art.canvas.toCanvas(), ox: art.ox, oy: art.oy, W: art.W, H: art.H };
+        this.pieceCache.set(key, e);
+      }
+      const p = IsoMath.gridToIso(piece.x, piece.y);
+      if (piece.ground) ctx.drawImage(e.canvas, p.x - e.ox, p.y - e.oy, e.W, e.H);
+      else drawables.push({ depth: piece.x + piece.y + 0.06, image: { canvas: e.canvas, x: p.x - e.ox, y: p.y - e.oy, W: e.W, H: e.H, alpha: 1 } });
+    }
+  }
+
   _drawAgent(ctx, a, night) {
     this.agentCache = this.agentCache || new Map();
     if (this.agentCache.size > 500) this.agentCache.clear();
-    const key = agentKey(a, night, this.season.look, this.detailS);
+    let S = this.detailS;
+    let key = agentKey(a, night, this.season.look, S);
     let e = this.agentCache.get(key);
+    if (!e && a.kind === 'car' && S > 1 && this.agentFrame === this.animationTick) {
+      S = 1; // un coche detallado nuevo por fotograma como mucho: los demás esperan con la figura sencilla
+      key = agentKey(a, night, this.season.look, S);
+      e = this.agentCache.get(key);
+    }
     if (!e) {
-      const out = renderAgent(a, night, this.season.look, this.detailS);
+      if (a.kind === 'car' && S > 1) this.agentFrame = this.animationTick;
+      const out = renderAgent(a, night, this.season.look, S);
       e = { canvas: out.canvas.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H };
       this.agentCache.set(key, e);
     }
@@ -2005,10 +2070,11 @@ export class Renderer {
   updateAndRenderParticles(ctx) {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.alpha -= 0.015;
-      p.size += 0.08;
+      const k = this.frameScale;
+      p.x += p.vx * k;
+      p.y += p.vy * k;
+      p.alpha -= 0.015 * k;
+      p.size += 0.08 * k;
 
       if (p.alpha <= 0) {
         this.particles.splice(i, 1);
@@ -2045,25 +2111,13 @@ export class Renderer {
     }
   }
 
-  /**
-   * Renderiza el filtro de iluminación solar sutil a lo largo de los 10 segundos del día
-   */
+  /** Velo de color según la hora del día. */
   renderSolarCycle(ctx, dayProgress, w, h) {
-    if (dayProgress === undefined || dayProgress === null) return;
-
-    // 0.65 - 0.85: Atardecer dorado (Golden hour)
-    if (dayProgress >= 0.65 && dayProgress < 0.85) {
-      const p = (dayProgress - 0.65) / 0.20;
-      const sunsetAlpha = Math.sin(p * Math.PI) * 0.12;
-      ctx.fillStyle = `rgba(249, 115, 22, ${sunsetAlpha})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-    // 0.85 - 1.0: Crepúsculo y anochecer suave
-    else if (dayProgress >= 0.85) {
-      const p = (dayProgress - 0.85) / 0.15;
-      const nightAlpha = p * 0.18;
-      ctx.fillStyle = `rgba(15, 23, 42, ${nightAlpha})`;
-      ctx.fillRect(0, 0, w, h);
-    }
+    const sky = skyTint(dayProgress);
+    if (!sky) return;
+    ctx.globalAlpha = sky.alpha;
+    ctx.fillStyle = `#${sky.color.toString(16).padStart(6, '0')}`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
   }
 }

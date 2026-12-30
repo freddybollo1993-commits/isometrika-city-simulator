@@ -1637,3 +1637,51 @@ html, body {
 /* Con el plan de acción abierto la alerta sobra (y en el móvil quedaría encima del panel) */
 body.threat-panel-open .alert-banner { display: none; }
 .alert-banner.clickable .alert-content span { white-space: nowrap; }
+
+/* ---------- La gran crisis ---------- */
+.crisis-panel { border-color: rgba(56, 189, 248, 0.65); }
+.crisis-panel .threat-btn.on { opacity: 1; outline: 2px solid #38bdf8; }
+.crisis-chip {
+  position: fixed;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 59;
+  padding: 6px 14px;
+  border: 1px solid #38bdf8;
+  border-radius: var(--radius-pill);
+  background: rgba(12, 74, 110, 0.94);
+  color: #e0f2fe;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+}
+.crisis-chip[hidden] { display: none; }
+body.threat-panel-open .crisis-chip { display: none; }
+
+/* ---------- Colección ---------- */
+.collection-hub {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+  color: var(--text-main);
+  font-size: 0.75rem;
+}
+.collection-hub[hidden] { display: none; }
+.col-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.col-top h2 { flex: 1; margin: 0; font-size: 1rem; }
+.col-btn { padding: 7px 12px; border: 1px solid #475569; border-radius: var(--radius-pill); background: #1e293b; color: inherit; font-weight: 700; cursor: pointer; }
+.col-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 16px; }
+.col-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
+.col-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid #334155; border-radius: 10px; background: #1e293b; color: inherit; cursor: pointer; }
+.col-card canvas { width: 96px; height: 96px; image-rendering: pixelated; }
+.col-card.locked canvas { filter: brightness(0); opacity: 0.55; }
+.col-stage { flex: 1; min-height: 0; padding: 0 12px; }
+.col-stage canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.col-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 12px; }
+.col-note { margin: 0; padding: 0 12px 10px; text-align: center; color: var(--text-muted); }

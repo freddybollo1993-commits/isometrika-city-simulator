@@ -13,6 +13,8 @@
  */
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
+import { parasolTop } from './detail-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, SNOW, STEEL, BIN, textHit, textWidth } from './lot-kit.js';
 
 export const MARKET_LOT_DESIGNS = ['Plaza con fuente', 'Plaza arbolada', 'Carga y descarga', 'Terraza'];
@@ -80,7 +82,7 @@ export function renderMarket(o) {
   const ground = new PixelCanvas(W, H, ox, oy, S);
   const body = new PixelCanvas(W, H, ox, oy, S);
   const emitters = [];
-  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
+  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended, closed: o.closed });
   const { sv, at, snowAt, pave, fl, box, frontBox, lightPool, prop } = kit;
 
   const aF = (u, v) => (front === 'u' ? (L1 - v) * 16 : (u - L0) * 16);
@@ -135,6 +137,12 @@ export function renderMarket(o) {
     body.surface([sv(f + 0.2, l - 0.25, zB), sv(f + 0.2, l + 0.25, zB), sv(f + 0.2, l + 0.25, zB - 1.5), sv(f + 0.2, l - 0.25, zB - 1.5)], (u, v) => (stripe(u, v) ? a0.mid : a1.mid));
     if (night && lit) lightPool(f + 0.15, l, 10, 0.3);
   });
+  /** Tendero tras el puesto y clientela delante. */
+  const trade = (f, l) => {
+    kit.customer(f - 0.2, l, { apron: '#f8fafc', hat: '#2f855a', step: false }, 0.95);
+    kit.customer(f + 0.36, l - 0.12, { back: true, carry: 'bag' }, 0.75);
+    kit.customer(f + 0.38, l + 0.14, { back: true, child: hash01(Math.round(f * 10), Math.round(l * 10), seed) < 0.3 }, 0.55);
+  };
   /** Cajas de género en el suelo. */
   const crates = (f, l, type, n = 2) => {
     for (let i = 0; i < n; i++) {
@@ -174,10 +182,13 @@ export function renderMarket(o) {
   });
   const table = (f, l) => prop(f, l, () => {
     const [x, y] = at(f, l);
-    body.rect(x, y - 8, 1, 8, WHITE.dark);
-    body.disk(x, y - 9, 4, accent);
-    box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, 3, 4, WOOD);
+    body.rect(x, y - 10, 1, 10, WHITE.dark);
+    kit.guest(f - 0.16, l, 0, {}, 0.6);
     box(f - 0.02, f + 0.02, l - 0.02, l + 0.02, 0, 3, WOOD);
+    box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, 3, 4, WOOD);
+    kit.guest(f + 0.16, l, 0, { back: true }, 0.7);
+    if (hd) parasolTop(body, (df, dl, z) => sv(f + df, l + dl, z), front, 11.5, 0.23, accent, WHITE, snowAt);
+    else body.disk(x, y - 9, 4, accent);
   });
   const kiosk = (f, l) => prop(f, l, () => {
     box(f - 0.15, f + 0.15, l - 0.15, l + 0.15, 0, 8, accent2, {
@@ -187,6 +198,10 @@ export function renderMarket(o) {
     box(f - 0.19, f + 0.19, l - 0.19, l + 0.19, 8, 9.5, accent, { top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : accent.light) });
   });
   const van = (f, l) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'van', dir: front === 'u' ? 0 : 1, color: '#eef2f7', night: o.night, lights: false, snow: look.snow > 0.4 });
+      return;
+    }
     box(f - 0.35, f + 0.35, l - 0.16, l + 0.16, 0.6, 6, WHITE, { top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : WHITE.light) });
     box(f + 0.2, f + 0.38, l - 0.15, l + 0.15, 0.6, 6.5, ramp('#cbd5e1'), { top: () => hex('#9fc9e8') });
   });
@@ -195,7 +210,7 @@ export function renderMarket(o) {
   const types = [0, 1, 2, 3, 4].map((i) => (i + kind + seed) % 5);
   if (!tier2) {
     const spots = [[0.55, 0.55], [0.55, 1.5], [0.55, 2.45], [1.35, 0.55], [1.35, 2.45], [2.15, 0.55], [2.15, 2.45]];
-    spots.forEach(([f, l], i) => stall(f, l, types[i % 5], i % 2 === 1));
+    spots.forEach(([f, l], i) => { stall(f, l, types[i % 5], i % 2 === 1); trade(f, l); });
     crates(0.95, 1.25, types[0], 3);
     crates(1.8, 0.95, types[1], 2);
     if (lotDesign === 0) fountain(1.55, 1.5);
@@ -207,7 +222,7 @@ export function renderMarket(o) {
   } else {
     // puestos a cubierto bajo los toldos junto a la nave y en la plaza
     const outside = tier3 ? [[1.3, 2.62], [2.2, 0.42]] : [[0.55, 2.62], [1.3, 2.62], [2.2, 0.42]];
-    outside.forEach(([f, l], i) => stall(f, l, types[i], i % 2 === 1));
+    outside.forEach(([f, l], i) => { stall(f, l, types[i], i % 2 === 1); trade(f, l); });
     crates(2.0, 2.4, types[3], 3);
     handcart(2.45, 0.95);
     if (lotDesign === 0) fountain(2.3, 1.45);

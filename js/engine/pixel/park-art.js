@@ -15,6 +15,7 @@ import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createLotKit, WHITE, SNOW, STEEL, WOOD } from './lot-kit.js';
 import { createCivicKit } from './civic-kit.js';
 import { createParkKit } from './park-kit.js';
+import { drawWildTree } from './trees-hd.js';
 
 export const PARK_LOT_DESIGNS = ['Clásico', 'Florido', 'Arbolado', 'Equipado'];
 
@@ -58,7 +59,20 @@ export function drawPlaza(c, f0, l0, kind, level, lot = 0) {
   const flowery = lot === 1;
   if (kind === 0) {
     fl(F(0.06), F(1.94), L(0.06), L(1.94), pk.paving('#d6d0c4', 4));
+    // cenefa de ladrillo en el borde y rosetón alrededor de la fuente
+    for (const [a0, a1, b0, b1] of [[0.06, 1.94, 0.06, 0.12], [0.06, 1.94, 1.88, 1.94], [0.06, 0.12, 0.12, 1.88], [1.88, 1.94, 0.12, 1.88]]) {
+      fl(F(a0), F(a1), L(b0), L(b1), (u, v, z, x, y) => hex((x + y * 2) % 6 < 2 ? '#9a6a55' : '#b98168'));
+    }
+    const ring = (tier3 ? 0.46 : 0.4) + 0.2;
+    fl(F(1 - ring), F(1 + ring), L(1 - ring), L(1 + ring), (u, v, z, x, y) => {
+      const d = Math.hypot(pk.fOf(u, v) - F(1), pk.lOf(u, v) - L(1));
+      if (d > ring) return null;
+      return hex(d > ring - 0.05 ? '#8f8a80' : d > ring - 0.14 ? ((x + y) % 5 < 2 ? '#b98168' : '#c99478') : '#e4ded2');
+    });
     pk.fountain(F(1), L(1), tier3 ? 0.46 : 0.4);
+    const reds = ['#ef4444', '#facc15', '#f472b6', '#a78bfa'];
+    [[0.16, 0.5], [1.5, 0.16], [0.16, 1.2], [1.2, 1.66]].forEach(([a, b], i) => pk.flowerBed(F(a), F(a + 0.22), L(b), L(b + 0.22), reds[(i + lot) % 4]));
+    for (const [a, b] of [[0.62, 0.14], [0.14, 0.82], [1.86, 1.4], [1.4, 1.86]]) pk.shrub(F(a), L(b), 2);
     const corners = [[0.32, 0.32], [1.68, 1.68], [0.32, 1.68], [1.68, 0.32]];
     corners.slice(0, tier2 || flowery ? 4 : 2).forEach(([a, b], i) => pk.planter(F(a), L(b), 0.16, 0.16, i));
     pk.bench(F(0.28), L(1));
@@ -255,6 +269,10 @@ function drawLampTile(c, kind, level, lot) {
   fl(0.12, 0.88, 0.12, 0.88, pk.paving('#d6d0c4', 6));
   if (c.wear >= 50) fl(0.12, 0.88, 0.12, 0.88, (u, v, z, x, y) => (hash01(x >> 1, y, c.seed + 49) < (c.wear >= 75 ? 0.06 : 0.03) ? hex('#78716c') : null)); // grietas
   if (kind === 0) {
+    pk.flowerBed(0.3, 0.7, 0.3, 0.7, ['#ef4444', '#facc15', '#f472b6', '#a78bfa'][lot % 4]);
+    pk.shrub(0.24, 0.3, 2);
+    pk.shrub(0.3, 0.8, 2);
+    kit.bin(0.8, 0.2, ramp('#3f6f4a'));
     pk.lamp(0.5, 0.5, 15);
     if (level >= 3) {
       kit.prop(0.5, 0.5, () => {
@@ -351,7 +369,11 @@ export function renderWildTree(o) {
   const c = setup(o, 1, 1, 30, true);
   const { pk } = c;
   const k = (o.kind || 0) % 6;
-  if (k === 0) pk.broadleaf(0.5, 0.5, 5, 7);
+  if (c.body.S >= 2) {
+    // de cerca: copas detalladas con varias formas por especie
+    const [x, y] = c.body.project(0.5, 0.5, 0);
+    drawWildTree(c.ground, c.body, x, y, k, o.seed || 0, o.season || { snow: 0, cover: 1, tint: 0 });
+  } else if (k === 0) pk.broadleaf(0.5, 0.5, 5, 7);
   else if (k === 1) pk.pine(0.5, 0.5, 18);
   else if (k === 2) pk.birch(0.5, 0.5, 15);
   else if (k === 3) { pk.rock(0.35, 0.4, 2); pk.shrub(0.6, 0.65, 2); }

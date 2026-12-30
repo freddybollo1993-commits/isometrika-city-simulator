@@ -11,6 +11,8 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
+import { createDiorama } from './diorama-kit.js';
 import { WHITE, STEEL, SNOW } from './lot-kit.js';
 
 export const TIRE = ramp('#1f2937');
@@ -78,7 +80,7 @@ export function createCivicKit(kit, o, c) {
     const fcol = dk ? frame.dark : frame.mid;
     const glass = (upper) => {
       const g = glassAt(upper ? 0 : 1, litWin);
-      if (!night && ((a + zz * 2) % 9) < (hd ? 0.5 : 0.8)) return hex('#ffffff');
+      if (!night && S < 4 && ((a + zz * 2) % 9) < (hd ? 0.5 : 0.8)) return hex('#ffffff');
       return dk ? shade(g, 0.9) : g;
     };
     if (B.win === 'curtain') {
@@ -91,8 +93,9 @@ export function createCivicKit(kit, o, c) {
       return glass(zz > fh / 2);
     }
     if (B.win === 'tall') {
-      if (zz < 0.9 || zz > fh - 0.6 || m < 1.3 || m > pitch - 1.3) return null;
-      if (m < 1.7 || m > pitch - 1.7 || zz < 1.3) return fcol;
+      const jamb = pitch < 5 ? 0.7 : 1.3; // con módulos estrechos la ventana ocupa casi todo el paño
+      if (zz < 0.9 || zz > fh - 0.6 || m < jamb || m > pitch - jamb) return null;
+      if (m < jamb + 0.4 || m > pitch - jamb - 0.4 || zz < 1.3) return fcol;
       if (Math.abs(m - pitch / 2) < 0.3) return fcol;
       return glass(zz > fh / 2);
     }
@@ -256,7 +259,12 @@ export function createCivicKit(kit, o, c) {
     body.set(x - 1, y - 1, on ? hex('#93c5fd') : hex(colors[0]));
     body.set(x, y - 1, on ? hex('#fca5a5') : hex(colors[1]));
   };
-  const patrol = (f, l, alongL) => vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
+  /** De cerca, los vehículos de servicio usan la carrocería modelada (car-model.js). */
+  const modelled = (f, l, alongL, type, color, scale = 1, glow = null) => prop(f, l, () => {
+    stampCar(body, ...kit.uv(f, l), { type: type, dir: (front === 'u') !== alongL ? 0 : 1, color: color, night: night, lights: on, snow: look.snow > 0.4, scale });
+    if (on && glow) glowAt(f, l, 9, glow, 0.2);
+  });
+  const patrol = (f, l, alongL) => (hd ? modelled(f, l, alongL, 'police', '#1e3a8a', 1, [96, 140, 255, 255]) : vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
     const w = ramp('#f8fafc');
     const navy = ramp('#1e3a8a');
     const isWheel = wheels(along, -0.16, 0.16);
@@ -270,8 +278,8 @@ export function createCivicKit(kit, o, c) {
     bx(-0.12, 0.12, -0.1, 0.1, 3, 4.6, w, faces((dk) => () => vglass[dk ? 1 : 0], (dk) => (u, v, z) => (z > 3.3 ? vglass[dk ? 1 : 0] : dk ? w.dark : w.mid), roofTop(w)));
     lightBar(P, 0, 5);
     if (on) glowAt(f, l, 8, [96, 140, 255, 255], 0.2);
-  });
-  const ambulance = (f, l, alongL) => vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
+  }));
+  const ambulance = (f, l, alongL) => (hd ? modelled(f, l, alongL, 'ambulance', '#f3f6fa', 1, [255, 110, 110, 255]) : vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
     const w = ramp('#f8fafc');
     const isWheel = wheels(along, -0.18, 0.18);
     const side = (dk) => (u, v, z) => {
@@ -286,9 +294,9 @@ export function createCivicKit(kit, o, c) {
     bx(-0.3, 0.3, -0.14, 0.14, 0.8, 6, w, faces((dk) => (u, v, z) => (z > 4 && z < 5.4 ? vglass[dk ? 1 : 0] : z > 1.6 && z < 2.3 ? (on ? hex('#fef08a') : w.light) : dk ? w.dark : w.mid), side, roofTop(w)));
     lightBar(P, 0.2, 6.4, ['#ef4444', '#3b82f6']);
     if (on) glowAt(f, l, 9, [255, 110, 110, 255], 0.2);
-  });
+  }));
   /** Autobomba roja (con escalera en la autoescala). */
-  const fireEngine = (f, l, alongL, ladder = false) => vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
+  const fireEngine = (f, l, alongL, ladder = false) => (hd ? modelled(f, l, alongL, 'firetruck', '#d32626', ladder ? 0.84 : 0.76, [255, 90, 90, 255]) : vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
     const r = ramp('#dc2626');
     const len = ladder ? 0.4 : 0.32;
     const isWheel = (z, a) => z < 2.2 && (Math.abs(a - 0.2) < 0.06 || Math.abs(a + len - 0.1) < 0.06 || (ladder && Math.abs(a + len - 0.24) < 0.06));
@@ -309,7 +317,7 @@ export function createCivicKit(kit, o, c) {
     if (ladder) bx(-0.12, 0.0, -0.06, 0.06, 6, 7.2, STEEL);
     lightBar(P, 0.24, 6.3, ['#ef4444', '#f97316']);
     if (on) glowAt(f, l, 10, [255, 90, 90, 255], 0.22);
-  });
+  }));
   /** Helicóptero posado (vista lateral simplificada, centrado en x, y). */
   const helicopter = (x, y, color = '#f97316') => {
     const c1 = ramp(color);
@@ -405,6 +413,10 @@ export function createCivicKit(kit, o, c) {
       const shirt = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#f8fafc'][Math.floor(hash01(i, 3, seed + 96 + salt) * 6)];
       prop(f, l, () => {
         const [x, y] = at(f, l);
+        if (body.S >= 4) {
+          createDiorama(ground, body).person(x, y, { seed: (seed + i + salt) % 9, shirt, mirror: i % 2 === 1 });
+          return;
+        }
         body.set(x, y - 4, look.snow > 0.3 ? hex('#ef4444') : hex('#e9b48c'));
         body.rect(x, y - 3, 1, 2, hex(shirt));
         body.set(x, y - 1, hex('#334155'));
@@ -415,7 +427,7 @@ export function createCivicKit(kit, o, c) {
    * Autobús: escolar (amarillo con morro) o urbano (`city`: frontal plano, ventanas corridas, puertas
    * y techo blanco; `electric` le pone las baterías en el techo).
    */
-  const bus = (f, l, alongL, color = '#facc15', opts = {}) => vehicle(f, l, alongL, ({ bx, along, faces }) => {
+  const bus = (f, l, alongL, color = '#facc15', opts = {}) => (hd ? modelled(f, l, alongL, opts.city ? 'bus' : 'schoolbus', color, opts.city ? 0.9 : 1) : vehicle(f, l, alongL, ({ bx, along, faces }) => {
     const y = ramp(color);
     const city = !!opts.city;
     const side = (dk) => (u, v, z) => {
@@ -435,7 +447,7 @@ export function createCivicKit(kit, o, c) {
     bx(-0.42, city ? 0.46 : 0.4, -0.13, 0.13, 0.8, 6, y, faces(endFn, side, roofTop(city ? WHITE : y)));
     if (!city) bx(0.4, 0.5, -0.12, 0.12, 0.8, 3.4, y, faces((dk) => () => (dk ? y.dark : y.mid), side, roofTop(y)));
     if (opts.electric) bx(-0.25, 0.1, -0.09, 0.09, 6, 6.8, STEEL, { top: roofTop(STEEL) });
-  });
+  }));
   const schoolBus = (f, l, alongL) => bus(f, l, alongL, '#facc15');
   /** Cubierta a cuatro aguas (pizarra, cobre…) sobre un volumen; la cumbrera sigue el lado largo. */
   const hipRoof = (B, peak, rp, e = 0.07) => {

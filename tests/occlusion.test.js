@@ -1,46 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeFades, volumeBounds, depthOf } from '../js/engine/occlusion.js';
+import { computeFades, hidesGround, placementTarget, placementFades } from '../js/engine/occlusion.js';
+import { Grid } from '../js/game/grid.js';
 
 const tower = (key, gx, gy, size = 4, height = 60) => ({ key, gx, gy, w: size, h: size, height });
-const house = (key, gx, gy) => ({ key, gx, gy, w: 2, h: 2, height: 14 });
+const ghost = (gx, gy, over = {}) => ({ active: true, buildingId: 'residential_low', gx, gy, rotation: 0, ...over });
 
-test('un edificio alto se vuelve translúcido si tapa uno bajo que tiene detrás', () => {
-  // Detrás = menor gx+gy. La casa está justo detrás de la torre en pantalla.
-  const behind = house('casa', 10, 10);
-  const front = tower('torre', 10, 12);
-  const fade = computeFades([behind, front]);
-  assert.ok(fade.has('torre'));
-  assert.ok(!fade.has('casa'), 'lo que está detrás no se desvanece');
+test('sin colocar nada, ningún edificio se transparenta aunque tape a otro', () => {
+  const grid = new Grid(40);
+  grid.canBuild = () => ({ allowed: true });
+  assert.ok(grid.placeBuilding(10, 10, 'residential_low'));
+  assert.ok(grid.placeBuilding(12, 12, 'commercial_tower'));
+  assert.equal(placementFades(grid, null).size, 0);
+  assert.equal(placementFades(grid, { active: false, buildingId: null, gx: 10, gy: 10 }).size, 0);
+  assert.deepEqual([...placementFades(grid, ghost(10, 10))], ['b12,12'], 'al colocar detrás, sí');
+  assert.equal(placementFades(grid, ghost(10, 10, { settled: true })).size, 0, 'obra fijada: vuelve a ser opaco');
+  assert.equal(placementFades(grid, ghost(16, 16)).size, 0, 'delante de la torre no hace falta');
 });
 
-test('si la casa está delante de la torre, no hace falta desvanecer nada', () => {
-  const fade = computeFades([tower('torre', 10, 10), house('casa', 10, 14)]);
-  assert.equal(fade.size, 0);
+test('solo se transparentan los edificios que tapan de verdad la zona', () => {
+  const zone = { gx: 10, gy: 10, w: 2, h: 2 };
+  const list = [tower('delante', 12, 12), tower('detras', 4, 4), tower('lado', 12, 6), tower('lejos', 30, 30), tower('baja', 12, 12, 2, 10)];
+  assert.deepEqual([...computeFades(list, zone)], ['delante']);
+  assert.equal(computeFades(list, null).size, 0);
+  // Basta con que tape una esquina de un área grande
+  assert.ok(computeFades([tower('t', 21, 21)], { gx: 10, gy: 10, w: 10, h: 10 }).has('t'));
 });
 
-test('edificios lejos en pantalla no se tapan ni se desvanecen', () => {
-  const fade = computeFades([house('casa', 2, 2), tower('torre', 30, 30)]);
-  assert.equal(fade.size, 0);
+test('cuánto suelo esconde un edificio depende de su altura', () => {
+  const low = tower('t', 10, 10, 2, 32); // dos casillas de sombra visual
+  assert.ok(hidesGround(low, 8.5, 8.5));
+  assert.ok(!hidesGround(low, 7.5, 7.5));
+  assert.ok(hidesGround({ ...low, height: 64 }, 7.5, 7.5));
+  assert.ok(!hidesGround(low, 12.5, 12.5), 'nunca tapa lo que tiene delante');
 });
 
-test('un edificio bajo nunca tapa, ni uno de altura parecida', () => {
-  assert.equal(computeFades([house('a', 10, 10), house('b', 10, 12)]).size, 0);
-  assert.equal(computeFades([tower('a', 10, 10, 4, 60), tower('b', 10, 14, 4, 66)]).size, 0, 'torres parecidas no se desvanecen entre sí');
-});
-
-test('la casilla donde se coloca una obra o el edificio seleccionado se mantiene visible', () => {
-  const t = tower('torre', 10, 12);
-  assert.equal(computeFades([t]).size, 0, 'sin nada detrás, opaca');
-  const fade = computeFades([t], [{ gx: 10, gy: 10, w: 2, h: 2 }]);
-  assert.ok(fade.has('torre'));
-  const far = computeFades([t], [{ gx: 40, gy: 40, w: 2, h: 2 }]);
-  assert.equal(far.size, 0);
-});
-
-test('la geometría: más cerca de la cámara es mayor profundidad', () => {
-  assert.ok(depthOf(10, 12, 4, 4) > depthOf(10, 10, 2, 2));
-  const a = volumeBounds(5, 5, 2, 2, 0);
-  const b = volumeBounds(5, 5, 2, 2, 30);
-  assert.equal(b.y0, a.y0 - 30);
+test('la zona de la obra: fantasma, área marcada y obra ya fijada', () => {
+  assert.deepEqual(placementTarget(ghost(5, 6)), { gx: 5, gy: 6, w: 2, h: 2 });
+  assert.equal(placementTarget(ghost(5, 6, { settled: true })), null);
+  const area = { gx0: 9, gy0: 4, gx1: 6, gy1: 8 };
+  assert.deepEqual(placementTarget(ghost(5, 6, { area, settled: true })), { gx: 6, gy: 4, w: 4, h: 5 }, 'un área nueva vuelve a contar');
 });

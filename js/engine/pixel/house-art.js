@@ -14,6 +14,11 @@
  */
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { drawWildTree } from './trees-hd.js';
+import { foliage, trunk, parkedCar, parasolTop } from './detail-kit.js';
+import { createDiorama } from './diorama-kit.js';
+import { toneRamp } from './hi-bit.js';
+import { grassAt, snowOnPixel } from './ground-hd.js';
 
 export const HOUSE_LOT_DESIGNS = ['Jardín con cerca', 'Entrada de coches', 'Patio', 'Huerto'];
 
@@ -84,6 +89,10 @@ export function renderHouse(o) {
   const ground = new PixelCanvas(W, H, ox, oy, S);
   const body = new PixelCanvas(W, H, ox, oy, S);
   const emitters = [];
+  // Ultra en parcelas de 2×2: acabado Hi-Bit y vida (gente, árbol y objetos)
+  const rich = S >= 4;
+  if (rich) body.track();
+  const dio = rich ? createDiorama(ground, body) : null;
 
   // Geometría: la casa ocupa el centro de la parcela, el resto es jardín
   const A0 = big ? 0.3 : 0.12;
@@ -120,8 +129,13 @@ export function renderHouse(o) {
   // SUELO
   // -------------------------------------------------------------------------
 
-  const snowAt = (x, y, k = 1, s = 5) => hash01(x, y, seed + s) < look.snow * k;
+  const snowAt = (x, y, k = 1, s = 5) => snowOnPixel(x, y, look.snow * k, seed + s, S >= 4);
   const lawnShade = (u, v, z, x, y) => {
+    if (rich) {
+      const gx = o.gx || 0;
+      const gy = o.gy || 0;
+      return grassAt(lawn, look, u + gx, v + gy, x + ((gx - gy) * 16 - ox) * S, y + ((gx + gy) * 8 - oy) * S);
+    }
     const n = hash01(x, y, seed);
     let col = n < 0.07 ? shade(lawn, 0.9) : n > 0.95 ? shade(lawn, 1.08) : lawn;
     if (hd) {
@@ -137,6 +151,11 @@ export function renderHouse(o) {
   const paved = (rp, joint) => (u, v, z, x, y) => {
     let col = hash01(x, y, seed + 3) < 0.05 ? rp.light : rp.mid;
     if (joint && joint(u, v)) col = rp.dark;
+    if (rich && rp !== ASPHALT) {
+      // losas con tono propio y canto iluminado junto a la junta
+      const t = toneRamp(rp.mid);
+      col = joint && joint(u, v) ? t[1] : joint && (joint(u - 0.03, v) || joint(u, v - 0.03)) ? t[3] : hash01(Math.floor(u * 4), Math.floor(v * 4), seed + 4) < 0.3 ? mix(t[2], t[1], 0.2) : t[2];
+    }
     if (snowAt(x, y, 0.8)) col = SNOW.light;
     return col;
   };
@@ -184,18 +203,22 @@ export function renderHouse(o) {
 
   const tree = (f, l, r) => {
     prop(f, l, () => {
+      if (rich) {
+        drawWildTree(ground, body, ...at(f, l), 0, (seed + Math.round(f * 97 + l * 53)) % 900, look, 0.72);
+        return;
+      }
       const [x, y] = at(f, l);
       const th = hash01(Math.round(f * 10), Math.round(l * 10), seed + 21); // umbral propio de cada árbol
       const tt = Math.max(0, Math.min(1, look.tint * 1.35 - th * 0.35));
       const keepP = Math.max(0, Math.min(1, look.cover * 1.25 - th * 0.25));
       const keep = (px, py) => hash01(px, py, seed + 31) < keepP;
       const trunkH = big ? 6 : 4;
-      body.rect(x - 1, y - trunkH, 2, trunkH, WOOD.mid);
+      trunk(body, x, y, trunkH, WOOD);
       body.set(x - 1, y - 1, WOOD.dark);
       const cy = y - trunkH - r + 1;
       const rp = ramp(lerpStops(LEAF_STOPS, tt));
-      body.disk(x, cy, r, rp, keep);
-      body.disk(x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep);
+      foliage(body, x, cy, r, rp, keep, seed);
+      foliage(body, x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep, seed + 1);
       if (keepP < 0.8) {
         // ramas desnudas
         body.line(x, y - trunkH, x - r, y - trunkH - r, WOOD.dark);
@@ -251,6 +274,10 @@ export function renderHouse(o) {
   });
 
   const car = (f, l, color) => prop(f, l, () => {
+    if (body.S >= 2) {
+      parkedCar(body, ...uv(f, l), front === 'u' ? 'u' : 'v', color, { night: o.night, snow: look.snow > 0.4 });
+      return;
+    }
     const rp = ramp(color);
     box(f - 0.28, f + 0.28, l - 0.14, l + 0.14, 0, 3, rp);
     box(f - 0.14, f + 0.14, l - 0.11, l + 0.11, 3, 5, ramp('#9fc9e8'), { top: () => rp.light });
@@ -259,7 +286,8 @@ export function renderHouse(o) {
   const parasol = (f, l, color) => prop(f, l, () => {
     const [x, y] = at(f, l);
     body.rect(x, y - 10, 1, 10, WHITE.dark);
-    body.disk(x, y - 11, 4, ramp(color));
+    if (S >= 2) parasolTop(body, (df, dl, z) => [...uv(f + df, l + dl), z], front, 12, 0.23, ramp(color), WHITE);
+    else body.disk(x, y - 11, 4, ramp(color));
   });
 
   const pot = (f, l) => prop(f, l, () => {
@@ -372,6 +400,15 @@ export function renderHouse(o) {
     }
   }
 
+  // Vida en la acera y el jardín
+  if (rich && big && !o.closed && !o.suspended) {
+    const person = (f, l, opts) => prop(f, l, () => dio.person(...at(f, l), opts));
+    person(w - 0.12, c - 0.5, { seed: 2 + (seed % 5), shirt: '#2f6fd0', carry: 'bag' });
+    person(w - 0.16, c + 0.55, { seed: 4 + (seed % 3), shirt: '#d9542c', mirror: true });
+    person(A1 + 0.22, c + 0.3, { seed: 6, shirt: '#e8a22c', child: true });
+    if (lotDesign !== 1) prop(A1 + 0.16, A0 + 0.16, () => dio.bicycle(...at(A1 + 0.16, A0 + 0.16), '#2f6fd0'));
+  }
+
   // -------------------------------------------------------------------------
   // VOLUMEN: paredes
   // -------------------------------------------------------------------------
@@ -473,6 +510,25 @@ export function renderHouse(o) {
       const n = hash01(x, y, seed + 53);
       col = n < 0.06 ? rp.light : n > 0.96 ? shade(rp.mid, 0.9) : rp.mid;
     }
+    if (rich) {
+      const t = toneRamp(rp.mid);
+      if (texture === 'brick') {
+        const row = Math.floor(z / 1.6);
+        const b = (a + (row % 2) * 1.6 + 32) / 3.2;
+        const n = hash01(Math.floor(b), row, seed + 54);
+        col = z / 1.6 - row < 0.18 || b - Math.floor(b) < 0.09 ? t[3] : z / 1.6 - row > 0.75 ? mix(t[2], t[3], 0.4) : n < 0.25 ? mix(t[2], t[1], 0.6) : t[2];
+      } else if (texture === 'siding') {
+        const m = z / 2.4 - Math.floor(z / 2.4);
+        col = m < 0.16 ? t[1] : m > 0.82 ? t[3] : t[2];
+      } else if (texture === 'stucco') {
+        col = hash01(Math.floor(a * 1.4), Math.floor(z * 1.4), seed + 53) < 0.07 ? t[3] : t[2];
+      }
+      if (z < 2) return t[z > 1.4 ? 3 : 1];
+      if (z > wallH - 1) return t[4];
+      if (z > wallH - 3.5) col = mix(col, t[0], z > wallH - 2.2 ? 0.55 : 0.28); // sombra del alero
+      else if (z < 3.5) col = mix(col, t[0], 0.25);
+      return col;
+    }
     if (z < 2) col = rp.dark; // zócalo
     if (hd && z > wallH - 1 - 2 * pt && z <= wallH - 1) col = shade(rp.mid, 0.8); // sombra bajo la cornisa
     if (z > wallH - 1) col = rp.light; // cornisa
@@ -507,14 +563,19 @@ export function renderHouse(o) {
         const lit = !o.suspended && hash01(Math.floor(wn.a0), Math.floor(wn.z0), seed + 71) < (tier3 ? 0.95 : tier2 ? 0.75 : 0.5);
         const g = night ? glassNight(lit) : glassDay;
         let gc = z < (wn.z0 + wn.z1) / 2 ? g[1] : g[0];
+        if (rich) {
+          const t = toneRamp(g[1]);
+          const k = (z - wn.z0) / (wn.z1 - wn.z0);
+          gc = t[k > 0.66 ? 3 : k > 0.33 ? 2 : 1];
+        }
         if (!hd) {
-          if (!night && a < wn.a0 + 2 && z >= wn.z1 - 2) return hex('#ffffff'); // reflejo
+          if (!night && !rich && a < wn.a0 + 2 && z >= wn.z1 - 2) return hex('#ffffff'); // reflejo
           return gc;
         }
         if (uhd && z > wn.z0 + (wn.z1 - wn.z0) * 0.35 && (a < wn.a0 + ft + 0.9 || a >= wn.a1 - ft - 0.9)) {
           return hex(CURTAINS[Math.floor(hash01(Math.floor(wn.a0), Math.floor(wn.z0), seed + 74) * CURTAINS.length)]);
         }
-        if (!night && ((a - wn.a0) + (z - wn.z0)) % 4 < 1) gc = mix(gc, [255, 255, 255, 255], 0.55); // reflejo en diagonal
+        if (!night && !rich && ((a - wn.a0) + (z - wn.z0)) % 4 < 1) gc = mix(gc, [255, 255, 255, 255], 0.55); // reflejo en diagonal
         if (z >= wn.z1 - ft - pt || a < wn.a0 + ft + pt) gc = shade(gc, 0.8); // sombra interior
         return gc;
       }
@@ -582,7 +643,18 @@ export function renderHouse(o) {
     const base = roofRamp[kind];
     let col;
     let line;
-    if (hd) {
+    if (rich) {
+      // tejas redondeadas: sombra bajo cada una, brillo arriba y tono propio
+      const t = toneRamp(base);
+      const row = Math.floor(y / 6);
+      const xo = x + (row % 2) * 6;
+      const tx = ((xo % 12) + 12) % 12;
+      const ty = y - row * 6;
+      const curve = tx < 2 || tx > 9 ? 4 : 5;
+      line = ty >= curve;
+      const n = hash01(Math.floor(xo / 12), row, seed + 83);
+      col = line ? t[0] : tx === 0 ? t[1] : ty === 0 ? t[1] : ty === 1 && tx > 2 && tx < 7 ? t[3] : n < 0.22 ? mix(t[2], t[1], 0.6) : n > 0.86 ? mix(t[2], t[3], 0.6) : t[2];
+    } else if (hd) {
       const rh = 1.6 * S;
       const row = Math.floor(y / rh);
       const m = y - row * rh;
@@ -597,7 +669,11 @@ export function renderHouse(o) {
       col = line ? shade(base, 0.82) : ((x + Math.floor(y / 3) * 2) % 5 === 0 ? shade(base, 0.93) : base);
     }
     if (wear >= 50 && hash01(x, y, seed + 81) < (wear >= 75 ? 0.07 : 0.03)) col = roofRamp.shadow;
-    if (snowAt(x, y, 1.15, 7)) col = line ? SNOW.mid : SNOW.light;
+    if (rich) {
+      // nieve por tejas enteras, no píxel a píxel
+      const row = Math.floor(y / 6);
+      if (hash01(Math.floor((x + (row % 2) * 6) / 12), row, seed + 7) < look.snow * 1.15) col = line ? SNOW.mid : SNOW.light;
+    } else if (snowAt(x, y, 1.15, 7)) col = line ? SNOW.mid : SNOW.light;
     return col;
   };
   const roofZ = (u, v) => {
@@ -817,6 +893,17 @@ export function renderHouse(o) {
     };
     body.box(du - hs, du + hs, dv - hs, dv + hs, base, base + dh, rampL, { left: dormerGlass(false), right: dormerGlass(true), top: roofColor('light') });
     body.box(du - hs - 0.03, du + hs + 0.03, dv - hs - 0.03, dv + hs + 0.03, base + dh, base + dh + 1.5, roofRamp);
+  }
+
+  if (rich) {
+    const edge = (a, b) => {
+      const [x0, y0] = body.project(...a);
+      const [x1, y1] = body.project(...b);
+      body.line(x0, y0, x1, y1, hex('#22283a'));
+    };
+    edge([A1, A1, 0], [A1, A1, wallH]);
+    edge([A1, A1, 0], [A0, A1, 0]);
+    edge([A1, A1, 0], [A1, A0, 0]);
   }
 
   props.filter((p) => p.k >= centerKey).forEach((p) => p.draw());

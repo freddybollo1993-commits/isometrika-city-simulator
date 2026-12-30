@@ -219,9 +219,20 @@ export class Camera {
    * (1 píxel del dibujo = un número entero de píxeles de pantalla).
    */
 
+  /**
+   * Escalones de zoom según la densidad del lienzo, para que un píxel del dibujo ocupe un número
+   * entero de píxeles de pantalla también en móviles (densidad 2, 2,625, 3…).
+   */
+  zoomSteps() {
+    const { MIN_ZOOM, MAX_ZOOM, OVERVIEW_ZOOM, DEVICE_ZOOM_STEPS } = CONFIG.CANVAS;
+    const dpr = (this.canvas.clientWidth && this.canvas.width / this.canvas.clientWidth) || 1;
+    const sharp = DEVICE_ZOOM_STEPS.map((n) => n / dpr).filter((z) => z > OVERVIEW_ZOOM * 1.2 && z <= MAX_ZOOM);
+    return [Math.max(MIN_ZOOM, OVERVIEW_ZOOM), ...sharp];
+  }
+
   /** Escalón de zoom más cercano (en proporción, no en diferencia). */
   nearestStep(zoom) {
-    const steps = CONFIG.CANVAS.ZOOM_STEPS;
+    const steps = this.zoomSteps();
     return steps.reduce((best, s) => (Math.abs(Math.log(s / zoom)) < Math.abs(Math.log(best / zoom)) ? s : best), steps[0]);
   }
 
@@ -271,7 +282,7 @@ export class Camera {
 
   /** Botones de zoom: sube o baja un escalón desde el más cercano al zoom actual. */
   stepZoom(direction, screenX, screenY) {
-    const steps = CONFIG.CANVAS.ZOOM_STEPS;
+    const steps = this.zoomSteps();
     const current = steps.indexOf(this.nearestStep(this.zoom));
     // Si el zoom está entre escalones, el primer paso lleva al escalón en esa dirección
     const between = Math.abs(Math.log(steps[current] / this.zoom)) > 0.02;
@@ -317,7 +328,8 @@ export class Camera {
   /**
    * Actualiza el desplazamiento continuo por teclado y sacudida cada frame
    */
-  update() {
+  /** @param {number} [step] fotogramas de 60 Hz transcurridos desde la llamada anterior */
+  update(step = 1) {
     // 0. Zoom híbrido: avance suave hacia el escalón elegido
     if (this.zoomAnim) {
       const a = this.zoomAnim;
@@ -331,7 +343,7 @@ export class Camera {
     }
 
     // 1. Navegación fluida con flechas de dirección y teclas WASD
-    const speed = 14 / this.zoom;
+    const speed = (14 / this.zoom) * step;
 
     if (this.keys.ArrowUp || this.keys.KeyW) this.y += speed;
     if (this.keys.ArrowDown || this.keys.KeyS) this.y -= speed;
@@ -342,7 +354,7 @@ export class Camera {
     if (this.shakeIntensity > 0.3) {
       this.shakeOffsetX = (Math.random() - 0.5) * this.shakeIntensity * 2;
       this.shakeOffsetY = (Math.random() - 0.5) * this.shakeIntensity * 2;
-      this.shakeIntensity *= this.shakeDecay;
+      this.shakeIntensity *= this.shakeDecay ** step;
     } else {
       this.shakeOffsetX = 0;
       this.shakeOffsetY = 0;

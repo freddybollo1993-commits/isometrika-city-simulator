@@ -15,6 +15,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, LEAF_STOPS, lerpStops } from './lot-kit.js';
 
 export const AGRO_LOT_DESIGNS = ['Patio de grava', 'Báscula y camiones', 'Pacas de heno', 'Huerto'];
@@ -135,6 +136,10 @@ export function renderAgro(o) {
     top: (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : (x + y) % 3 === 0 ? ramp('#e4c76b').dark : ramp('#e4c76b').light),
   }));
   const truck = (f, l, cab, load) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: load === 'grain' ? 'grain' : 'truck', dir: front === 'u' ? 0 : 1, color: cab, night: o.night, lights: false, snow: look.snow > 0.4, scale: 0.88 });
+      return;
+    }
     const c = ramp(cab);
     box(f - 0.4, f + 0.12, l - 0.16, l + 0.16, 0.8, 5, ramp(load === 'grain' ? '#9ca3af' : '#f1f5f9'), {
       top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : load === 'grain' ? ramp('#e4c76b').mid : WHITE.light),
@@ -143,6 +148,10 @@ export function renderAgro(o) {
     box(f - 0.36, f + 0.3, l - 0.14, l + 0.14, 0, 0.9, ramp('#1f2937'));
   });
   const tractor = (f, l) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'tractortrailer', load: 'crates', dir: front === 'u' ? 0 : 1, color: '#16a34a', night: o.night, lights: false, snow: look.snow > 0.4, scale: 0.9 });
+      return;
+    }
     box(f - 0.12, f + 0.12, l - 0.1, l + 0.1, 1, 4, ramp('#16a34a'), { top: () => ramp('#16a34a').light });
     box(f - 0.1, f + 0.02, l - 0.08, l + 0.08, 4, 7, ramp('#16a34a'), { top: () => WHITE.light });
     const [x, y] = at(f - 0.08, l + 0.1);

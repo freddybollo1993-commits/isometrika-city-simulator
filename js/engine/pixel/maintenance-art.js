@@ -18,6 +18,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
 
 export const MAINTENANCE_LOT_DESIGNS = ['Materiales', 'Aparcamiento', 'Jardín', 'Contenedor'];
@@ -295,6 +296,12 @@ export function renderMaintenance(o) {
   const plough = (bx) => { if (winter) bx(0.3, 0.36, -0.16, 0.16, 0.3, 2.4, ORANGE, { top: () => ORANGE.light }); };
   const van = (f, l, alongL, color, opts = {}) => vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
     const c = ramp(color);
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'van', dir: (front === 'u') !== alongL ? 0 : 1, color: color, night: o.night, lights: on, snow: look.snow > 0.4, scale: 0.92 });
+      if (opts.plough) plough(bx);
+      beacon(P(0.06, 0, 7.4));
+      return;
+    }
     bx(-0.22, 0.22, -0.11, 0.11, 0, 1, TIRE, { top: () => TIRE.mid });
     const sideFn = (dk) => (u, v, z) => {
       const a = along(u, v);
@@ -315,6 +322,26 @@ export function renderMaintenance(o) {
   /** Camión: plataforma con carga, cesta elevadora, caja de herramientas o cisterna. */
   const truck = (f, l, alongL, color, bed, opts = {}) => vehicle(f, l, alongL, ({ bx, P, along, faces }) => {
     const c = ramp(color);
+    /** Cesta plegada, quitanieves y baliza: van encima de cualquier camión. */
+    const gear = (deck, roof) => {
+      if (opts.plough) plough(bx);
+      if (bed === 'bucket') {
+        // pluma plegada y cesta sobre la cabina
+        const p0 = P(-0.28, 0, deck);
+        const p1 = P(0.16, 0, roof + 1.7);
+        body.line(p0[0], p0[1], p1[0], p1[1], STEEL.light);
+        body.line(p0[0], p0[1] + 1, p1[0], p1[1] + 1, STEEL.mid);
+        bx(0.16, 0.3, -0.08, 0.08, roof + 0.7, roof + 2.9, ramp('#facc15'), { top: roofTop(ramp('#facc15')) });
+      }
+      beacon(P(0.2, 0, roof));
+    };
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: bed === 'tank' ? 'tanker' : 'dropside', dir: (front === 'u') !== alongL ? 0 : 1, color, night: o.night, lights: on, snow: look.snow > 0.4, scale: 0.8 });
+      if (bed === 'pipes') bx(-0.3, 0.06, -0.09, 0.09, 2.4, 4.4, STEEL, { top: (u, v) => (((along(u, v) * 16 + 32) % 2) < 0.3 ? STEEL.mid : STEEL.light) });
+      if (bed === 'tools') bx(-0.28, -0.1, -0.09, 0.09, 2.4, 4.4, ORANGE, { top: roofTop(ORANGE) });
+      gear(2.8, 6.2);
+      return;
+    }
     bx(-0.32, 0.3, -0.12, 0.12, 0, 1.2, TIRE, { top: () => TIRE.mid });
     const tires = (fn) => (dk) => (u, v, z) => {
       const a = along(u, v);
@@ -337,16 +364,7 @@ export function renderMaintenance(o) {
       tires((dk, u, v, z) => (z > 3.6 && z < 5 && along(u, v) > 0.12 ? vg[dk ? 1 : 0] : z > 2.6 && z < 3.1 ? hex(st.stripe) : dk ? c.dark : c.mid)),
       roofTop(c),
     ));
-    if (opts.plough) plough(bx);
-    if (bed === 'bucket') {
-      // pluma plegada y cesta sobre la cabina
-      const p0 = P(-0.28, 0, 3.2);
-      const p1 = P(0.16, 0, 7.6);
-      body.line(p0[0], p0[1], p1[0], p1[1], STEEL.light);
-      body.line(p0[0], p0[1] + 1, p1[0], p1[1] + 1, STEEL.mid);
-      bx(0.16, 0.3, -0.08, 0.08, 6.6, 8.8, ramp('#facc15'), { top: roofTop(ramp('#facc15')) });
-    }
-    beacon(P(0.2, 0, 5.9));
+    gear(3.2, 5.9);
   });
   const miniExcavator = (f, l) => prop(f, l, () => {
     const y = ramp('#eab308');

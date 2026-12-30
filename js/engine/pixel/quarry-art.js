@@ -15,6 +15,8 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
+import { drawWildTree } from './trees-hd.js';
 import { createLotKit, WOOD, PAVE, SNOW, STEEL } from './lot-kit.js';
 
 export const QUARRY_LOT_DESIGNS = ['Pinos', 'Báscula', 'Acopios', 'Combustible'];
@@ -206,6 +208,11 @@ export function renderQuarry(o) {
   });
   const pine = (f, l, h = 14) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (body.S >= 4) {
+      const own = seed + Math.round(f * 977) + Math.round(l * 1954);
+      drawWildTree(ground, body, x, y, 1, (own % 2) * 977 + (own % 900), look, (h + 1) / 20);
+      return;
+    }
     body.rect(x, y - 3, 1, 3, WOOD.dark);
     const green = ramp('#2f6b45');
     for (let i = 0; i < 3; i++) {
@@ -222,7 +229,13 @@ export function renderQuarry(o) {
     }
   });
   /** Excavadora de cadenas; (df, dl) es hacia dónde mira la pluma. */
+  const parked = (f, l, z, type, dir, color, load) => stampCar(body, ...kit.uv(f, l), { type, dir, color, load, night, lights: false, snow: look.snow > 0.4 }, z);
   const excavator = (f, l, z, df, dl) => prop(f, l, () => {
+    if (body.S >= 2) {
+      const alongU = (df !== 0) === (front === 'u');
+      parked(f, l, z, 'excavator', (alongU ? 0 : 1) + (df + dl < 0 ? 2 : 0), tier3 ? '#22a35a' : '#eab308');
+      return;
+    }
     const tr = ramp('#2b333d');
     const boom = () => {
       const p0 = at(f + df * 0.08, l + dl * 0.08, z + 4.6);
@@ -250,6 +263,10 @@ export function renderQuarry(o) {
   });
   /** Volquete o camión de troncos; la cabina va hacia el espectador. */
   const truck = (f, l, z, color, alongL, load = 'gravel') => prop(f, l, () => {
+    if (body.S >= 2) {
+      parked(f, l, z, load === 'logs' ? 'logtruck' : 'dumper', alongL === (front === 'u') ? 1 : 0, color, load === 'gravel' && kind === 2 ? 'sand' : load);
+      return;
+    }
     const c = ramp(color);
     const tire = ramp('#1f2937');
     const bx = (a0, a1, b0, b1, z0, z1, rp, fns) => (alongL

@@ -42,6 +42,9 @@ export class DisasterSystem {
       return;
     }
 
+    // Con la gran crisis en marcha no empiezan catástrofes nuevas
+    if (simState.calm) return;
+
     // 3. CÁLCULO DE PERIODICIDAD ESCALADA:
     // A mayor progreso urbano (población, edificaciones) y mayor nivel científico,
     // mayor es la periodicidad (menor el tiempo entre eventos).

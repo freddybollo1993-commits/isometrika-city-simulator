@@ -30,7 +30,7 @@ export function seedRandom(seed = 12345) {
   };
 }
 
-export function createCity({ seed = 12345, disasters = false, threats = false } = {}) {
+export function createCity({ seed = 12345, disasters = false, threats = false, crisis = false } = {}) {
   seedRandom(seed);
   const grid = new Grid();
   const corporations = new CorporationsManager();
@@ -42,6 +42,7 @@ export function createCity({ seed = 12345, disasters = false, threats = false } 
   grid.simulation = sim;
   // Las criaturas solo aparecen si la prueba las pide (las pruebas de economía miden la ciudad sin ellas)
   sim.threats.enabled = threats;
+  sim.crisis.enabled = crisis; // igual la gran crisis: solo en sus pruebas
   sim.isPaused = false;
   sim.speed = 1;
 

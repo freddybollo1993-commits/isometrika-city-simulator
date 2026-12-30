@@ -9,6 +9,9 @@ import { seasonLook, seasonPhase } from '../../game/calendar.js';
 import { hash01 } from './pixel-canvas.js';
 import { renderHouse } from './house-art.js';
 import { renderShop } from './shop-art.js';
+import { plot } from './ground-hd.js';
+import { streetLife } from './rich-kit.js';
+import { relight } from './light-kit.js';
 import { renderSupermarket } from './super-art.js';
 import { renderMarket } from './market-art.js';
 import { renderStall } from './stall-art.js';
@@ -46,7 +49,9 @@ export const PIXEL_ART_IDS = new Set(['residential_tiny', 'residential_low', 'co
   'utility_power_solar', 'utility_power_plant', 'utility_water_tower', 'utility_water_plant', 'road']);
 
 export const DETAIL_LEVELS = [1, 2, 4]; // Estándar (1/32 de casilla), Alto (1/64) y Ultra (1/128)
-export const defaultDetail = () => ((navigator.hardwareConcurrency || 4) >= 8 ? 2 : 1);
+// Tope por defecto: Ultra. La densidad real sigue al zoom y solo se usa en lo que está a la vista;
+// si el equipo no puede, el motor baja el tope y avisa.
+export const defaultDetail = () => 4;
 
 export const isPixelBuilding = (building, def) => !!def && PIXEL_ART_IDS.has(def.id); // también en obras (site-art.js)
 
@@ -93,11 +98,11 @@ export function pixelKey(building, seasonKey, S) {
 }
 
 /**
- * Densidad de detalle que la pantalla puede mostrar con este zoom (un píxel de arte ≥ 1,5 píxeles
- * del dispositivo), sin pasar del tope elegido.
+ * Densidad de detalle que la pantalla puede mostrar con este zoom (un píxel de arte ≥ 1 píxel del
+ * dispositivo), sin pasar del tope elegido.
  */
 export function detailFor(zoom, dpr, max) {
-  const px = (zoom * dpr) / 1.5;
+  const px = zoom * dpr + 0.01;
   return Math.min(max, px >= 4 ? 4 : px >= 2 ? 2 : 1);
 }
 
@@ -141,6 +146,8 @@ export function pixelJob(building, def, dayProgress, look, S) {
   const design = designOf(def, variant);
   const common = {
     S,
+    gx: building.gx || 0, // posición en el mapa: el césped de la parcela continúa el del terreno
+    gy: building.gy || 0,
     lot: lotOf(building),
     level,
     rotation: building.rotation || 0,
@@ -237,12 +244,26 @@ export function pixelJob(building, def, dayProgress, look, S) {
 
 /** Dibuja un trabajo y le aplica los daños del edificio (las carreteras y las obras no los llevan). */
 export function renderPixelJob(job) {
-  const out = drawJob(job);
+  plot.gx = job.params.gx || 0;
+  plot.gy = job.params.gy || 0;
+  const out = withDamage(job);
+  // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
+  return CALM.has(job.kind) ? out : streetLife(out, job.params);
+}
+
+const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry']);
+
+/** Suelos y obras: sin el paso de luz de los edificios (la obra ya envuelve a uno iluminado). */
+const UNLIT = new Set(['road', 'site', 'wildtree', 'lamp', 'zone']);
+
+function withDamage(job) {
+  const out = drawArt(job);
   const p = job.params || {};
+  if (out.S >= 4 && !UNLIT.has(job.kind)) relight(out, p);
   return job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt) ? applyDamage(out, p) : out;
 }
 
-function drawJob(job) {
+function drawArt(job) {
   if (job.kind === 'super') return renderSupermarket(job.params);
   if (job.kind === 'market') return renderMarket(job.params);
   if (job.kind === 'stall') return renderStall(job.params);
@@ -281,4 +302,13 @@ function drawJob(job) {
   if (job.kind === 'watertower') return renderWaterTower(job.params);
   if (job.kind === 'waterplant') return renderWaterPlant(job.params);
   return job.kind === 'shop' ? renderShop(job.params) : renderHouse(job.params);
+}
+
+/** Velo de color sobre la ciudad según la hora: atardecer dorado, noche azul y un amanecer corto. */
+export function skyTint(dayProgress) {
+  if (!(dayProgress > 0)) return null;
+  if (dayProgress < 0.06) return { color: 0x14204f, alpha: 0.3 * (1 - dayProgress / 0.06) };
+  if (dayProgress < 0.65) return null;
+  if (dayProgress < 0.8) return { color: 0xf97316, alpha: Math.sin(((dayProgress - 0.65) / 0.15) * Math.PI) * 0.12 };
+  return { color: 0x14204f, alpha: 0.3 * Math.min(1, (dayProgress - 0.8) / 0.08) };
 }

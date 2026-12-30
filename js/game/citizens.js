@@ -306,7 +306,7 @@ export class CitizenManager {
 
           // Escalado Dinámico de Personal Público según Carga Poblacional Real:
           // Un pueblo de 40-50 hab no debe pagar la nómina médica o docente de una metrópolis de 200 hab
-          const curPop = this.citizens.length || 0;
+          const curPop = this.citizens.size;
           if (def.id === 'service_hospital') {
             jobsCount = curPop < 50 ? 1 : curPop < 90 ? Math.min(2, jobsCount) : jobsCount;
           } else if (def.id === 'service_school') {

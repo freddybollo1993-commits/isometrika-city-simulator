@@ -110,6 +110,22 @@ export function renderTower(o) {
       for (let l = T.L0 + 0.2; l < T.L1 - 0.05; l += 0.4) box(T.F1, T.F1 + 0.05, l - 0.03, l + 0.03, floorH, T.h, pl, { top: roofTop(pl) });
       for (let f = T.F0 + 0.2; f < T.F1 - 0.05; f += 0.4) box(f - 0.03, f + 0.03, T.L1, T.L1 + 0.05, floorH, T.h, pl, { top: roofTop(pl) });
     }
+    // balcones alternos con barandilla de vidrio en la torre de hormigón
+    if (st.pilasters) {
+      const slab = ramp('#f1f5f9');
+      const glass = ramp('#8ec3e6');
+      for (let k = 1; k < floors; k++) {
+        const z = k * floorH;
+        for (let n = k % 2; n < 3; n += 2) {
+          const l = T.L0 + 0.26 + n * 0.4;
+          box(T.F1, T.F1 + 0.14, l, l + 0.28, z, z + 0.7, slab, { top: roofTop(slab) });
+          box(T.F1 + 0.12, T.F1 + 0.14, l, l + 0.28, z + 0.7, z + 2.2, glass, { top: () => slab.light });
+          const f = T.F0 + 0.26 + n * 0.4;
+          box(f, f + 0.28, T.L1, T.L1 + 0.14, z, z + 0.7, slab, { top: roofTop(slab) });
+          box(f, f + 0.28, T.L1 + 0.12, T.L1 + 0.14, z + 0.7, z + 2.2, glass, { top: () => slab.light });
+        }
+      }
+    }
     // marquesina del vestíbulo
     box(T.F1, T.F1 + 0.3, 1.5, 2.1, 4.2, 4.8, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
     if (st.awning) {
@@ -130,6 +146,16 @@ export function renderTower(o) {
       for (const [f, l] of [[2.3, 1.3], [2.3, 2.3], [2.0, 2.4]]) pk.planter(f, l, 0.1, 0.1, 1);
     }
     if (st.crown === 'garden') {
+      if (!tier3) {
+        // césped de azotea con camino, pérgola y antena
+        const lawn = ramp('#6fae5a');
+        box(1.5, 2.45, 1.1, 2.45, z, z + 0.5, lawn, { top: (u, v, zz, x, y) => (c.look.snow > 0.3 ? SNOW.light : (lOf(u, v) - 1.75 > 0 && lOf(u, v) - 1.75 < 0.12 ? hex('#d6d0c4') : hash01(x, y, c.seed + 90) < 0.2 ? lawn.light : lawn.mid)) });
+        for (const [f, l] of [[1.1, 1.15], [1.1, 1.55]]) ck.hvac(f, l, z, 0.11);
+        const [ax, ay] = at(1.15, 1.9, z);
+        body.rect(ax, ay - 9, 1, 9, STEEL.dark);
+        body.rect(ax - 2, ay - 9, 5, 1, STEEL.mid);
+        body.rect(ax - 1, ay - 7, 3, 1, STEEL.mid);
+      }
       box(1.05, 1.45, 2.05, 2.45, z, z + 4, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
       if (!tier3) for (const [f, l] of [[1.6, 1.3], [2.1, 1.3], [2.1, 1.9], [1.6, 1.9]]) pk.planter(f, l, 0.15, 0.15, 3);
     } else if (st.crown === 'tank') {

@@ -69,7 +69,7 @@ export function renderBoulevard(o) {
   const ground = new PixelCanvas(W, H, ox, oy, S);
   const body = new PixelCanvas(W, H, ox, oy, S);
   const emitters = [];
-  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended });
+  const kit = createLotKit({ ground, body, front, seed, look, night, suspended: o.suspended, closed: o.closed });
   const { sv, at, snowAt, pave, fl, box, frontBox, lightPool, prop } = kit;
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
@@ -122,7 +122,9 @@ export function renderBoulevard(o) {
       box(cf - 0.04, cf + 0.04, cl - 0.04, cl + 0.04, z0, z0 + 2, WOOD);
       box(cf - 0.045, cf - 0.03, cl - 0.04, cl + 0.04, z0 + 2, z0 + 4, WOOD);
     };
+    // una silla mira a la calle y la otra a la fachada
     chair(f - 0.13, l);
+    const seated = kit.guest(f - 0.13, l, z0, { sit: true, mirror: front === 'v' }, 0.72);
     box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, z0 + 3, z0 + 3.8, kind === 1 ? WOOD : WHITE, { top: (u, v, z, x, y) => (snowAt(x, y, 0.9) ? SNOW.light : (kind === 1 ? WOOD.light : WHITE.light)) });
     const [x, y] = at(f, l, z0);
     body.rect(x, y - 3, 1, 3, STEEL.dark);
@@ -131,7 +133,12 @@ export function renderBoulevard(o) {
       body.set(cx, cy - 1, hex('#fde047'));
       if (z0 === 0) lightPool(f, l, 6, 0.3);
     }
+    if (uhd && seated) {
+      const [px, py] = at(f, l, z0 + 3.8);
+      body.rect(px - 1, py - 1, 1.5, 1, WHITE.light); // taza y plato
+    }
     chair(f + 0.13, l);
+    kit.guest(f + 0.13, l, z0, { sit: true, back: true }, 0.6);
     if (umbrella) parasol(f, l, z0 + 11);
   });
   const heater = (f, l) => prop(f, l, () => {
@@ -349,15 +356,16 @@ export function renderBoulevard(o) {
   // Rótulo sobre la puerta (con el nombre en Ultra) y rótulo de bandera en el nivel 3
   const sz0 = 13;
   const sz1 = 15.5;
-  frontBox(F1 - 0.01, F1 + 0.04, lat(aDoor + 3.4), lat(aDoor - 3.4), sz0, sz1, awn, {
+  const signHalf = Math.max(3.4, textWidth(NAMES[kind], 0.38) / 2 + 1); // el nombre cabe entero
+  frontBox(F1 - 0.01, F1 + 0.04, lat(aDoor + signHalf), lat(aDoor - signHalf), sz0, sz1, awn, {
     front: (u, v, z) => {
-      const a = aF(u, v) - (aDoor - 3.4);
+      const a = aF(u, v) - (aDoor - signHalf);
       const zt = sz1 - z;
       const on = night && lit;
-      if (a < 0.5 || a >= 6.3 || zt < 0.4 || z < sz0 + 0.4) return WOOD.dark;
+      if (a < 0.5 || a >= signHalf * 2 - 0.5 || zt < 0.4 || z < sz0 + 0.4) return WOOD.dark;
       const name = NAMES[kind];
       const cell = 0.38;
-      if (uhd && textHit(name, a, zt - 0.3, 3.4 - textWidth(name, cell) / 2, cell)) return on ? hex('#fff7d6') : WHITE.light;
+      if (uhd && textHit(name, a, zt - 0.3, signHalf - textWidth(name, cell) / 2, cell)) return on ? hex('#fff7d6') : WHITE.light;
       return on ? shade(awn.mid, 1.25) : awn.mid;
     },
     side: () => WOOD.dark,

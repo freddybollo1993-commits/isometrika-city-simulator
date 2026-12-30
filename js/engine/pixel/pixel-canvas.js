@@ -135,10 +135,21 @@ export class PixelCanvas {
     this.data = new Uint8ClampedArray(this.pw * this.ph * 4);
   }
 
+  /**
+   * Apunta, para cada píxel de una cara, su punto (u, v, z) y qué cara es, y los volúmenes que dan
+   * sombra: lo usa el paso de luz de Ultra (light-kit.js). Caras: 1 v constante, 2 u constante,
+   * 3 horizontal, 4 inclinada; +10 si es de una pieza pequeña.
+   */
+  track() {
+    this.geo = new Float32Array(this.pw * this.ph * 4);
+    this.casters = [];
+  }
+
   /** Píxel real (sin escalar). */
   setPhys(px, py, c) {
     if (px < 0 || py < 0 || px >= this.pw || py >= this.ph) return;
     const i = (py * this.pw + px) * 4;
+    if (this.geo) this.geo[i + 3] = 0;
     this.data[i] = c[0];
     this.data[i + 1] = c[1];
     this.data[i + 2] = c[2];
@@ -235,6 +246,14 @@ export class PixelCanvas {
       x0 = Math.min(x0, x); x1 = Math.max(x1, x);
       y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
+    const { geo } = this;
+    let kind = 0;
+    if (geo) {
+      const span = (k) => Math.max(...verts.map((p) => p[k])) - Math.min(...verts.map((p) => p[k]));
+      const [du, dv, dz] = [span(0), span(1), span(2)];
+      kind = du < 1e-6 ? 2 : dv < 1e-6 ? 1 : dz < 1e-6 ? 3 : 4;
+      if (kind < 3 ? dz < 9 || du + dv < 0.4 : du < 0.4 || dv < 0.4) kind += 10;
+    }
     for (let py = y0 * S; py < y1 * S; py++) {
       for (let px = x0 * S; px < x1 * S; px++) {
         const cx = (px + 0.5) / S;
@@ -242,7 +261,15 @@ export class PixelCanvas {
         if (!pointInPolygon(cx, cy, pts)) continue;
         const p = inv(cx, cy);
         const c = fn(p.u, p.v, p.z, px, py);
-        if (c) this.setPhys(px, py, c);
+        if (!c) continue;
+        this.setPhys(px, py, c);
+        if (geo && px >= 0 && py >= 0 && px < this.pw && py < this.ph) {
+          const i = (py * this.pw + px) * 4;
+          geo[i] = p.u;
+          geo[i + 1] = p.v;
+          geo[i + 2] = p.z;
+          geo[i + 3] = kind;
+        }
       }
     }
   }
@@ -257,6 +284,8 @@ export class PixelCanvas {
    * `rp` es la rampa de color; `fns` permite sustituir el sombreado de {top, left, right}.
    */
   box(u0, u1, v0, v1, z0, z1, rp, fns = {}) {
+    if (this.casters) this.casters.push([u0, u1, v0, v1, z0, z1]);
+    if (this.finish) fns = this.finish(u0, u1, v0, v1, z0, z1, rp, fns); // acabado Ultra
     this.surface([[u0, v1, z0], [u1, v1, z0], [u1, v1, z1], [u0, v1, z1]], fns.left || (() => rp.mid));
     this.surface([[u1, v1, z0], [u1, v0, z0], [u1, v0, z1], [u1, v1, z1]], fns.right || (() => rp.dark));
     this.surface([[u0, v0, z1], [u1, v0, z1], [u1, v1, z1], [u0, v1, z1]], fns.top || (() => rp.light));

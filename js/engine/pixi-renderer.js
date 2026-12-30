@@ -13,17 +13,22 @@
 
 import { Application, Container, Sprite, Texture, Graphics, Batcher } from '../vendor/pixi.min.mjs';
 import { CONFIG, variantAt } from '../game/config.js';
-import { PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
-import { agentKey, renderAgent } from './pixel/vehicle-art.js';
+import { TerrainHD } from './terrain-hd.js';
+import { AmbientLife } from './ambient-life.js';
+import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
 import { recordError, markGpuFailed, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
 import { IsoMath } from './iso.js';
-import { drawThreatsPixi } from './threat-markers.js';
+import { landingZone } from './threat-markers.js';
+import { CreatureActors, creatureJobs } from './creatures.js';
+import { renderCreature } from './pixel/creature-model.js';
+import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Renderer } from './renderer.js';
-import { computeFades, gatherOcclusion, occlusionEnabled, FADE } from './occlusion.js';
+import { placementFades, showsGhost, FADE } from './occlusion.js';
 
 const BAKE_SCALE = 1.5; // Resolución de las imágenes horneadas (nitidez al hacer zoom)
 // Modo seguro (motor «WebGL 2 seguro»): en algunas GPU Adreno el sombreador de lotes con 16 texturas y
@@ -37,7 +42,9 @@ const MAX_TEXTURES = 360; // Tope de imágenes de edificios en memoria de vídeo
 const MAX_PARTICLES = 160;
 const BAKE_MS = 8; // Tiempo máximo de horneado en un fotograma de sincronización (siempre se permite uno)
 const CACHE_MB = { 1: 48, 2: 128, 4: 192 }; // Memoria de vídeo para imágenes de edificios según el detalle gráfico
+const CREATURE_MB = { 1: 12, 2: 24, 4: 64 }; // memoria de vídeo para los fotogramas de las criaturas
 const MAX_JOBS = 8; // Horneados simultáneos en los trabajadores
+const MAX_CREATURE_JOBS = 3; // de ellos, cuántos pueden ser fotogramas de criaturas
 const BAKE_TIMEOUT = 15000; // Un trabajador que tarda más se da por colgado y se reinicia
 
 // Edificios con arte en pixel art (dos capas: suelo y volumen); el resto sigue con el dibujo procedural
@@ -54,6 +61,7 @@ export class PixiRenderer {
     this.safe = engine === 'webgl2-safe';
     this.ready = false;
     this.animationTick = 0;
+    this.frameScale = 1; // fotogramas de 60 Hz por fotograma dibujado
     this.frame = 0;
 
     // Pintor Canvas 2D reutilizado para hornear (no dibuja en pantalla)
@@ -66,6 +74,8 @@ export class PixiRenderer {
     this.bakeDeadline = 0;
     this.detailMax = defaultDetail(); // detalle elegido por el jugador (tope)
     this.detailS = 1; // densidad en uso: sigue al zoom sin pasar del tope
+    this.terrainHD = new TerrainHD();
+    this.view = null; // zona del mapa a la vista (con margen): solo ella usa la densidad alta
     this.detailPending = 1;
     this.detailVotes = 0;
     this.lastRender = 0;
@@ -142,14 +152,26 @@ export class PixiRenderer {
     this.ghostSprite.alpha = 0.55;
     this.ghostLayer.addChild(this.ghostGraphics, this.ghostSprite);
     this.particleLayer = new Container();
+    this.ambientLayer = new Container();
+    this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture });
     this.floodLayer = new Container(); // agua turbia de las inundaciones
     this.fxLayer = new Container(); // llamas de los incendios
+    this.hazardLayer = new Container(); // lodo de las zonas contaminadas, sobre el suelo y bajo los edificios
+    this.zoneMark = new Graphics(); // tramo de costa amenazado, bajo los diques
+    this.hazardLayer.addChild(this.zoneMark);
+    this.oozeSprites = [];
+    this.fenceSprites = []; // vallas y diques: en objectLayer, ordenados con los edificios
+    this.pieceTex = new Map();
+    this.creatures = new CreatureActors();
+    this.creatureSprites = new Map();
+    this.creatureCache = new Map(); // de la más antigua a la más reciente
+    this.creatureBytes = 0;
     this.floodSprites = [];
     this.fireSprites = [];
     this.agentSprites = []; // coches y peatones: van en objectLayer, ordenados con los edificios
     this.agentCache = new Map(); // clave de figura → { texture, ox, oy, S }
-    this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.objectLayer, this.floodLayer, this.fxLayer,
-      this.effectLayer, this.ghostLayer, this.particleLayer);
+    this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.hazardLayer, this.objectLayer, this.floodLayer, this.fxLayer,
+      this.effectLayer, this.ghostLayer, this.particleLayer, this.ambientLayer);
     this.screenFx = new Graphics();
     this.app.stage.addChild(this.world, this.screenFx);
 
@@ -256,6 +278,7 @@ export class PixiRenderer {
   // ---------------------------------------------------------------------------
 
   _showTerrain({ img, d }) {
+    this.terrainHD.reset(this.terrainLayer, d, this.qLook); // antes de vaciar la capa
     this.terrainLayer.removeChildren().forEach((c) => c.destroy({ texture: true, textureSource: true }));
     // franjas de ≤ 2048 px: algunas GPU de móvil no toleran subir una textura mayor
     const full = new ImageData(img.data, img.w, img.h);
@@ -344,7 +367,7 @@ export class PixiRenderer {
   }
 
   /** Entrada de caché a partir de las tres capas ya dibujadas (lienzos). */
-  _makePixelEntry(layers, ox, oy, S, emitters) {
+  _makePixelEntry(layers, ox, oy, S, emitters, glints = []) {
     const tex = (src) => {
       const t = Texture.from(src);
       t.source.scaleMode = 'nearest'; // píxeles nítidos
@@ -360,6 +383,7 @@ export class PixiRenderer {
       S,
       pixel: true,
       emitters: emitters.map((e) => ({ x: e.x, y: e.y, color: '120, 113, 108', size: 1.6 })),
+      glints: glints || [],
       lastUsed: this.frame,
     };
   }
@@ -369,7 +393,7 @@ export class PixiRenderer {
     const out = renderPixelJob(this._pixelJob(building, def, dayProgress));
     return this._makePixelEntry(
       { body: out.body.toCanvas(), ground: out.ground.toCanvas(), comp: out.comp.toCanvas() },
-      out.ox, out.oy, out.S, out.emitters,
+      out.ox, out.oy, out.S, out.emitters, out.glints,
     );
   }
 
@@ -453,7 +477,15 @@ export class PixiRenderer {
       c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(l.buf), l.w, l.h), 0, 0);
       return c;
     };
-    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters);
+    if (msg.agent) {
+      const texture = Texture.from(toCanvas(msg.agent));
+      texture.source.scaleMode = 'nearest';
+      const e = { texture, ox: msg.ox, oy: msg.oy, S: msg.S };
+      if (sig.startsWith('k|')) this._keepCreature(sig, e);
+      else this.agentCache.set(sig, e);
+      return;
+    }
+    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints);
     entry.bytes = this._entryBytes(entry);
     this.cacheBytes += entry.bytes;
     this.textureCache.set(sig, entry);
@@ -585,6 +617,45 @@ export class PixiRenderer {
     return { sig, entry };
   }
 
+  /**
+   * Dos copias de un árbol con la copa inclinada a cada lado. Cada fila se desplaza según su altura,
+   * así el pie no se mueve y los píxeles siguen nítidos.
+   */
+  _swayFrames(entry) {
+    const src = entry.texture.source.resource;
+    const base = Math.min(src.height, Math.round((8 - entry.offY) * entry.S));
+    const amp = Math.max(1, Math.round(entry.S * 0.75));
+    return [1, -1].map((side) => {
+      const c = document.createElement('canvas');
+      c.width = src.width;
+      c.height = src.height;
+      const ctx = c.getContext('2d');
+      for (let y = 0; y < src.height; y++) {
+        const dx = side * Math.round(amp * Math.max(0, (base - y) / base) ** 1.3);
+        ctx.drawImage(src, 0, y, src.width, 1, dx, y, src.width, 1);
+      }
+      const t = Texture.from(c);
+      t.source.scaleMode = 'nearest';
+      return t;
+    });
+  }
+
+  /** Brisa: los árboles a la vista se mecen, cada uno a su ritmo. */
+  _swayTrees(camera) {
+    if (camera.zoom < 1) return; // de lejos no se aprecia
+    const step = Math.floor(performance.now() / 420);
+    for (const [key, obj] of this.objects) {
+      if (key[0] !== 't' || !obj.entry || !obj.entry.pixel) continue;
+      const [gx, gy] = key.slice(1).split(',').map(Number);
+      if (!this._inView(gx, gy)) continue;
+      const entry = obj.entry;
+      if (!entry.sway) entry.sway = this._swayFrames(entry);
+      const phase = (step + gx * 3 + gy * 5) % 6;
+      const texture = phase === 1 ? entry.sway[0] : phase === 4 ? entry.sway[1] : entry.texture;
+      if (obj.sprite.texture !== texture) obj.sprite.texture = texture;
+    }
+  }
+
   /** Bytes de vídeo de las texturas de una entrada. */
   _entryBytes(entry) {
     let n = 0;
@@ -608,6 +679,7 @@ export class PixiRenderer {
       if (entry.texture !== Texture.EMPTY) entry.texture.destroy(true);
       if (entry.lotTexture) entry.lotTexture.destroy(true);
       if (entry.combinedTexture) entry.combinedTexture.destroy(true);
+      if (entry.sway) entry.sway.forEach((t) => t.destroy(true));
       this.cacheBytes -= entry.bytes || 0;
       this.textureCache.delete(sig);
       n--;
@@ -652,6 +724,22 @@ export class PixiRenderer {
   // Sincronización con la cuadrícula
   // ---------------------------------------------------------------------------
 
+  /** ¿La casilla cae en pantalla o cerca? El margen cubre edificios altos y el arrastre. */
+  _inView(gx, gy) {
+    const v = this.view;
+    if (!v) return true;
+    const { x, y } = IsoMath.gridToIso(gx, gy);
+    return x > v.x0 && x < v.x1 && y > v.y0 && y < v.y1;
+  }
+
+  _updateView(camera) {
+    const { width, height } = this.app.screen;
+    const z = camera.zoom;
+    const x0 = -camera.x / z;
+    const y0 = -camera.y / z;
+    this.view = { x0: x0 - 128, x1: x0 + width / z + 128, y0: y0 - 64, y1: y0 + height / z + 192 };
+  }
+
   _syncObjects(grid, dayProgress) {
     const sim = window.gameInstance ? window.gameInstance.simulation : null;
     const seen = new Set();
@@ -660,9 +748,12 @@ export class PixiRenderer {
     const fire = [];
     const sites = []; // obras en curso (barra de avance por fotograma)
 
+    const zoomS = this.detailS;
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
         const tile = grid.tiles[gy][gx];
+        // Fuera de la vista se hornea en densidad 1: así Ultra no llena la memoria de vídeo
+        this.detailS = this._inView(gx, gy) ? zoomS : 1;
         if (tile.flooded) flooded.push(tile);
         if (tile.onFire) fire.push(tile);
 
@@ -740,6 +831,8 @@ export class PixiRenderer {
       }
     }
 
+    this.detailS = zoomS;
+
     for (const [key, obj] of this.objects) {
       if (!seen.has(key)) {
         obj.sprite.destroy();
@@ -754,16 +847,12 @@ export class PixiRenderer {
   }
 
   // ---------------------------------------------------------------------------
-  // Transparencia de los edificios que tapan (ver occlusion.js)
+  // Transparencia de los edificios que tapan la obra que se coloca (ver occlusion.js)
   // ---------------------------------------------------------------------------
 
-  _updateFadeTargets(grid) {
-    let fades = null;
-    if (occlusionEnabled()) {
-      const { buildings, targets } = gatherOcclusion(grid, window.gameInstance);
-      fades = computeFades(buildings, targets);
-    }
-    for (const [key, obj] of this.objects) obj.fadeTarget = fades && fades.has(key) ? FADE.ALPHA : 1;
+  _updateFadeTargets(grid, ghostState) {
+    const fades = placementFades(grid, ghostState);
+    for (const [key, obj] of this.objects) obj.fadeTarget = fades.has(key) ? FADE.ALPHA : 1;
   }
 
   /** Acerca el alfa de cada edificio a su objetivo, un poco por fotograma. */
@@ -793,8 +882,9 @@ export class PixiRenderer {
       g.rect(r.x, r.y, r.w, r.h).fill({ color: 0x334155 });
       if (p > 0) g.rect(r.x, r.y, r.w * p, r.h).fill({ color: 0xf59e0b });
     }
-    // Criaturas y zonas contaminadas o en cuarentena (marcas provisionales hasta tener su arte)
-    if (game && game.simulation && game.simulation.threats) drawThreatsPixi(g, game.simulation.threats, this.animationTick);
+    const zone = landingZone(game && game.simulation && game.simulation.crisis, this.animationTick);
+    this.zoneMark.clear();
+    if (zone) this.zoneMark.poly(zone.pts).fill({ color: 0xef4444, alpha: zone.alpha });
 
     // Inundación: agua turbia con ondas y restos flotando
     const flooded = this.dynamicTiles.flooded;
@@ -817,8 +907,8 @@ export class PixiRenderer {
       const { x, y } = IsoMath.gridToIso(t.gx + 0.5, t.gy + 0.5);
       s.texture = this.fireTex[(f + i) % 4];
       s.position.set(x - FLAME.OX, y - lift - FLAME.OY);
-      if (Math.random() < 0.35) this._spawnParticle(x + (Math.random() - 0.5) * 10, y - lift - 26, (Math.random() - 0.5) * 0.4, -0.7 - Math.random() * 0.4, 4 + Math.random() * 2, 0.75, 0x2b2b30);
-      if (Math.random() < 0.2) this._spawnParticle(x + (Math.random() - 0.5) * 8, y - lift - 20, (Math.random() - 0.5) * 0.6, -1 - Math.random() * 0.6, 1.2, 0.9, 0xfb923c);
+      if (Math.random() < 0.35 * this.frameScale) this._spawnParticle(x + (Math.random() - 0.5) * 10, y - lift - 26, (Math.random() - 0.5) * 0.4, -0.7 - Math.random() * 0.4, 4 + Math.random() * 2, 0.75, 0x2b2b30);
+      if (Math.random() < 0.2 * this.frameScale) this._spawnParticle(x + (Math.random() - 0.5) * 8, y - lift - 20, (Math.random() - 0.5) * 0.6, -1 - Math.random() * 0.6, 1.2, 0.9, 0xfb923c);
     });
   }
 
@@ -859,7 +949,7 @@ export class PixiRenderer {
   _updateParticles() {
     // Humo de chimeneas (misma probabilidad que el dibujo original)
     for (const e of this.emitters) {
-      if (Math.random() < 0.28) {
+      if (Math.random() < 0.28 * this.frameScale) {
         const [r, gr, b] = String(e.color || '120, 113, 108').split(',').map((n) => parseInt(n, 10));
         this._spawnParticle(e.x, e.y, (Math.random() - 0.5) * 0.3 + 0.5, -0.7 - Math.random() * 0.5,
           e.size ? e.size * (1 + Math.random() * 0.6) : 4 + Math.random() * 4, e.size ? 0.45 : 0.65, (r << 16) | (gr << 8) | b);
@@ -868,10 +958,11 @@ export class PixiRenderer {
     this._particlePool = this._particlePool || [];
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const s = this.particles[i];
-      s.x += s.vx;
-      s.y += s.vy;
-      s.alpha -= 0.015;
-      s.size += 0.08;
+      const k = this.frameScale;
+      s.x += s.vx * k;
+      s.y += s.vy * k;
+      s.alpha -= 0.015 * k;
+      s.size += 0.08 * k;
       this._puffLook(s);
       if (s.alpha <= 0) {
         this.particleLayer.removeChild(s);
@@ -879,6 +970,134 @@ export class PixiRenderer {
         this._particlePool.push(s);
       }
     }
+  }
+
+  /** Guarda la imagen de una criatura; las que llevan más tiempo sin usarse dejan sitio. */
+  _keepCreature(key, e) {
+    e.bytes = e.texture.width * e.texture.height * 4;
+    this.creatureCache.set(key, e);
+    this.creatureBytes += e.bytes;
+    const budget = CREATURE_MB[this.detailMax] * 1048576;
+    const inUse = new Set([...this.creatureSprites.values()].map((s) => s.texture));
+    for (const [k, old] of this.creatureCache) {
+      if (this.creatureBytes <= budget) break;
+      if (old === e || inUse.has(old.texture)) continue;
+      this.creatureCache.delete(k);
+      this.creatureBytes -= old.bytes;
+      old.texture.destroy(true);
+    }
+  }
+
+  /** Criaturas en movimiento y las piezas de sus zonas: lodo, vallas y diques. */
+  _drawCreatures(grid, dayProgress) {
+    const game = window.gameInstance;
+    const sim = game && game.simulation;
+    if (!sim) return;
+    const night = dayProgress >= 0.78;
+    const S = this.detailS;
+    const stopped = sim.isPaused || sim.speed === 0;
+    const actors = this.creatures.update(stopped ? 0 : this.frameScale / 60, {
+      grid, threats: sim.threats, crisis: sim.crisis, daySeconds: (game.currentTickInterval || 10000) / 1000,
+    });
+    const alive = new Set();
+    let waiting = [...this.pending.keys()].filter((k) => k.startsWith('k|')).length;
+    for (const a of actors) {
+      alive.add(a.id);
+      let s = this.creatureSprites.get(a.id);
+      if (!s) {
+        s = new Sprite(Texture.EMPTY);
+        this.objectLayer.addChild(s);
+        this.creatureSprites.set(a.id, s);
+      }
+      const jobs = creatureJobs(a, night, this.workers ? S : 1);
+      const e = this.creatureCache.get(jobs[0].key);
+      if (e) {
+        this.creatureCache.delete(jobs[0].key); // pasa a ser la más reciente
+        this.creatureCache.set(jobs[0].key, e);
+        s.texture = e.texture;
+        s.art = e;
+      }
+      // Mientras llega una imagen sigue la anterior; las próximas se piden ya
+      // (pocas a la vez, para no dejar a los edificios sin sitio en la cola)
+      if (this.workers) {
+        for (const j of jobs) {
+          if (waiting >= MAX_CREATURE_JOBS) break;
+          if (this.creatureCache.has(j.key) || this.badSigs.has(j.key) || this.pending.has(j.key)) continue;
+          this._requestBake(j.key, { kind: 'creature', params: j.params });
+          if (this.pending.has(j.key)) waiting++;
+        }
+      }
+      if (!this.workers && !e && this.frame % 4 === 0) {
+        const out = renderCreature(jobs[0].params);
+        const texture = Texture.from(out.canvas.toCanvas());
+        texture.source.scaleMode = 'nearest';
+        this._keepCreature(jobs[0].key, { texture, ox: out.ox, oy: out.oy, S: out.S });
+      }
+      if (!s.art) continue;
+      const p = IsoMath.gridToIso(a.x, a.y);
+      s.alpha = Math.max(0, a.alpha);
+      s.scale.set(1 / s.art.S);
+      s.position.set(Math.round((p.x - s.art.ox) * s.art.S) / s.art.S, Math.round((p.y - s.art.oy) * s.art.S) / s.art.S);
+      s.zIndex = (a.x + a.y - 1) * 4 + 0.5;
+      // el golpe levanta polvo
+      if (a.action === 'slam' && a.frame === 5 && s.lastFrame !== 5) {
+        for (let i = 0; i < 7; i++) this._spawnParticle(p.x + (Math.random() - 0.5) * 30 * a.scale, p.y + 6 * a.scale + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 0.9, -0.25 - Math.random() * 0.3, 3 + Math.random() * 3, 0.55, 0xb8a98c);
+      }
+      s.lastFrame = a.frame;
+    }
+    for (const [id, s] of this.creatureSprites) {
+      if (alive.has(id)) continue;
+      s.destroy();
+      this.creatureSprites.delete(id);
+    }
+
+    const q = Math.max(2, S);
+    const beat = Math.floor(this.animationTick * 0.9);
+    let ooze = 0;
+    let fence = 0;
+    for (const piece of threatPieces(sim.threats)) {
+      const list = piece.ground ? this.oozeSprites : this.fenceSprites;
+      const i = piece.ground ? ooze++ : fence++;
+      if (!list[i]) {
+        list[i] = new Sprite(Texture.EMPTY);
+        (piece.ground ? this.hazardLayer : this.objectLayer).addChild(list[i]);
+      }
+      const frame = piece.ground ? (beat + piece.v) % 4 : piece.v === 0 ? beat % 2 : 0;
+      const key = `${piece.kind}|${piece.v}|${frame}|${q}`;
+      let t = this.pieceTex.get(key);
+      if (!t) {
+        const art = threatPiece(piece.kind, piece.v, frame, q);
+        t = { texture: Texture.from(art.canvas.toCanvas()), ox: art.ox, oy: art.oy };
+        t.texture.source.scaleMode = 'nearest';
+        this.pieceTex.set(key, t);
+      }
+      const p = IsoMath.gridToIso(piece.x, piece.y);
+      list[i].texture = t.texture;
+      list[i].visible = true;
+      list[i].scale.set(1 / q);
+      list[i].position.set(p.x - t.ox, p.y - t.oy);
+      list[i].zIndex = (piece.x + piece.y) * 4 + 0.25;
+    }
+    for (let i = ooze; i < this.oozeSprites.length; i++) this.oozeSprites[i].visible = false;
+    for (let i = fence; i < this.fenceSprites.length; i++) this.fenceSprites[i].visible = false;
+  }
+
+  /** Hojas, copos, mariposas, luciérnagas, pájaros y destellos de ventana, solo de cerca. */
+  _updateAmbient(camera, dayProgress) {
+    if (camera.zoom >= 1.2 && (this.frame % 60 === 0 || !this.glintSpots)) {
+      this.glintSpots = [];
+      for (const obj of this.objects.values()) {
+        const { entry, sprite } = obj;
+        if (!entry || !entry.glints || !entry.glints.length || !sprite) continue;
+        for (const g of entry.glints) this.glintSpots.push({ x: sprite.x - entry.offX + g.x, y: sprite.y - entry.offY + g.y });
+      }
+    }
+    // la vista exacta, sin el margen con que se hornean los edificios
+    const { width, height } = this.app.screen;
+    const x0 = -camera.x / camera.zoom;
+    const y0 = -camera.y / camera.zoom;
+    const view = { x0, y0, x1: x0 + width / camera.zoom, y1: y0 + height / camera.zoom };
+    this.ambient.update(this.frameScale, view, { look: this.qLook, night: dayProgress >= 0.78, zoom: camera.zoom, glints: this.glintSpots });
   }
 
   /**
@@ -899,14 +1118,26 @@ export class PixiRenderer {
       this.objectLayer.addChild(s);
       this.agentSprites.push(s);
     }
+    let drawn = false; // sin trabajadores, un coche nuevo por fotograma como mucho
     this.agentSprites.forEach((s, i) => {
       const a = agents[i];
       s.visible = !!a;
       if (!a) return;
-      const key = agentKey(a, night, this.qLook, S);
+      let key = agentKey(a, night, this.qLook, S);
       let e = this.agentCache.get(key);
+      let q = S;
+      if (!e && a.kind === 'car' && S > 1) {
+        // los coches con carrocería modelada se hornean aparte; hasta que llegan, la figura sencilla
+        const waiting = this.workers && !this.badSigs.has(key);
+        if (waiting) this._requestBake(key, { kind: 'vehicle', params: vehicleParams(a, night, this.qLook, S) });
+        if (waiting || drawn) {
+          q = 1;
+          key = agentKey(a, night, this.qLook, q);
+          e = this.agentCache.get(key);
+        } else drawn = true;
+      }
       if (!e) {
-        const out = renderAgent(a, night, this.qLook, S);
+        const out = renderAgent(a, night, this.qLook, q);
         const texture = Texture.from(out.canvas.toCanvas());
         texture.source.scaleMode = 'nearest';
         e = { texture, ox: out.ox, oy: out.oy, S: out.S };
@@ -951,8 +1182,8 @@ export class PixiRenderer {
   _drawGhost(grid, ghost) {
     const g = this.ghostGraphics;
     g.clear();
-    const active = ghost && ghost.active && ghost.buildingId;
-    this.ghostLayer.visible = !!active;
+    const active = showsGhost(ghost);
+    this.ghostLayer.visible = active;
     if (!active) return;
 
     const def = CONFIG.BUILDINGS[ghost.buildingId];
@@ -1059,12 +1290,8 @@ export class PixiRenderer {
     if (disasters && disasters.warning && Math.sin(this.animationTick * 10) > 0) {
       g.rect(5, 5, w - 10, h - 10).stroke({ color: 0xef4444, alpha: 0.75, width: 10 });
     }
-    if (dayProgress >= 0.65 && dayProgress < 0.85) {
-      const p = (dayProgress - 0.65) / 0.2;
-      g.rect(0, 0, w, h).fill({ color: 0xf97316, alpha: Math.sin(p * Math.PI) * 0.12 });
-    } else if (dayProgress >= 0.85) {
-      g.rect(0, 0, w, h).fill({ color: 0x0f172a, alpha: ((dayProgress - 0.85) / 0.15) * 0.18 });
-    }
+    const sky = skyTint(dayProgress);
+    if (sky) g.rect(0, 0, w, h).fill(sky);
   }
 
   // ---------------------------------------------------------------------------
@@ -1089,6 +1316,7 @@ export class PixiRenderer {
     this.bakeDeadline = performance.now() + BAKE_MS;
     this._watchPerformance(performance.now());
     this._updateDetail(camera);
+    this._updateView(camera);
 
     // Cámara: un solo cambio de transformación en la GPU
     this._updateSeason(dayProgress);
@@ -1120,13 +1348,19 @@ export class PixiRenderer {
       }
     }
 
-    if (gridChanged || this.frame % SYNC_EVERY === 0) this._syncObjects(grid, dayProgress);
-    if (gridChanged || this.frame % (SYNC_EVERY * 2) === 0) this._updateFadeTargets(grid);
+    if (gridChanged || this.frame % SYNC_EVERY === 0) {
+      this._syncObjects(grid, dayProgress);
+      this.terrainHD.update(this.view, this.detailS);
+    }
+    this._swayTrees(camera);
+    if (gridChanged || this.frame % (SYNC_EVERY * 2) === 0) this._updateFadeTargets(grid, ghostState);
     this._applyFades();
     this._drawEffects();
     this._drawGhost(grid, ghostState);
     this._drawVehicles(grid, dayProgress);
+    this._drawCreatures(grid, dayProgress);
     this._updateParticles();
+    this._updateAmbient(camera, dayProgress);
     this._drawScreenFx(disasters, dayProgress);
 
     this.app.render();

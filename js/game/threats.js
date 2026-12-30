@@ -97,7 +97,8 @@ export class ThreatSystem {
       this._refreshFlags(); // los derrumbes por otros desastres también cuentan
       return events;
     }
-    if (day >= THREAT_RULES.GRACE_DAYS && this.active.length < THREAT_RULES.MAX_ACTIVE) {
+    const crisisOn = !!(this.sim.crisis && this.sim.crisis.isActive); // durante la gran crisis no aparecen otras
+    if (!crisisOn && day >= THREAT_RULES.GRACE_DAYS && this.active.length < THREAT_RULES.MAX_ACTIVE) {
       const t = this._trySpawn(day);
       if (t) {
         events.push({ type: 'threat', text: `🚨 ${t.icon} ${t.name} (${SIZE_NAMES[t.size]}) ${this._originText(t)}. Toca la alerta para actuar.` });
@@ -443,6 +444,7 @@ export class ThreatSystem {
     const g = this.grid;
     const locked = new Set();
     for (const t of this.active) this.lockedRoots(t, locked);
+    if (this.sim.crisis) this.sim.crisis.lockedRoots(locked); // cuarentena de la gran crisis
     for (let gy = 0; gy < g.size; gy++) {
       for (let gx = 0; gx < g.size; gx++) {
         const tile = g.tiles[gy][gx];

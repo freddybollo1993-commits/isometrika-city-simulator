@@ -30,6 +30,7 @@ export class ThreatPanel {
   }
 
   open(focusId = null) {
+    if (this.ui.crisisPanel) this.ui.crisisPanel.close();
     this.el.hidden = false;
     document.body.classList.add('threat-panel-open');
     const first = focusId ? this.threats.find(focusId) : this.threats.active[0];

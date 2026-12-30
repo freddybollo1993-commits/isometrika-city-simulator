@@ -25,7 +25,6 @@ import { setupInitialTown } from './game/initial-town.js';
 import { registerServiceWorker } from './game/install.js';
 
 // Densidad de píxeles máxima del lienzo (ver viewportSize)
-const MAX_RENDER_DPR = 1.5;
 const DPR_BY_DETAIL = { 1: 1.5, 2: 2, 4: 3 }; // con más detalle gráfico se dibuja a más resolución real (píxel de arte nítido)
 
 window.addEventListener('error', (e) => recordError(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
@@ -180,6 +179,29 @@ export class Game {
     }
   }
 
+  /**
+   * Atajo de pruebas (consola): gameInstance.skipToDay(29) avanza la simulación hasta ese día.
+   * gameInstance.skipToDay() se queda la víspera del próximo momento de la crisis.
+   */
+  skipToDay(day) {
+    const sim = this.simulation;
+    const next = sim.crisis.next();
+    const target = day === undefined ? (next ? next.day - 1 : sim.day) : day;
+    const { isPaused, speed } = sim;
+    sim.isPaused = false;
+    sim.speed = 1;
+    sim.quiet = true;
+    try {
+      while (sim.day < target) sim.tick(this.camera);
+    } finally {
+      sim.quiet = false;
+      sim.isPaused = isPaused;
+      sim.speed = speed;
+    }
+    this.ui.updateHUD(sim, this.research);
+    return sim.day;
+  }
+
   getDayProgress() {
     // En pausa se congela donde estaba (las barras de obra no retroceden)
     if (this.simulation.isPaused || this.simulation.speed === 0) return this._lastDayProgress || 0;
@@ -258,7 +280,7 @@ export class Game {
     return {
       w: window.innerWidth,
       h: window.innerHeight,
-      dpr: Math.min(window.devicePixelRatio || 1, DPR_BY_DETAIL[Preferences.get('detail')] || ((navigator.hardwareConcurrency || 4) >= 8 ? 2 : MAX_RENDER_DPR)),
+      dpr: Math.min(window.devicePixelRatio || 1, DPR_BY_DETAIL[Preferences.get('detail')] || DPR_BY_DETAIL[4]),
     };
   }
 
@@ -527,8 +549,10 @@ export class Game {
     const def = CONFIG.BUILDINGS[this.ghostState.buildingId];
     const dims = this.zoneDimsOf(this.ghostState.buildingId) || { w: def ? (def.size || 1) : 1, h: def ? (def.size || 1) : 1 };
     const snapped = this.grid.snapPosition(this.ghostState.buildingId, gx, gy);
+    const from = `${this.ghostState.gx},${this.ghostState.gy}`;
     this.ghostState.gx = Math.max(0, Math.min(this.grid.size - dims.w, snapped.gx));
     this.ghostState.gy = Math.max(0, Math.min(this.grid.size - dims.h, snapped.gy));
+    if (`${this.ghostState.gx},${this.ghostState.gy}` !== from) this.ghostState.settled = false;
     if (this.ghostState.buildingId === 'recreation_zone') this.syncZoneArea();
   }
 
@@ -716,6 +740,7 @@ export class Game {
       : `🏗️ ${total} edificios: ${list} (-$${Math.round(spent).toLocaleString()})`);
     this.ui.updateHUD(this.simulation, this.research);
     this.clearArea();
+    this.ghostState.settled = true; // obra fijada: los edificios que la tapaban vuelven a ser opacos
   }
 
   confirmGhostPlacement() {
@@ -754,6 +779,7 @@ export class Game {
     );
 
     if (built) {
+      this.ghostState.settled = true; // obra fijada: los edificios que la tapaban vuelven a ser opacos
       const obra = this.grid.startConstruction(this.ghostState.gx, this.ghostState.gy, this.simTime());
       this.simulation.spendForBuilding(def, afford.cost);
       this.audio.playBuild();
@@ -923,14 +949,26 @@ export class Game {
     }
   }
 
-  loop() {
-    this.camera.update();
-    const dayProgress = this.getDayProgress();
+  loop(stamp) {
+    // Límite de 60 fps (Ajustes): en pantallas de 90 o 120 Hz se saltan fotogramas para gastar menos batería
+    if (stamp !== undefined && Preferences.get('fpsCap') !== false) {
+      if (stamp < (this._nextFrame || 0) - 2) {
+        requestAnimationFrame(this.loop);
+        return;
+      }
+      this._nextFrame = Math.max((this._nextFrame || 0) + 1000 / 60, stamp);
+    }
 
-    // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
     const now = performance.now();
     const dt = Math.min(0.1, (now - (this._lastFrame || now)) / 1000);
     this._lastFrame = now;
+    // Cuántos fotogramas de 60 Hz han pasado: lo que avanza "por fotograma" se multiplica por esto
+    const step = dt ? dt * 60 : 1;
+    this.camera.update(step);
+    this.renderer.frameScale = step;
+    const dayProgress = this.getDayProgress();
+
+    // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
     this.traffic.update(this.grid, dt, this.simulation.population);
     this.grid.vehicles = this.traffic.agents;
 

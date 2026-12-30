@@ -13,7 +13,9 @@
  */
 
 import { hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { foliage, trunk, classicLamp, slats } from './detail-kit.js';
 import { WOOD, STEEL, SNOW, WHITE, LEAF_STOPS, lerpStops } from './lot-kit.js';
+import { drawWildTree } from './trees-hd.js';
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
@@ -50,18 +52,25 @@ export function createParkKit(kit, o, c) {
   /** Frondoso (o cerezo, con flor rosa en primavera y rojo en otoño). */
   const broadleaf = (f, l, r = 4, trunkH = 6, kind = 'oak') => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (S >= 4) {
+      // de cerca, las mismas copas que los árboles del mapa (la semilla elige redondo, alto o en flor)
+      const own = seed + Math.round(f * 31 + l * 57);
+      const form = kind === 'cherry' ? 2 : own % 2;
+      drawWildTree(ground, body, x, y, 0, form * 977 + (own % 900), look, Math.min(1, (trunkH + r * 2) / 19));
+      return;
+    }
     const th = hash01(Math.round(f * 10), Math.round(l * 10), seed + 21);
     const { tt, keepP } = leafTone(th);
     const cherry = kind === 'cherry';
     const inFlower = cherry && blossom;
     const keep = (px, py) => inFlower || hash01(px, py, seed + 31) < keepP;
-    body.rect(x - (hd ? 0 : 1), y - trunkH, 2, trunkH, cherry ? ramp('#5b3a29').mid : WOOD.mid);
+    trunk(body, x, y, trunkH, cherry ? ramp('#5b3a29') : WOOD);
     const cy = y - trunkH - r + 1;
     const base = kind === 'young' ? '#5fae4a' : '#3f9e55';
     const stops = cherry ? [hex('#3f9e55'), hex('#d9b73a'), hex('#d0533a'), hex('#a3312a')] : [hex(base), ...LEAF_STOPS.slice(1)];
     const rp = inFlower ? ramp('#f9a8d4') : ramp(lerpStops(stops, tt));
-    body.disk(x, cy, r, rp, keep);
-    body.disk(x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep);
+    foliage(body, x, cy, r, rp, keep, seed);
+    foliage(body, x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep, seed + 1);
     if (inFlower) {
       for (let py = (cy - r) * S; py < (cy + r + 1) * S; py++) {
         for (let px = (x - r) * S; px < (x + r + 2) * S; px++) {
@@ -79,6 +88,11 @@ export function createParkKit(kit, o, c) {
   /** Pino en pisos, con nieve en las ramas en invierno. */
   const pine = (f, l, h = 16) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (S >= 4) {
+      const own = seed + Math.round(f * 31 + l * 57);
+      drawWildTree(ground, body, x, y, 1, (own % 2) * 977 + (own % 900), look, h / 20);
+      return;
+    }
     body.rect(x, y - 3, 1, 3, WOOD.dark);
     const g = ramp('#2f6b45');
     const tiers = 3;
@@ -103,12 +117,16 @@ export function createParkKit(kit, o, c) {
   });
   const birch = (f, l, h = 13) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (S >= 4) {
+      drawWildTree(ground, body, x, y, 2, seed + Math.round(f * 31 + l * 57), look, h / 19);
+      return;
+    }
     const { tt, keepP } = leafTone(hash01(Math.round(f * 10), Math.round(l * 10), seed + 22));
     for (let k = 0; k < h - 4; k++) body.set(x, y - 1 - k, k % 4 === 1 ? hex('#334155') : hex('#f1f5f9'));
     const rp = ramp(lerpStops([hex('#86c25a'), hex('#e3c64a'), hex('#d9a53a'), hex('#b87a2a')], tt));
     const keep = (px, py) => hash01(px, py, seed + 32) < keepP;
-    body.disk(x - 1, y - h + 2, 3, rp, keep);
-    body.disk(x + 1, y - h + 4, 2, rp, keep);
+    foliage(body, x - 1, y - h + 2, 3, rp, keep, seed);
+    foliage(body, x + 1, y - h + 4, 2, rp, keep, seed + 1);
     snowCap(x - 4, y - h - 2, x + 5, y - h + 6);
   });
   const willow = (f, l, r = 5) => prop(f, l, () => {
@@ -118,7 +136,7 @@ export function createParkKit(kit, o, c) {
     const rp = ramp(lerpStops([hex('#8cc152'), hex('#d9c04a'), hex('#c99a3a'), hex('#a8782a')], tt));
     const cy = y - 7 - r + 2;
     const keep = (px, py) => hash01(px, py, seed + 33) < keepP;
-    body.disk(x, cy, r, rp, keep);
+    foliage(body, x, cy, r, rp, keep, seed);
     // ramas colgantes
     for (let px = (x - r + 0.5) * S; px <= (x + r + 0.5) * S; px++) {
       // cortinas de ramas: columnas sueltas de largo desigual, no un muro rayado
@@ -143,7 +161,7 @@ export function createParkKit(kit, o, c) {
     const [x, y] = at(f, l);
     const { tt, keepP } = leafTone(hash01(Math.round(f * 10), Math.round(l * 10), seed + 24));
     const rp = ramp(lerpStops([hex('#4f9a45'), ...LEAF_STOPS.slice(1)], tt * 0.7));
-    body.disk(x - r, y - r * 2, r, rp, (px, py) => hash01(px, py, seed + 36) < 0.4 + keepP * 0.6);
+    foliage(body, x - r, y - r * 2, r, rp, (px, py) => hash01(px, py, seed + 36) < 0.4 + keepP * 0.6, seed);
     snowCap(x - r - 1, y - r * 3 - 1, x + r + 1, y);
   });
   /** Seto podado en cono. */
@@ -171,6 +189,10 @@ export function createParkKit(kit, o, c) {
   const lamp = (f, l, h = 11) => {
     prop(f, l, () => {
       const [x, y] = at(f, l);
+      if (hd) {
+        classicLamp(body, x, y, h, on);
+        return;
+      }
       const dk = hex('#1f2937');
       body.rect(x - 1, y - 2, 3, 2, dk);
       body.rect(x, y - h, 1, h, dk);
@@ -184,13 +206,14 @@ export function createParkKit(kit, o, c) {
   /** Banco de parque (más pequeño que el de las calles); alongL: el asiento corre a lo largo de l. */
   const bench = (f, l, alongL = true) => prop(f, l, () => {
     const seatTop = (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : WOOD.light);
+    const back = hd ? { top: slats(WOOD), left: slats(WOOD, 'z'), right: slats(WOOD, 'z') } : undefined;
     if (alongL) {
       box(f - 0.045, f + 0.045, l - 0.15, l + 0.15, 1.4, 2.2, WOOD, { top: seatTop });
-      box(f - 0.065, f - 0.04, l - 0.15, l + 0.15, 2.2, 4.2, WOOD);
+      box(f - 0.065, f - 0.04, l - 0.15, l + 0.15, 2.2, 4.2, WOOD, back);
       for (const d of [-0.12, 0.12]) box(f - 0.04, f + 0.04, l + d - 0.015, l + d + 0.015, 0, 1.4, STEEL);
     } else {
       box(f - 0.15, f + 0.15, l - 0.045, l + 0.045, 1.4, 2.2, WOOD, { top: seatTop });
-      box(f - 0.15, f + 0.15, l - 0.065, l - 0.04, 2.2, 4.2, WOOD);
+      box(f - 0.15, f + 0.15, l - 0.065, l - 0.04, 2.2, 4.2, WOOD, back);
       for (const d of [-0.12, 0.12]) box(f + d - 0.015, f + d + 0.015, l - 0.04, l + 0.04, 0, 1.4, STEEL);
     }
   });
@@ -270,6 +293,19 @@ export function createParkKit(kit, o, c) {
         body.set(x + w2, yy - 1, st.mid);
       }
       body.rect(x, y - 13, 1, 3, st.mid);
+      if (hd) {
+        // molduras de las tazas, agua rebosando y salpicaduras
+        for (const [w2, yy] of [[4, y - 6], [2, y - 10]]) {
+          for (let px = (x - w2) * S; px < (x + w2 + 1) * S; px++) {
+            body.setPhys(px, yy * S, st.light);
+            body.setPhys(px, (yy + 1) * S - 1, st.shadow);
+            if (lit && !frozen && hash01(px, yy, seed + 52) < 0.3) {
+              const len = (2 + hash01(px, yy, seed + 53) * 3) * S;
+              for (let k = S; k < len; k++) if ((k >> 1) % 2 === 0) body.setPhys(px, yy * S + k, hex(k > len - S ? '#ffffff' : '#bfdbfe'));
+            }
+          }
+        }
+      }
       if (lit && !frozen) {
         for (let i = -3; i <= 3; i++) body.set(x + i, y - 13 + Math.round(Math.abs(i) * 1.3), hex('#dbeafe'));
         body.set(x, y - 14, hex('#ffffff'));

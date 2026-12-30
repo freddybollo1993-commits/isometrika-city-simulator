@@ -13,6 +13,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
 
 export const FACTORY_LOT_DESIGNS = ['Césped', 'Contenedores', 'Aparcamiento grande', 'Depósitos'];
@@ -154,6 +155,10 @@ export function renderFactory(o) {
   }
   /** Camión con remolque, morro hacia la puerta de la valla. */
   const truck = (f, l, cab) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'truck', dir: front === 'u' ? 0 : 1, color: cab, night: o.night, lights: false, snow: look.snow > 0.4 });
+      return;
+    }
     box(f - 0.45, f + 0.2, l - 0.16, l + 0.16, 0.8, 9, WHITE, {
       top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : WHITE.light),
       left: (u, v, z) => (z > 6 && z < 7 ? doorR.mid : WHITE.mid),

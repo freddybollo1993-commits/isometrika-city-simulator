@@ -13,6 +13,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
 
 export const LOGISTICS_LOT_DESIGNS = ['Contenedores', 'Remolques en espera', 'Aparcamiento grande', 'Zona verde'];
@@ -131,6 +132,10 @@ export function renderLogistics(o) {
     right: (u, v, z) => (z > 6.2 && z < 7.2 ? accent.dark : WHITE.dark),
   });
   const truck = (l, withCab = true, reefer = false) => prop(F1 + 0.6, l, () => {
+    if (body.S >= 2 && withCab) {
+      stampCar(body, ...kit.uv(F1 + 0.54, l), { type: 'truck', dir: front === 'u' ? 0 : 1, color: tier3 ? '#16a34a' : o.accent || '#2563eb', night: o.night, lights: false, snow: look.snow > 0.4, scale: 1.08 });
+      return;
+    }
     trailer(F1 + 0.08, F1 + 0.95, l, reefer);
     if (reefer) box(F1 + 0.88, F1 + 0.96, l - 0.12, l + 0.12, 5, 8.5, STEEL);
     if (withCab) {
@@ -143,6 +148,10 @@ export function renderLogistics(o) {
     box(F1 + 0.12, F1 + 1.12, l - 0.14, l + 0.14, 0, 0.9, ramp('#1f2937'));
   });
   const van = (f, l) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'van', dir: front === 'u' ? 0 : 1, color: '#eef2f7', night: o.night, lights: false, snow: look.snow > 0.4, scale: 0.88 });
+      return;
+    }
     box(f - 0.2, f + 0.2, l - 0.11, l + 0.11, 0.6, 5, WHITE, {
       top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : WHITE.light),
       left: (u, v, z) => (z > 2 && z < 3 ? accent.mid : WHITE.mid),

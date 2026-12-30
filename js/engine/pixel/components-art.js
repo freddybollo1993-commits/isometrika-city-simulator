@@ -15,6 +15,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS } from './lot-kit.js';
 
 export const COMPONENTS_LOT_DESIGNS = ['Palés', 'Aparcamiento', 'Jardín', 'Contenedor'];
@@ -310,6 +311,10 @@ export function renderComponents(o) {
   };
   const pipe = (f0, f1, l0, l1, z0, z1) => box(f0, f1, l0, l1, z0, z1, ramp('#a3abb8'));
   const van = (f, l, color, alongL = true) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...kit.uv(f, l), { type: 'van', dir: (front === 'u') !== alongL ? 0 : 1, color: color, night: night, lights: false, snow: look.snow > 0.4, scale: 0.88 });
+      return;
+    }
     const c = ramp(color);
     const tire = ramp('#1f2937');
     const vg = night ? [hex('#334155'), hex('#1e293b')] : [hex('#a9cdec'), hex('#6f9cc9')];

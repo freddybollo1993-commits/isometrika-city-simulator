@@ -14,6 +14,7 @@
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
+import { parasolTop } from './detail-kit.js';
 import { createLotKit, WHITE, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
 
 export const TECH_LOT_DESIGNS = ['Estanque', 'Jardín geométrico', 'Terraza', 'Aparcamiento eléctrico'];
@@ -138,7 +139,8 @@ export function renderTech(o) {
         box(1.95, 2.05, l - 0.06, l + 0.06, 0, 3, WHITE);
         const [x, y] = at(2.0, l);
         body.rect(x, y - 9, 1, 9, STEEL.dark);
-        body.disk(x, y - 10, 3, accent);
+        if (hd) parasolTop(body, (df, dl, z) => sv(2 + df, l + dl, z), front, 11, 0.2, accent, WHITE, snowAt);
+        else body.disk(x, y - 10, 3, accent);
       });
     }
   }
@@ -169,6 +171,7 @@ export function renderTech(o) {
     return dark ? shade(col, 0.88) : col;
   };
   /** Muro cortina completo (planta en voladizo, torre). */
+  body.panes = glass; // cristal propio de cada laboratorio, para el paso de luz
   const curtain = (a, z, top, dark) => {
     const ft = hd ? 0.45 : 0.75;
     let col;
@@ -176,7 +179,7 @@ export function renderTech(o) {
     else if (o.closed) col = STEEL.dark;
     else if (night) col = lit && hash01(Math.floor(a / 4), Math.floor(z / 6), seed + 77) < 0.65 ? glassLit[0] : shade(glass[2], 0.45);
     else col = glass[(z % 6) < 2.5 ? 1 : 0];
-    if (!night && ((a + z * 0.8) % 10) < (hd ? 0.7 : 1.1)) col = hex('#ffffff');
+    if (!night && S < 4 && ((a + z * 0.8) % 10) < (hd ? 0.7 : 1.1)) col = hex('#ffffff');
     if (z >= top - 1) col = ledOn ? led : pT.light;
     return dark ? shade(col, 0.88) : col;
   };

@@ -15,7 +15,13 @@
  */
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { stampCar } from './car-model.js';
+import { snowOnPixel } from './ground-hd.js';
+import { drawWildTree } from './trees-hd.js';
+import { parasolTop, foliage, trunk, parkedCar, slats } from './detail-kit.js';
 import { textHit, textWidth } from './lot-kit.js';
+import { createDiorama } from './diorama-kit.js';
+import { toneRamp, toneAt, toneBand } from './hi-bit.js';
 
 export const SHOP_LOT_DESIGNS = ['Estacionamiento lateral', 'Terraza con mesas', 'Carga y descarga', 'Bicis y jardinera'];
 export const SHOP_KINDS = ['Verdulería', 'Panadería', 'Floristería', 'Kiosco'];
@@ -107,11 +113,17 @@ export function renderShop(o) {
   const aS = (u, v) => (front === 'u' ? (u - F0) * 16 : (v - F0) * 16);
   const sidewalkF = 1.74;
 
-  const snowAt = (x, y, k = 1, s = 5) => hash01(x, y, seed + s) < look.snow * k;
+  const snowAt = (x, y, k = 1, s = 5) => snowOnPixel(x, y, look.snow * k, seed + s, S >= 4);
   const pave = (rp, joint, k = 0.85) => (u, v, z, x, y) => {
     let col = hash01(x, y, seed + 3) < 0.06 ? rp.light : rp.mid;
     if (joint && joint(u, v)) col = rp.dark;
-    if (snowAt(x, y, k)) col = hash01(x, y, seed + 6) < 0.18 ? hex('#cfe3f3') : SNOW.light;
+    if (uhd && kind === 0) {
+      // losas con tono propio y un canto iluminado junto a cada junta
+      const t = toneRamp(rp.mid);
+      const tile = hash01(Math.floor(u * 2), Math.floor(v * 2), seed + 4);
+      col = joint && joint(u, v) ? t[1] : joint && (joint(u - 0.03, v) || joint(u, v - 0.03)) ? t[3] : tile < 0.3 ? mix(t[2], t[1], 0.18) : t[2];
+    }
+    if (snowAt(x, y, k)) col = !uhd && hash01(x, y, seed + 6) < 0.18 ? hex('#cfe3f3') : SNOW.light;
     return col;
   };
   const fl = (f0, f1, l0, l1, fn, g = ground) => {
@@ -168,7 +180,7 @@ export function renderShop(o) {
     for (let f = 0.9; f < 1.7; f += 0.12) {
       fl(f, f + 0.05, 1.5, 1.95, (u, v, z, x, y) => (snowAt(x, y, 0.5) ? SNOW.light : hex('#eab308')));
     }
-  } else {
+  } else if (!(uhd && kind === 0)) {
     fl(F1 + 0.08, 1.7, 0.05, 0.45, lawnShade);
     fl(F1 + 0.08, 1.7, 1.52, 1.92, lawnShade);
   }
@@ -184,16 +196,20 @@ export function renderShop(o) {
   const tree = (f, l, r) => prop(f, l, () => {
     planter(f, l);
     const [x, y] = at(f, l, 3);
+    if (S >= 4) { // de cerca, el mismo árbol del resto del mapa (con ramas desnudas y nieve en invierno)
+      drawWildTree(ground, body, x, y, 0, (seed + Math.round(f * 97 + l * 53)) % 900, look, 0.72);
+      return;
+    }
     const th = hash01(Math.round(f * 10), Math.round(l * 10), seed + 21);
     const tt = Math.max(0, Math.min(1, look.tint * 1.35 - th * 0.35));
     const keepP = Math.max(0, Math.min(1, look.cover * 1.25 - th * 0.25));
     const keep = (px, py) => hash01(px, py, seed + 31) < keepP;
     const trunkH = 7;
-    body.rect(x - 1, y - trunkH, 2, trunkH, WOOD.mid);
+    trunk(body, x, y, trunkH, WOOD);
     const cy = y - trunkH - r + 1;
     const rp = ramp(lerpStops(LEAF_STOPS, tt));
-    body.disk(x, cy, r, rp, keep);
-    body.disk(x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep);
+    foliage(body, x, cy, r, rp, keep, seed);
+    foliage(body, x + Math.round(r * 0.55), cy + 1, Math.max(2, Math.round(r * 0.6)), rp, keep, seed + 1);
     if (keepP < 0.8) {
       body.line(x, y - trunkH, x - r, y - trunkH - r, WOOD.dark);
       body.line(x, y - trunkH, x + r - 1, y - trunkH - r + 1, WOOD.dark);
@@ -243,22 +259,35 @@ export function renderShop(o) {
     box(f - 0.09, f + 0.09, l - 0.09, l + 0.09, 6, 7, rp, { top: () => rp.light });
   });
   const car = (f, l, color) => prop(f, l, () => {
+    if (body.S >= 2) {
+      parkedCar(body, ...uv(f, l), front === 'u' ? 'u' : 'v', color, { night: o.night, snow: look.snow > 0.4 });
+      return;
+    }
     const rp = ramp(color);
     box(f - 0.28, f + 0.28, l - 0.14, l + 0.14, 0, 3, rp);
     box(f - 0.14, f + 0.14, l - 0.11, l + 0.11, 3, 5, ramp('#9fc9e8'), { top: () => rp.light });
   });
   const van = (f, l) => prop(f, l, () => {
+    if (body.S >= 2) {
+      stampCar(body, ...uv(f, l), { type: 'van', dir: front === 'u' ? 0 : 1, color: '#eef2f7', night: o.night, lights: false, snow: look.snow > 0.4 });
+      return;
+    }
     box(f - 0.4, f + 0.4, l - 0.17, l + 0.17, 0, 6, WHITE);
     box(f + 0.2, f + 0.42, l - 0.15, l + 0.15, 1, 7, ramp('#cbd5e1'), { top: () => ramp('#9fc9e8').mid });
   });
   const table = (f, l, color) => prop(f, l, () => {
     const [x, y] = at(f, l);
-    body.rect(x, y - 8, 1, 8, WHITE.dark);
-    body.disk(x, y - 9, 4, ramp(color));
-    box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 3, 4, WOOD);
-    box(f - 0.025, f + 0.025, l - 0.025, l + 0.025, 0, 3, WOOD);
-    box(f + 0.12, f + 0.2, l - 0.05, l + 0.05, 0, 2.5, WOOD);
+    const own = Math.floor(hash01(Math.round(l * 100), seed, 45) * 9);
+    const diner = (df, who) => { if (dio && busy) dio.person(...at(f + df, l), { sit: true, seed: own + who, ...(who ? { back: true, shirt: '#e8a22c' } : { shirt: '#2f6fd0', mirror: front === 'v' }) }); };
     box(f - 0.2, f - 0.12, l - 0.05, l + 0.05, 0, 2.5, WOOD);
+    diner(-0.16, 0);
+    box(f - 0.025, f + 0.025, l - 0.025, l + 0.025, 0, 3, WOOD);
+    box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 3, 4, WOOD);
+    box(f + 0.12, f + 0.2, l - 0.05, l + 0.05, 0, 2.5, WOOD);
+    diner(0.16, 1);
+    body.rect(x, y - 10, 1, 7, WHITE.dark);
+    if (hd) parasolTop(body, (df, dl, z) => sv(f + df, l + dl, z), front, 11.5, 0.23, ramp(color), WHITE);
+    else body.disk(x, y - 11, 4, ramp(color));
   });
   const newsStand = (f, l) => prop(f, l, () => {
     box(f - 0.1, f + 0.1, l - 0.16, l + 0.16, 0, 7, ramp('#475569'), {
@@ -311,15 +340,73 @@ export function renderShop(o) {
     ground.glow(cx, cy, r, [255, 214, 120, 255], strength);
   }
 
+  // Diorama (Ultra): figuras y objetos dibujados píxel a píxel, con contorno y sombra
+  const rich = uhd;
+  if (rich) body.track();
+  const dio = rich ? createDiorama(ground, body) : null;
+  const busy = !o.closed && !o.suspended && !(night && look.snow > 0.3);
+  const piece = (f, l, draw) => prop(f, l, () => draw(...at(f, l)));
+  /** Cajonera inclinada de fruta: patas, tablas, fruta redonda con brillo y aristas en tinta. */
+  const fruitStand = (f, l, df, dl, palette) => prop(f, l, () => {
+    const ink = hex('#3a2516');
+    const [x, y] = at(f, l);
+    dio.shadow(x, y + 1, 30, 0.22);
+    const alongL = dl > df;
+    const wt = toneRamp(WOOD.mid);
+    const board = (base) => (u, v, z) => (z * 1.6 - Math.floor(z * 1.6) < 0.22 ? wt[base - 1] : Math.floor(z * 1.6) % 2 ? wt[base] : wt[base + 1]);
+    const slat = { left: board(2), right: board(1) };
+    for (const a of [-1, 1]) for (const b of [-1, 1]) box(f + a * (df - 0.03) - 0.012, f + a * (df - 0.03) + 0.012, l + b * (dl - 0.03) - 0.012, l + b * (dl - 0.03) + 0.012, 0, 2, ramp('#5b3a1e'));
+    box(f - df, f + df, l - dl, l + dl, 1.6, 4, WOOD, { ...slat, top: () => ink });
+    // bandeja inclinada: la parte de atrás sube
+    const back = 6.5;
+    const lip = 4.2;
+    const corners = alongL
+      ? [sv(f - df + 0.015, l - dl + 0.015, lip), sv(f - df + 0.015, l + dl - 0.015, lip), sv(f + df - 0.015, l + dl - 0.015, back), sv(f + df - 0.015, l - dl + 0.015, back)]
+      : [sv(f - df + 0.015, l - dl + 0.015, back), sv(f - df + 0.015, l + dl - 0.015, back), sv(f + df - 0.015, l + dl - 0.015, lip), sv(f + df - 0.015, l - dl + 0.015, lip)];
+    if (alongL) { corners[0][2] = back; corners[1][2] = back; corners[2][2] = lip; corners[3][2] = lip; }
+    body.surface(corners, (u, v, z, px, py) => {
+      const row = Math.floor(py / 4);
+      const sx = px + (row % 2) * 2;
+      const cx = sx % 5;
+      const cy = py % 4;
+      const along = alongL === (front === 'u') ? v : u;
+      const t = toneRamp(hex(palette[Math.floor((along + 3) * 3.6) % palette.length]));
+      if (cy === 3 || cx === 4) return t[0];
+      if ((cx === 0 || cx === 3) && (cy === 0 || cy === 2)) return mix(t[0], t[2], 0.55); // esquinas suavizadas
+      if (cx === 1 && cy === 0) return t[4];
+      return cx + cy <= 1 ? t[3] : cx + cy >= 4 ? t[1] : t[2];
+    });
+    for (let i = 0; i < 4; i++) {
+      const [a, b] = [corners[i], corners[(i + 1) % 4]];
+      const [x0, y0] = body.project(a[0], a[1], a[2]);
+      const [x1, y1] = body.project(b[0], b[1], b[2]);
+      body.line(x0, y0, x1, y1, ink);
+    }
+  });
+
   // Elementos comunes del lote
   const carColor = (k) => CAR_COLORS[Math.floor(hash01(seed, k, 3) * CAR_COLORS.length)];
-  lamp(1.7, 0.1);
-  bin(F1 + 0.12, L1 + 0.04);
-  sandwichBoard(F1 + 0.22, lat(10));
+  if (rich) {
+    piece(1.72, 0.08, (x, y) => dio.lamp(x, y, night && !o.suspended));
+    if (night && !o.suspended) lightPool(1.72, 0.08, 17, 0.4);
+    piece(1.6, 1.12, (x, y) => dio.board(x, y));
+  } else {
+    lamp(1.7, 0.1);
+    bin(F1 + 0.12, L1 + 0.04);
+    sandwichBoard(F1 + 0.22, lat(10));
+  }
 
   // Género o mobiliario propio del tipo de comercio, frente al escaparate
   const wc = lat(6.5);
-  if (kind === 0) {
+  if (rich && kind === 0) {
+    const fruit = ['#e2483b', '#f59e2b', '#8fc53a', '#e2483b', '#f4c430'];
+    fruitStand(F1 + 0.19, lat(6), 0.13, 0.17, fruit);
+    fruitStand(F1 + 0.19, lat(12.5), 0.13, 0.17, ['#8fc53a', '#e2483b', '#f59e2b']);
+    if (lotDesign === 1 || lotDesign === 3) {
+      fruitStand(0.38, L1 + 0.2, 0.19, 0.13, ['#e2483b', '#8fc53a', '#f4c430']);
+      fruitStand(0.84, L1 + 0.2, 0.19, 0.13, ['#f59e2b', '#e2483b', '#8fc53a']);
+    }
+  } else if (kind === 0) {
     crate(F1 + 0.14, wc - 0.2); crate(F1 + 0.14, wc); crate(F1 + 0.14, wc + 0.2);
     if (tier2) { crate(F1 + 0.34, wc - 0.1); crate(F1 + 0.34, wc + 0.1); }
   } else if (kind === 1) {
@@ -334,13 +421,24 @@ export function renderShop(o) {
     newsStand(F1 + 0.18, wc);
     bikeRack(F1 + 0.3, lat(15.4));
   }
+  if (rich && busy) {
+      piece(0.14, 1.78, (x, y) => dio.person(x, y, { seed: 1, shirt: '#d9542c', hat: '#c2410c', carry: 'box', step: false }));
+      // en los lotes con vehículos el costado está ocupado
+      if (lotDesign === 1 || lotDesign === 3) piece(1.18, 1.82, (x, y) => dio.person(x, y, { seed: 2, shirt: '#2f6fd0', carry: 'bag' }));
+      piece(1.56, 0.56, (x, y) => dio.person(x, y, { seed: 0, shirt: '#e8a22c', pants: '#31405f', back: true }));
+      piece(1.86, 0.38, (x, y) => dio.person(x, y, { seed: 3, shirt: '#c2447c', mirror: true }));
+      piece(1.84, 0.98, (x, y) => dio.person(x, y, { seed: 5, shirt: '#3f9a63' }));
+      piece(1.9, 1.14, (x, y) => dio.person(x, y, { seed: 6, shirt: '#dc4a4a', child: true }));
+  }
 
   // Lotes
   const slotCar = (f, k) => car(f, 1.73, carColor(k));
   if (lotDesign === 0) {
     slotCar(0.625, 1);
     slotCar(1.175, 2);
-    if (tier3) slotCar(1.7, 3); else tree(1.62, 1.6, 5);
+    if (tier3) slotCar(1.7, 3);
+    else if (rich) piece(1.74, 1.72, (x, y) => drawWildTree(ground, body, x, y, 0, seed % 900, look, 0.8));
+    else tree(1.62, 1.6, 5);
   } else if (lotDesign === 1) {
     slotCar(0.65, 1);
     table(F1 + 0.35, 0.4, ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'][Math.floor(hash01(seed, 2, 2) * 4)]);
@@ -353,11 +451,17 @@ export function renderShop(o) {
     crate(1.45, 1.82, 0.1, 5, false);
     crate(1.62, 1.62, 0.1, 4, false);
   } else {
-    bikeRack(1.5, 0.75);
-    bench(1.45, 0.35);
-    tree(1.55, 1.2, 5);
-    tree(0.6, 1.72, 5);
-    if (tier2) bikeRack(1.45, 1.7);
+    if (rich) {
+      piece(1.5, 0.3, (x, y) => dio.bicycle(x, y));
+      piece(1.7, 1.7, (x, y) => drawWildTree(ground, body, x, y, 0, seed % 900, look, 0.8));
+      piece(0.62, 1.86, (x, y) => dio.handTruck(x, y));
+    } else {
+      bikeRack(1.5, 0.75);
+      bench(1.45, 0.35);
+      tree(1.55, 1.2, 5);
+      tree(0.6, 1.72, 5);
+      if (tier2) bikeRack(1.45, 1.7);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -376,7 +480,17 @@ export function renderShop(o) {
   const wallTexture = (rp, a, z, x, y) => {
     const n = hash01(x, y, seed + 53);
     let col = n < 0.06 ? rp.light : n > 0.96 ? shade(rp.mid, 0.9) : rp.mid;
-    if (z < 2) col = rp.dark;
+    if (rich) {
+      const row = Math.floor(z / 1.6);
+      const t = (a + (row % 2) * 1.6 + 32) / 3.2;
+      const tone = hash01(Math.floor(t), row, seed + 54);
+      const mortar = z / 1.6 - row < 0.18 || t - Math.floor(t) < 0.09;
+      let k = mortar ? 1.1 : z / 1.6 - row > 0.78 ? 3 : tone < 0.2 ? 1.7 : tone > 0.85 ? 2.7 : 2;
+      k -= Math.max(0, (z - (wallH - 6)) / 4.5); // sombra bajo el remate
+      k -= Math.max(0, (4 - z) / 4); // y junto al suelo
+      col = toneBand(toneRamp(rp.mid), k);
+    }
+    if (z < 2) col = rich ? toneRamp(rp.mid)[z > 1.4 ? 3 : 1] : rp.dark;
     if (z > wallH - 1.5) col = rp.light;
     if (wear >= 50 && hash01(Math.floor(a / 2), Math.floor(z / 2), seed + 61) < (wear >= 75 ? 0.1 : 0.05)) col = rp.shadow;
     return col;
@@ -398,6 +512,11 @@ export function renderShop(o) {
       }
     }
     if (night) return lit ? (lz < (z1 - z0) / 2 ? glassNightLit[1] : glassNightLit[0]) : glassNightOff[lz < (z1 - z0) / 2 ? 1 : 0];
+    if (rich) {
+      // cielo reflejado: degradado y dos destellos en diagonal
+      const d = (a + z * 1.3) % 11;
+      return toneAt(toneRamp(glassDay[1]), 0.9 + (2.2 * lz) / (z1 - z0) + (d < 1.1 ? 2 : d > 2 && d < 2.5 ? 1 : 0), Math.floor(a * S), Math.floor(z * S));
+    }
     if ((a + z) % 11 < 1) return hex('#ffffff');
     return lz < (z1 - z0) / 2 ? glassDay[1] : bright ? glassDay[0] : glassDay[0];
   };
@@ -434,7 +553,8 @@ export function renderShop(o) {
         text = a > 2.5 && a < Wf - 2.5 && hash01(Math.floor(a / 1.5), Math.floor(z - fasciaZ[0]), seed + 91) < 0.55;
       }
       if (text) return night && lit ? hex('#fff7d6') : WHITE.light;
-      return night && lit ? shade(accent.mid, 1.18) : accent.dark;
+      if (night && lit) return shade(accent.mid, 1.18);
+      return rich ? toneAt(toneRamp(accent.mid), 0.6 + (z - fasciaZ[0]) * 0.35, x, y) : accent.dark;
     }
     // segunda planta (nivel 3): ventanas y puerta del balcón
     if (tier3 && z >= 24.5 && z < 31.5) {
@@ -448,7 +568,10 @@ export function renderShop(o) {
         }
       }
     }
-    return wallTexture(frontRamp, a, z, x, y);
+    const col = wallTexture(frontRamp, a, z, x, y);
+    // sombra del toldo
+    if (rich && z > 11.6 && z < 16 && a < 13.6 && a >= 0.2) return mix(col, hex('#2e2468'), z > 12.8 ? 0.32 : 0.16);
+    return col;
   };
 
   const sideShader = (u, v, z, x, y) => {
@@ -472,6 +595,13 @@ export function renderShop(o) {
     return wallTexture(sideRamp, a, z, x, y);
   };
 
+  if (rich) {
+    // canto de la losa, como una maqueta
+    const slab = (side) => (u, v, z, x, y) => (z > -0.8 ? hex('#e9edf2') : hash01(x >> 2, y >> 2, seed + 93) < 0.3 ? shade(hex(side), 0.86) : hex(side));
+    ground.surface([[0, w, -3], [w, w, -3], [w, w, 0], [0, w, 0]], slab('#8b93a3'));
+    ground.surface([[w, w, -3], [w, 0, -3], [w, 0, 0], [w, w, 0]], slab('#6c7486'));
+  }
+
   // Orden: objetos que quedan detrás del local, el local y los de delante
   const centerKey = (F0 + F1) / 2 + (L0 + L1) / 2;
   props.sort((p, q) => p.k - q.k);
@@ -479,7 +609,14 @@ export function renderShop(o) {
 
   const roofTone = (u, v, z, x, y) => {
     let col = hash01(x, y, seed + 82) < 0.08 ? [214, 219, 226, 255] : [196, 202, 211, 255];
-    if (snowAt(x, y, 1.15, 7)) col = SNOW.light;
+    if (rich) {
+      const f = front === 'u' ? u : v;
+      const l = front === 'u' ? v : u;
+      const edge = Math.min(f - F0, l - L0); // sombra que dan los pretiles de atrás
+      const t = toneRamp([196, 202, 211, 255]);
+      col = edge < 0.11 ? t[1] : edge < 0.16 ? mix(t[1], t[2], 0.5) : hash01(x >> 2, y >> 2, seed + 82) < 0.05 ? t[3] : t[2];
+    }
+    if (rich ? hash01(x >> 3, y >> 2, seed + 7) < look.snow * 1.25 : snowAt(x, y, 1.15, 7)) col = SNOW.light;
     return col;
   };
   frontBox(F0, F1, L0, L1, 0, wallH, rampL, { front: frontShader, side: sideShader, top: roofTone });
@@ -523,6 +660,12 @@ export function renderShop(o) {
   if (!(o.closed && false)) {
     body.surface([sv(F1, aw0, awnZ), sv(F1, aw1, awnZ), sv(F1 + awnOut, aw1, awnZ - 3.5), sv(F1 + awnOut, aw0, awnZ - 3.5)], (u, v, z, x, y) => {
       if (snowAt(x, y, 1.0, 11)) return SNOW.light;
+      if (rich) {
+        // lona combada: brillo arriba, sombra hacia el borde y pliegue entre rayas
+        const s = (((front === 'u' ? v : u) * 16) / 2.2) % 1;
+        const k = 2 + (z - (awnZ - 1.75)) * 0.75 - (s < 0.14 ? 0.8 : 0);
+        return toneAt(toneRamp(awnStripe(u, v) ? accent.mid : WHITE.mid), k, x, y);
+      }
       return awnStripe(u, v) ? accent.light : WHITE.light;
     });
     body.surface([sv(F1 + awnOut, aw0, awnZ - 3.5), sv(F1 + awnOut, aw1, awnZ - 3.5), sv(F1 + awnOut, aw1, awnZ - 5.5), sv(F1 + awnOut, aw0, awnZ - 5.5)], (u, v, z) => {
@@ -531,6 +674,7 @@ export function renderShop(o) {
         const s = Math.abs((((L % 2.2) + 2.2) % 2.2) / 2.2 - 0.5) * 2;
         if (z < awnZ - 5.5 + (1 - s) * 1.1) return null;
       }
+      if (rich) return toneRamp(awnStripe(u, v) ? accent.mid : WHITE.mid)[z > awnZ - 3.8 ? 3 : z < awnZ - 5 ? 0 : 1];
       return awnStripe(u, v) ? accent.mid : WHITE.mid;
     });
   }
@@ -576,7 +720,45 @@ export function renderShop(o) {
     box(sf0, sf0 + 0.04, sl0, sl1, wallH + 5, wallH + 10, accent, front === 'u' ? { right: signShader, left: () => accent.dark, top: () => accent.light } : { left: signShader, right: () => accent.dark, top: () => accent.light });
   }
 
+  if (rich) {
+    // aristas en tinta, aparato de aire en el costado y banderola en la esquina
+    const ink = hex('#1b2a48');
+    const edgeLine = (a, b) => {
+      const [x0, y0] = at(a[0], a[1], a[2]);
+      const [x1, y1] = at(b[0], b[1], b[2]);
+      body.line(x0, y0, x1, y1, ink);
+    };
+    edgeLine([F1, L1, 0], [F1, L1, wallH + 2]);
+    edgeLine([F1, L1, 0], [F0, L1, 0]);
+    edgeLine([F1, L1, 0], [F1, L0, 0]);
+    edgeLine([F1, L1, wallH + 2], [F0, L1, wallH + 2]);
+    edgeLine([F1, L1, wallH + 2], [F1, L0, wallH + 2]);
+    // jardineras con flores bajo las ventanas del costado
+    for (const [a0, a1] of [[1.8, 5], [6.8, 10]]) {
+      const [p, q] = [F0 + a0 / 16, F0 + a1 / 16];
+      box(p, q, L1, L1 + 0.05, 3.4, 4.9, ramp('#8a5a2b'), {
+        top: (u, v, z, x, y) => (hash01(x >> 1, y >> 1, seed + 94) < 0.4 ? goods[(x >> 2) % goods.length] : hex('#3f8a3a')),
+      });
+    }
+    box(0.14, 0.34, L1, L1 + 0.07, wallH - 5.5, wallH - 2, ramp('#d5dce6'), {
+      [front === 'u' ? 'left' : 'right']: (u, v, z) => (Math.floor(z * 2.4) % 2 ? STEEL.mid : hex('#eef2f7')),
+    });
+    box(F1 + 0.02, F1 + 0.2, L0 + 0.03, L0 + 0.06, 13, 19, ramp('#f8fafc'), {
+      [front === 'u' ? 'left' : 'right']: (u, v, z) => (z < 13.7 || z > 18.3 ? accent.dark : (Math.floor(z * 1.5) % 2 && z > 14.5 && z < 17.5 ? accent.mid : hex('#f8fafc'))),
+    });
+  }
+
   props.filter((p) => p.k >= centerKey).forEach((p) => p.draw());
+
+  // sombra al pie del local
+  if (rich) {
+    const soft = (u, v, z, x, y) => {
+      const c = ground.getPhys(x, y);
+      return c[3] ? mix(c, hex('#1b2030'), 0.25) : null;
+    };
+    fl(F0, F1 + 0.1, L1, L1 + 0.1, soft);
+    fl(F1, F1 + 0.08, L0, L1, soft);
+  }
 
   // Luz del escaparate sobre la acera (de noche)
   if (night && lit && !o.closed) lightPool(F1 + 0.3, lat(7), 14, 0.3);

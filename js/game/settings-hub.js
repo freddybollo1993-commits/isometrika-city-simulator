@@ -12,7 +12,7 @@ import { APP_BUILD } from '../version.js';
 import { recentErrors, gpuFailure, clearGpuFailure, ENGINES, engineName, engineChoice, resolveEngine, engineResults, getCurrentEngine } from './diagnostics.js';
 
 const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra' };
-const DETAIL_DEFAULT = () => ((navigator.hardwareConcurrency || 4) >= 8 ? 2 : 1);
+const DETAIL_DEFAULT = () => 4; // el mismo que defaultDetail() del motor
 
 /** Mide cuánto tarda dibujar un edificio a cada densidad de detalle en este dispositivo (ms, mediana). */
 function benchmarkDetail() {
@@ -127,6 +127,7 @@ export class SettingsHub {
     if (!this.root) return;
     const smart = !!Preferences.get('smartDock');
     const xray = Preferences.get('xray') !== false;
+    const fpsCap = Preferences.get('fpsCap') !== false;
     const sound = !(this.game.audio && this.game.audio.muted);
     const stored = Preferences.get('detail');
     const detail = [1, 2, 4].includes(stored) ? stored : DETAIL_DEFAULT();
@@ -185,7 +186,8 @@ export class SettingsHub {
       <div class="st-body">
         <div class="st-col">
           ${this._toggle('Modo inteligente', 'smart', smart)}
-          ${this._toggle('Edificios translúcidos', 'xray', xray)}
+          ${this._toggle('Ver a través al construir', 'xray', xray)}
+          ${this._toggle('Limitar a 60 fps (ahorra batería)', 'fpscap', fpsCap)}
           ${this._toggle('Sonido', 'sound', sound)}
           ${this._toggle('Pantalla completa', 'fullscreen', full)}
           <div class="st-row">
@@ -254,6 +256,8 @@ export class SettingsHub {
     } else if (action === 'smart') {
       Preferences.set('smartDock', yes);
       ui.updateSmartDock();
+    } else if (action === 'fpscap') {
+      Preferences.set('fpsCap', yes);
     } else if (action === 'xray') {
       Preferences.set('xray', yes);
     } else if (action === 'diag') {

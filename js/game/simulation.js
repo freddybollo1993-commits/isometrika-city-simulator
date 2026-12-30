@@ -15,6 +15,7 @@ import { MaintenanceSystem, wearFactor } from './maintenance.js';
 import { DemandSystem, SERVICE_DEMANDS } from './demands.js';
 import { MissionSystem } from './missions.js';
 import { ThreatSystem } from './threats.js';
+import { CrisisSystem } from './crisis.js';
 import { levelDataOf } from './config.js';
 
 export class Simulation {
@@ -72,6 +73,8 @@ export class Simulation {
     this.demands = new DemandSystem(this);
     this.missions = new MissionSystem(this);
     this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
+    this.crisis = new CrisisSystem(this); // la gran crisis anunciada
+    this.quiet = false; // avanzando días de prueba: sin avisos en pantalla
   }
 
   /** Parámetros del nivel de dificultad elegido al fundar la ciudad. */
@@ -1100,7 +1103,8 @@ export class Simulation {
     }
 
     // Fondo de contingencia
-    if (this.policies.emergencyReliefFund && this.policies.emergencyReliefFund.active) {
+    // Con la criatura en la ciudad las brigadas no pueden reparar
+    if (!this.crisis.isActive && this.policies.emergencyReliefFund && this.policies.emergencyReliefFund.active) {
       for (let gy = 0; gy < this.grid.size; gy++) {
         for (let gx = 0; gx < this.grid.size; gx++) {
           const t = this.grid.tiles[gy][gx];
@@ -1122,13 +1126,17 @@ export class Simulation {
         happiness: this.happiness,
         seasonId: this.season.id,
         disasterMult: this.difficulty.disasters,
+        calm: this.crisis.isActive, // durante la crisis no hay otras catástrofes
       },
       this.research,
       this.audio,
       camera
     );
 
-    // 10. AMENAZAS: criaturas del Instituto, de las zonas sin población o del mar
+    // 10. LA GRAN CRISIS: calendario de avisos
+    this.events.push(...this.crisis.update(this.day));
+
+    // AMENAZAS: criaturas del Instituto, de las zonas sin población o del mar
     this.events.push(...this.threats.update(this.day));
 
     // Cierre contable del día
@@ -1147,7 +1155,7 @@ export class Simulation {
 
     this.events.push(...this.missions.update());
 
-    if (this.events.length && typeof window !== 'undefined' && window.gameInstance && window.gameInstance.ui) {
+    if (!this.quiet && this.events.length && typeof window !== 'undefined' && window.gameInstance && window.gameInstance.ui) {
       this.events.forEach((ev) => window.gameInstance.ui.showToast(ev.text));
     }
 
@@ -1251,6 +1259,7 @@ export class Simulation {
       demands: this.demands.serialize(),
       missions: this.missions.serialize(),
       threats: this.threats.serialize(),
+      crisis: this.crisis.serialize(),
     };
   }
 
@@ -1284,6 +1293,7 @@ export class Simulation {
     this.demands.deserialize(data.demands);
     this.missions.deserialize(data.missions);
     this.threats.deserialize(data.threats);
+    this.crisis.deserialize(data.crisis);
     this.season = Calendar.seasonForDay(this.day);
     this.citizens.priceIndex = this.region.priceIndex;
     this.citizens.wageIndex = this.region.wageIndex;
