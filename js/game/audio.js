@@ -19,11 +19,11 @@ const AHEAD = 0.7; // con cuánto adelanto se programa la música: aguanta los t
 const HUSHED = 0.3; // con una pantalla encima, la ciudad se oye de fondo
 
 /** Volumen de cada toque y aviso. */
-const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, salvo: 0.5, earthquake: 0.95, flood: 0.8, heat: 0.4 };
+const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, collapse: 0.9, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, salvo: 0.5, earthquake: 0.95, flood: 0.8, heat: 0.4 };
 /** Los que apartan la música y el ambiente, y cuántos segundos. */
-const ALERTS = { siren: 3, earthquake: 3, flood: 3, heat: 2, roar: 2 };
+const ALERTS = { siren: 3, earthquake: 3, collapse: 2, flood: 3, heat: 2, roar: 2 };
 /** Segundos que deben pasar para repetir cada uno: diez avisos a la vez suenan como uno. */
-const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, salvo: 2.6, earthquake: 4 };
+const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, salvo: 2.6, earthquake: 4, collapse: 1.5 };
 
 const volume = (key) => { const v = Preferences.get(key); return Number.isFinite(v) ? v : 1; };
 

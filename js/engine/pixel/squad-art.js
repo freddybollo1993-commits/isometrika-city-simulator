@@ -8,6 +8,7 @@
 
 import { FIG, figurePixels } from './people-art.js';
 import { renderCarModel } from './car-model.js';
+import { walkerLook } from './vehicle-art.js';
 
 const FINE = 4;
 
@@ -18,8 +19,40 @@ export const UNIFORMS = {
   hazmatB: { shirt: '#eef3f7', pants: '#cfd8e0', hat: '#facc15', pack: '#64748b', top: 'shirt' },
   lab: { shirt: '#eef2f6', pants: '#d5dde6', hat: '#f3f5f8', pack: '#2f9e8f', top: 'shirt' },
   chem: { shirt: '#f08a3c', pants: '#c9641f', hat: '#f6c62c', pack: '#475569', top: 'shirt' },
+  fireman: { shirt: '#c8372d', pants: '#2b3242', hat: '#f6c62c', pack: '#475569', top: 'shirt' },
   police: { shirt: '#f2d64b', pants: '#2a3f74', hat: '#1f2f55', top: 'vest', vest: true },
 };
+
+/** Vecinos: 'civ7' es uno cualquiera de la calle; 'dust2', uno cubierto de polvo. */
+function lookOf(p) {
+  if (UNIFORMS[p.look]) return { ...UNIFORMS[p.look], seed: p.seed || 0, fem: (p.seed || 0) % 3 === 2 };
+  const n = Number(/\d+$/.exec(p.look)[0]);
+  const o = walkerLook(['man', 'woman', 'woman', 'man', 'elder'][n % 5], n);
+  return p.look.startsWith('dust') ? { ...o, shirt: '#f3efe6', pants: '#d6d0c4', old: true, carry: undefined } : o;
+}
+
+/** Un tramo de cinta policial de una casilla, entre dos postes, algo combada. (0, 0) es su centro, en el suelo. */
+function tape(alongU) {
+  const [w, h] = [76, 78];
+  const [cx, cy] = [w / 2, 54];
+  const data = new Uint8ClampedArray(w * h * 4);
+  const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < w && y < h) data.set([...c, 255], (y * w + x) * 4); };
+  const dir = alongU ? 1 : -1; // baja hacia la derecha si corre por u
+  for (const e of [-0.5, 0.5]) { // postes con su base
+    const [x, y] = [Math.round(cx + e * 64), Math.round(cy + e * 32 * dir)];
+    for (let j = -2; j <= 2; j++) for (let i = -4; i <= 4; i++) if ((i / 4.4) ** 2 + (j / 2.4) ** 2 <= 1) put(x + i, y + j, j > 0 ? [38, 44, 56] : [62, 70, 84]);
+    for (let z = 1; z < 24; z++) { const o = Math.floor(z / 5) % 2; put(x - 1, y - z, o ? [240, 138, 60] : [246, 243, 234]); put(x, y - z, o ? [214, 106, 34] : [216, 211, 200]); put(x + 1, y - z, [48, 40, 52]); }
+  }
+  for (let i = -32; i <= 32; i++) {
+    const k = i / 32;
+    const y = Math.round(cy + (i / 2) * dir - 20 + (1 - k * k) * 3.5);
+    for (let z = 0; z < 5; z++) {
+      const red = (((i + z) % 12) + 12) % 12 < 6;
+      put(cx + i, y + z, z === 4 ? (red ? [146, 30, 38] : [176, 172, 168]) : red ? [222, 58, 58] : [250, 248, 242]);
+    }
+  }
+  return { data, w, h, ox: cx / FINE, oy: cy / FINE, S: FINE };
+}
 
 /** Rotor en marcha: cuatro palas borrosas y tramos de reflejo en el borde, sin disco cerrado. `f` de 0 a 3. */
 function rotor(f) {
@@ -80,7 +113,7 @@ export function shrink(art, S) {
 
 const cache = new Map();
 
-/** Clave de la imagen de una pieza: { kind: 'man'|'car'|'rotor'|'shade', … }. */
+/** Clave de la imagen de una pieza: { kind: 'man'|'car'|'rotor'|'shade'|'tape', … }. */
 export const squadKey = (p, night, S) => [p.kind, p.look || p.type || '', p.act || p.dir || 0, p.f || 0, p.seed || 0, p.back ? 1 : 0, p.kind === 'car' && night ? 1 : 0, S].join('|');
 
 /** Píxeles de una pieza a densidad S: { data, w, h, ox, oy, S }, con (ox, oy) su apoyo en píxeles de mundo. */
@@ -89,13 +122,14 @@ export function squadArt(p, night, S) {
   let e = cache.get(key);
   if (e) return e;
   if (p.kind === 'man') {
-    const o = { ...UNIFORMS[p.look], seed: p.seed || 0, fem: (p.seed || 0) % 3 === 2, back: !!p.back };
+    const o = { ...lookOf(p), back: !!p.back };
     e = { data: figurePixels(o, p.act, p.f || 0), w: FIG.W, h: FIG.H, ox: FIG.W / 2 / FINE, oy: FIG.FOOT / FINE, S: FINE };
   } else if (p.kind === 'car') {
     const flying = p.type === 'heli';
     const c = renderCarModel({ type: p.type, dir: p.dir || 0, color: p.color || '#6b7544', night: !!night, lights: !!night && !flying, S: FINE, scale: p.scale || 1, shadow: !flying });
     e = { data: c.canvas.data, w: c.canvas.pw, h: c.canvas.ph, ox: c.ox, oy: c.oy, S: FINE };
-  } else e = p.kind === 'rotor' ? rotor(p.f || 0) : shade();
+  } else if (p.kind === 'tape') e = tape(p.type === 'u');
+  else e = p.kind === 'rotor' ? rotor(p.f || 0) : shade();
   e = shrink(e, S);
   if (cache.size > 500) cache.clear();
   cache.set(key, e);

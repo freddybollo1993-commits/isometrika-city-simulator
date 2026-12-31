@@ -19,7 +19,7 @@ export const DISPATCH = {
 const SHORT = { service_police: 'la Comisaría', service_fire: 'los Bomberos', service_hospital: 'el Hospital' };
 
 /** Edificio del ramo, en servicio, más cercano a un punto. */
-function nearestBase(grid, id, at) {
+export function nearestBase(grid, id, at) {
   let best = null;
   for (const { gx, gy } of grid.rootsOf(id)) {
     const tile = grid.getTile(gx, gy);

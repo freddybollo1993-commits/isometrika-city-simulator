@@ -109,7 +109,7 @@ export class BuildingCard {
       chips.push(hours ? `<i class="${hours.open ? 'pos' : ''}">${hours.open ? '▶' : '🌙'} ${hours.text}</i>` : '<i class="pos">▶ Operando</i>');
     }
     const { damage = 0 } = this.game.grid.getTile(gx, gy) || {};
-    if (damage > 0) chips.push(`<i class="neg">🏚️ Daño ${Math.round(damage)}% · lo arregla ${isPublic ? 'el Estado' : 'la empresa'}</i>`);
+    if (damage > 0) chips.push(`<i class="neg">${damage >= 60 && !building.ruined ? '⚠️ Peligro de derrumbe' : '🏚️ Daño'} ${Math.round(damage)}% · lo arregla ${isPublic ? 'el Estado' : 'la empresa'}</i>`);
     if (def.category !== 'utility' && (ld.power || ld.water)) {
       const ok = !sim.hasPowerOutage && !sim.hasWaterShortage;
       chips.push(`<i class="${ok ? 'pos' : 'neg'}">${ok ? '⚡💧 Conectado' : '⚠️ Sin luz o agua'}</i>`);

@@ -371,7 +371,8 @@ export function walkerLook(type, seed = 0, style = 0) {
   return look;
 }
 
-function walkerHD({ type, seed = 0, frame = 0, dir, style = 0, look: own }, S) {
+function walkerHD({ type, seed = 0, frame = 0, dir, style: wear = 0, look: own, run = 0 }, S) {
+  const style = run && wear === 2 ? 0 : wear; // al huir se cierra el paraguas
   const [W, H, OX, OY] = [18, 14, 9, 12];
   const pc = new PixelCanvas(W, H, OX, OY, S);
   const back = !(dir === 0 || dir === 1 || dir === undefined);
@@ -380,7 +381,7 @@ function walkerHD({ type, seed = 0, frame = 0, dir, style = 0, look: own }, S) {
   const look = { ...(own || walkerLook(type, seed, style)), back, hold: style === 2 };
   const f = frame % WALK_FRAMES;
   const w = W * S;
-  const g = drawFigure(look, 'walk6', f, w);
+  const g = drawFigure(look, run === 2 ? 'panic6' : run ? 'run6' : 'walk6', f, w);
   const cx = w >> 1;
   const foot = FIG.FOOT;
   if (type === 'elder') { // bastón
@@ -613,8 +614,11 @@ export function renderWalker(o) {
 /** Clave de la imagen de un agente del tráfico (las figuras iguales comparten imagen). */
 export function agentKey(a, night, look, S) {
   if (a.kind === 'car') return `v|${a.type}|${a.color}|${a.dir}|${night ? (a.state === 'parked' ? 2 : 1) : 0}|${look.snow > 0.4 ? 1 : 0}|${S}`;
-  return `w|${a.type}|${a.seed % 8}|${a.dir}|${a.frame}|${walkerStyle(a, look)}|${S}${a.lookKey ? `|${a.lookKey}` : ''}`;
+  return `w|${a.type}|${a.seed % 8}|${a.dir}|${a.frame}|${walkerStyle(a, look)}|${S}${a.lookKey ? `|${a.lookKey}` : ''}${a.run ? `|r${runOf(a)}` : ''}`;
 }
+
+/** 0 camina, 1 corre, 2 corre con los brazos en alto (con las manos ocupadas, no). */
+const runOf = (a) => (!a.run ? 0 : a.arms && !(a.look && a.look.carry) ? 2 : 1);
 
 export const walkerStyle = (a, look) => (look.snow > 0.3 ? 1 : look.tint > 0.5 && a.seed % 3 === 0 ? 2 : 0);
 
@@ -624,5 +628,5 @@ export const vehicleParams = (a, night, look, S) => ({ type: a.type, dir: a.dir,
 /** Dibuja un agente del tráfico. */
 export function renderAgent(a, night, look, S) {
   if (a.kind === 'car') return renderVehicle(vehicleParams(a, night, look, S));
-  return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), look: a.look, S });
+  return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), look: a.look, run: runOf(a), S });
 }

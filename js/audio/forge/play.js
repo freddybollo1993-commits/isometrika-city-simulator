@@ -53,6 +53,16 @@ export const TOUCH = {
     grains(out, r, { from: 0.3, to: 1.55, rate: (t) => 170 * (1.6 - t) + 3, lo: 700, hi: 3000, len: [0.004, 0.015], vel: 1, q: 2.2 });
     return out;
   },
+  collapse(r) { // cruje, cede de golpe y ruedan los cascotes entre el polvo
+    const d = 3.4;
+    const out = blank(d);
+    for (let i = 0; i < 6; i++) tick(out, 0.01 + i * r.in(0.04, 0.07), { f: r.in(500, 1500), dur: 0.03, vel: 0.8, r });
+    const e = curve([[0, 0], [0.32, 0.1], [0.5, 1], [1.1, 0.7], [2, 0.25], [d, 0]]);
+    mix(out, shape(filter(noise(d, r, 'brown'), 'low', (t) => 260 + 900 * e(t), 0.6), e), 0, 1.7);
+    for (let i = 0; i < 9; i++) strike(out, 0.42 + i * r.in(0.06, 0.13), loose(BODIES.drum(r.in(70, 190), 0.16), r, 0.1), { vel: r.in(0.5, 1), contact: 0.002, r });
+    grains(out, r, { from: 0.45, to: d - 0.3, rate: (t) => 260 * e(t) + 4, lo: 400, hi: 2600, len: [0.005, 0.02], vel: 1.1, q: 2 });
+    return out;
+  },
   upgrade(r) { // tres barras que suben y brillan
     const out = blank(1.9);
     [523, 659, 988].forEach((f, i) => ring(out, 0.004 + i * 0.085, f, i === 2 ? 1.4 : 0.6, 0.7, r, 'bar', 0.0012));

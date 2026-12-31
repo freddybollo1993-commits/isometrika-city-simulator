@@ -24,6 +24,7 @@ import { UIManager } from './game/ui.js';
 import { followSun } from './game/hours.js';
 import { planArea, planRoadLine, planRecreation, isAreaBuildable } from './game/area-planner.js';
 import { Traffic } from './engine/traffic.js';
+import { Dangers } from './engine/dangers.js';
 import { facingRoad } from './engine/road-access.js';
 import { setupInitialTown } from './game/initial-town.js';
 import { registerServiceWorker } from './game/install.js';
@@ -77,6 +78,7 @@ export class Game {
     // Inicializar subsistemas
     this.audio = new AudioManager();
     this.traffic = new Traffic();
+    this.dangers = new Dangers();
     this.camera = new Camera(this.canvas);
     this.renderer = this.createRenderer();
     this.grid = new Grid();
@@ -1029,6 +1031,8 @@ export class Game {
     }
 
     // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
+    const beasts = this.renderer.creatures || this.renderer.beasts; // según el motor
+    this.traffic.dangers = this.dangers.update(dt, { grid: this.grid, sim: this.simulation, actors: beasts ? beasts.actors.values() : [] });
     this.traffic.update(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street));
     this.grid.vehicles = this.traffic.vehicles;
     this.grid.junctions = this.traffic.junctions;

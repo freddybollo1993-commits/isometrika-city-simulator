@@ -5,7 +5,7 @@
  * cruces. La cantidad crece con la red de carreteras y la población. Cada agente lleva su tipo de
  * vehículo o de peatón, su sentido de marcha y su paso, que los motores dibujan en pixel art
  * (pixel/vehicle-art.js). Los coches que pasan ante una parcela con sitio pueden entrar a aparcar (parking.js);
- * mientras tanto no cuentan como tráfico. Con mal tiempo sale menos gente, y nadie entra en una calle inundada. En los cruces, coches y peatones respetan los semáforos (signals.js).
+ * mientras tanto no cuentan como tráfico. Los peatones dan media vuelta y corren si ven un peligro (dangers.js). Con mal tiempo sale menos gente, y nadie entra en una calle inundada. En los cruces, coches y peatones respetan los semáforos (signals.js).
  */
 
 import { CONFIG } from '../game/config.js';
@@ -15,6 +15,7 @@ import { refreshAccess } from './road-access.js';
 import { Parking } from './parking.js';
 import { clock, hasSignals, lightOf, redLeft } from './signals.js';
 import { VEHICLES, WALKERS, WALK_FRAMES, pick, dirOf } from './pixel/vehicle-art.js';
+import { dangerAt, besideShaky } from './dangers.js';
 
 const DIRS = [
   { bit: 1, dx: 0, dy: -1 },
@@ -33,6 +34,8 @@ const KEEP = 0.78; // distancia (en casillas) a la que un coche se queda del de 
 const LINE = 0.325; // dónde se detiene un coche, en parte del tramo: con el morro en la línea, antes de la cebra
 const KERB = 0.6; // del centro del tramo al bordillo, en casillas
 const HURRY = 1.35; // en la cebra se camina más deprisa
+const FLEE = 2.3; // veces más deprisa que se corre al huir
+const AFRAID = 2.5; // segundos que se sigue corriendo cuando el peligro ya queda lejos
 const FED_UP = 7; // segundos parado tras los que deja de esperar: nadie se queda atascado para siempre
 
 /** Sentido de salida de un tramo: seguir o girar; dar la vuelta solo si no hay otra salida. */
@@ -81,6 +84,7 @@ function footTurn(cx, cy, a, b, lane, u, w) {
 export class Traffic {
   constructor() {
     this.agents = [];
+    this.dangers = []; // lo que asusta ahora mismo (dangers.js)
     this._roads = [];
     this._wet = new Set(); // tramos inundados
     this._scanAt = 0;
@@ -105,12 +109,13 @@ export class Traffic {
     this._roads = [];
     this._wet.clear();
     const w = CONFIG.MAP.ROAD_WIDTH;
+    const cut = new Set(this.dangers.flatMap((d) => (d.fall && d.fall.cut) || [])); // las que ocupan los bomberos
     const roads = [];
     for (let gy = 0; gy < grid.size; gy += w) {
       for (let gx = 0; gx < grid.size; gx += w) {
         const b = grid.tiles[gy][gx].building;
         if (!b || !b.isRoot || b.id !== 'road' || !b.roadMask) continue;
-        let wet = grid.tiles[gy][gx].damage >= REPAIR.BROKEN; // una calle rota también está cortada
+        let wet = grid.tiles[gy][gx].damage >= REPAIR.BROKEN || cut.has(`${gx},${gy}`); // una calle rota también está cortada
         for (let y = gy; y < gy + w; y++) for (let x = gx; x < gx + w; x++) wet = wet || grid.tiles[y][x].flooded;
         if (wet) this._wet.add(`${gx},${gy}`);
         else roads.push({ gx, gy });
@@ -129,7 +134,9 @@ export class Traffic {
   }
 
   _spawn(kind, grid) {
-    const r = this._roads[Math.floor(Math.random() * this._roads.length)];
+    let r = this._roads[Math.floor(Math.random() * this._roads.length)];
+    // nadie aparece paseando junto a un peligro
+    for (let k = 0; k < 4 && this.dangers.length && dangerAt(this.dangers, r.gx + 1, r.gy + 1, 2); k++) r = this._roads[Math.floor(Math.random() * this._roads.length)];
     const options = DIRS.filter((d) => r.mask & d.bit);
     const d = options[Math.floor(Math.random() * options.length)];
     const car = kind === 'car' ? this._newCar() : null;
@@ -200,6 +207,48 @@ export class Traffic {
     return mask;
   }
 
+  /** Media vuelta en el sitio, por la misma acera. */
+  _turnBack(grid, a) {
+    const w = CONFIG.MAP.ROAD_WIDTH;
+    const [gx, gy] = [a.gx + a.dx * w, a.gy + a.dy * w];
+    const mask = this._mask(grid, gx, gy);
+    if (mask < 0 || !DIRS.some((d) => (mask & d.bit) && d.dx === -a.dx && d.dy === -a.dy)) return false;
+    Object.assign(a, { gx, gy, dx: -a.dx, dy: -a.dy, t: 1 - a.t, side: -a.side, pdx: -a.ndx, pdy: -a.ndy, ndx: -a.pdx, ndy: -a.pdy });
+    return true;
+  }
+
+  /** El susto de un peatón: mira si hay un peligro cerca, da media vuelta si iba hacia él y corre. */
+  _fear(a, dt, grid) {
+    if (a.shout > 0) a.shout -= dt;
+    if (a.turned > 0) a.turned -= dt;
+    const d = this.dangers.length ? dangerAt(this.dangers, a.px, a.py) : null;
+    if (d) {
+      if (!(a.scared > 0)) {
+        a.arms = a.seed % 3 === 0; // unos corren con los brazos en alto
+        if (a.seed % 2 === 0) a.shout = 1.8;
+      }
+      a.scared = AFRAID;
+      a.fear = d;
+    } else if (a.scared > 0) {
+      a.scared -= dt;
+      if (a.scared <= 0) { a.fear = null; a.turned = 0; }
+    }
+    a.run = a.scared > 0;
+    if (a.turned > 0) return;
+    const from = d || (a.run ? null : besideShaky(this.dangers, a.px, a.py));
+    if (from && (from.x - a.px) * a.dx + (from.y - a.py) * a.dy > 0.05 && this._turnBack(grid, a)) a.turned = d ? 1.2 : 5;
+  }
+
+  /** En un cruce: la salida que más aleja del peligro. */
+  _away(mask, a, d) {
+    const back = DIRS.filter((o) => (mask & o.bit) && !(o.dx === -a.dx && o.dy === -a.dy));
+    const list = back.length ? back : DIRS.filter((o) => mask & o.bit);
+    return list.reduce((best, o) => {
+      const k = (a.px - d.x) * o.dx + (a.py - d.y) * o.dy;
+      return !best || k > best.k ? { ...o, k } : best;
+    }, null) || choose(mask, a.dx, a.dy);
+  }
+
   /** Avanza la animación `dt` segundos y calcula la posición en pantalla de cada agente. `outing` (0–1): cuánta gente deja salir el tiempo. */
   update(grid, dt, population = 0, hour = 0.3, outing = 1) {
     this._scanAt -= dt;
@@ -237,11 +286,12 @@ export class Traffic {
       }
       a.insideFor = 0;
       if (a.nextStop > 0) a.nextStop -= dt;
+      if (a.kind === 'walker' && (this.dangers.length || a.scared > 0 || a.shout > 0)) this._fear(a, dt, grid);
       const turningNow = (a.t > 1 - TURN_R && (a.ndx !== a.dx || a.ndy !== a.dy))
         || (a.t < TURN_R && (a.pdx !== a.dx || a.pdy !== a.dy));
       const before = a.t;
       const { gx, gy, dx, dy, pdx, pdy, ndx, ndy } = a;
-      a.t += dt * a.speed * (a.kind === 'car' ? (turningNow ? TURN_SLOW : 1) * this._pace(a, lane, busy, dt, grid) : (a.rate || 1) * (a.crossing ? HURRY : 1));
+      a.t += dt * a.speed * (a.kind === 'car' ? (turningNow ? TURN_SLOW : 1) * this._pace(a, lane, busy, dt, grid) : (a.rate || 1) * (a.run ? FLEE : a.crossing ? HURRY : 1));
       if (a.kind === 'car' && this.parking.invite(a, before, a.t, hour)) { this.agents.splice(i, 1); continue; }
       while (a.t >= 1) {
         a.t -= 1;
@@ -256,7 +306,9 @@ export class Traffic {
         a.dx = d.dx;
         a.dy = d.dy;
         const ahead = this._mask(grid, a.gx + d.dx * w, a.gy + d.dy * w);
-        const next = ahead < 0 ? d : choose(ahead, d.dx, d.dy);
+        // quien huye, y los coches que se acercan a un peligro, tiran por la calle que más aleja
+        const risk = !this.dangers.length ? null : a.kind === 'car' ? dangerAt(this.dangers, a.px, a.py, 6) : a.fear;
+        const next = ahead < 0 ? d : risk ? this._away(ahead, a, risk) : choose(ahead, d.dx, d.dy);
         a.ndx = next.dx;
         a.ndy = next.dy;
       }
@@ -267,14 +319,14 @@ export class Traffic {
       const [x0, y0] = [a.px, a.py];
       this._place(a, w, half);
       if (a.kind !== 'car') {
-        a.waiting = !this._mayWalk(grid, a, x0, y0);
+        a.waiting = !this._mayWalk(grid, a, x0, y0) && !a.run; // huyendo no se espera al semáforo
         if (a.waiting) {
           Object.assign(a, { t: before, gx, gy, dx, dy, pdx, pdy, ndx, ndy }); // también el tramo, si cambió en este paso
           this._place(a, w, half);
           a.frame = 0;
           continue;
         }
-        a.walk += dt * 10 * a.speed / WALK_SPEED;
+        a.walk += dt * 10 * a.speed / WALK_SPEED * (a.run ? 1.6 : 1);
         a.frame = Math.floor(a.walk) % WALK_FRAMES;
       }
     }

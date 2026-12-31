@@ -5,7 +5,8 @@
  * los visitantes llegan por la acera, entran por la puerta y salen, los vecinos se paran a conversar
  * y en las pistas se juega un partido. Qué gesto toca en cada momento lo deciden las reglas de behavior.js
  * (sitio, hora, tiempo, compañía…). Los peatones de la calle (traffic.js) entran como un visitante más y
- * vuelven a la acera al acabar.
+ * vuelven a la acera al acabar. Si hay peligro cerca (dangers.js) corren a refugiarse, y si es su edificio el que se
+ * rompe salen todos a la calle; las familias desalojadas se van con maletas y regresan cuando se arregla su casa.
  *
  * `LotLife` decide qué hace cada uno (sin DOM ni Pixi: se prueba en Node). `CityLife` lo dibuja, solo en
  * los edificios que se ven y de cerca. El movimiento va por segundos, igual en 60 que en 120 Hz.
@@ -16,10 +17,12 @@ import { NAV } from './pixel/life-kit.js';
 import { StreetLight } from './street-light.js';
 import { partOf, weigh, choose, secsOf, meeting, stopBy, stayOf, carryOut } from './behavior.js';
 import { walkerLook } from './pixel/vehicle-art.js';
+import { damageTier } from './pixel/effects-art.js';
 
 const WALK = 0.42; // casillas por segundo
 const RUN = 0.95;
-const SCARE = 5; // casillas a las que se huye de una criatura
+const HASTE = 0.55; // a paso ligero, con las maletas
+const EXIT = 16; // segundos que tiene la gente para salir de un edificio que se rompe
 const NEW_FIGURES = 5; // figuras nuevas por fotograma, para que no haya tirón al llegar a una zona llena
 const STEPS = 40; // fotogramas de paso por casilla
 const MAX_FIGURES = 1800; // guardadas (6 KB cada una): con tantos gestos, un tope bajo obligaba a redibujarlas sin parar
@@ -81,8 +84,9 @@ const STAYS = new Set(['house', 'tower', 'social', 'office', 'tech', 'school', '
 const PLANTS = new Set(['factory', 'logistics', 'components', 'maintenance', 'fire', 'police']);
 /** Donde a veces se pone un músico. */
 const STAGES = new Set(['plaza', 'boulevard', 'terminal', 'grove', 'cityhall']);
-/** Los que no huyen cuando hay una criatura cerca. */
+/** Los que no huyen cuando hay una criatura o un fuego cerca (de un tornado se esconde todo el mundo). */
 const BRAVE = new Set(['police', 'fire']);
+const HOMES = new Set(['house', 'tower', 'social']);
 const PLAIN = { guests: 2, does: ['idle', 'phone'], emote: 'heart' };
 export const castOf = (kind) => CAST[kind] || PLAIN;
 export const CAST_KINDS = Object.keys(CAST);
@@ -455,11 +459,13 @@ export class LotLife {
     return true;
   }
 
-  // --- alarma: una criatura ronda cerca ---------------------------------------
+  // --- alarma: hay un peligro cerca --------------------------------------------
 
-  setAlarm(on) {
-    if (on === !!this.alarm) return;
+  /** `kind`: de qué se huye ('creature', 'fire', 'tornado', 'fall'). */
+  setAlarm(on, kind = 'creature') {
+    if (this.out || on === !!this.alarm) return;
     this.alarm = on;
+    this.alarmKind = kind;
     if (on) for (const p of this.people) if (p.role === 'player') Object.assign(p, { role: 'guest', left: 0 });
     this.adopt(this.life);
     if (on) for (const p of this.people) if (!p.fixed && p.state !== 'in') this._flee(p);
@@ -467,12 +473,95 @@ export class LotLife {
 
   /** A correr: a la puerta más cercana o calle abajo. Policías y bomberos aguantan en su sitio. */
   _flee(p) {
-    if (p.role === 'staff' && BRAVE.has(this.life.kind)) { this._act(p, this.random() < 0.6 ? 'point' : 'phone', 3); return; }
+    if (this.out) { this._runOut(p); return; }
+    if (p.role === 'staff' && this.alarmKind !== 'tornado' && BRAVE.has(this.life.kind)) { this._act(p, this.random() < 0.6 ? 'point' : 'phone', 3); return; }
     if (this.random() < 0.5) this._say(p, 'alert');
-    const door = this.doors.length && this.random() < 0.7 ? this._pick(this.doors) : null;
+    const door = this.doors.length && this.random() < (this.alarmKind === 'tornado' ? 1 : 0.7) ? this._pick(this.doors) : null;
     const ok = door ? this._go(p, door.c, () => this._through(p, door, 'door'), RUN)
       : this.kerb.length && this._go(p, this._pick(this.kerb), () => { p.state = 'fade'; p.act = 'run'; p.left = 0.4; }, RUN);
     if (!ok) { p.state = 'fade'; p.left = 0.4; }
+  }
+
+  /**
+   * El edificio se rompe (o lo cierran): todos fuera. Los sentados se levantan y los de dentro salen por la puerta.
+   * @param {{calm:boolean, family:boolean}} how `calm`: sin correr; `family`: los vecinos se llevan sus maletas
+   */
+  evacuate({ calm = false, family = false } = {}) {
+    if (this.out) return;
+    this.alarm = true;
+    this.out = { calm, left: EXIT + (family ? 4 : 0) };
+    this.lockUp = false;
+    this.match = null;
+    for (const p of this.people.slice()) {
+      if (p.role === 'player') p.role = 'guest';
+      if (!p.fixed || !this.cells.length) continue;
+      p.gone = true;
+      const q = this._addFree(p.role === 'vendor' || p.role === 'worker' ? 'staff' : 'guest', ...this._uv(this._nearest(p.u, p.v)));
+      q.look = q.face = { ...p.look, sit: undefined };
+    }
+    this.people = this.people.filter((p) => !p.gone);
+    let wait = 0.2;
+    for (const p of this.people) {
+      Object.assign(p, { mate: null, after: null, combo: 0, star: false, locker: false, quit: false, path: null, then: null });
+      if (p.state === 'in') p.left = wait += 0.35;
+      else { p.drift = null; this._act(p, 'idle', calm ? this.random() * 2 : this.random() * 0.35); }
+    }
+    if (!this.doors.length || !this.cells.length) return;
+    const inside = this.people.filter((p) => p.state === 'in').length;
+    for (let i = inside; i < (calm ? 2 : 4); i++) this._waiting(this._look('guest'), wait += 0.35);
+    // la familia tarda un poco más: ha hecho las maletas
+    if (family) this._family().forEach((look, i) => { this._waiting(look, 3 + i * 0.7).bags = true; });
+  }
+
+  /** Dos mayores y un niño, cada uno con su ropa y su maleta. */
+  _family() {
+    const k = Math.floor(this.random() * SHIRTS.length);
+    return [0, 1, 2].map((i) => ({ ...this._look('guest'), shirt: SHIRTS[(k + i * 3) % SHIRTS.length], old: false, child: i === 2, fem: i === 1, tie: undefined, pack: undefined, carry: 'luggage', trunk: i }));
+  }
+
+  /** Alguien que está dentro y sale por la puerta al cabo de `secs`. */
+  _waiting(look, secs) {
+    const p = this._addFree('guest', ...this._uv(this._pick(this.doors).c));
+    return Object.assign(p, { look, face: look, state: 'in', left: secs, alpha: 0 });
+  }
+
+  /** Hasta la acera y calle abajo; allí pasa a ser un peatón más, que sigue huyendo. */
+  _runOut(p) {
+    const calm = this.out.calm || p.bags;
+    if (!calm && this.random() < 0.6) this._say(p, 'alert');
+    const speed = p.bags ? HASTE : calm ? WALK : RUN;
+    const vanish = () => { p.state = 'fade'; p.act = calm ? 'walk' : 'run'; p.left = 0.4; };
+    const cell = this.kerb.length ? this._pick(this.kerb) : -1;
+    if (cell < 0 || !this._go(p, cell, () => {
+      if (!p.agent && this.join) p.agent = this.join(this, p, p.u, p.v, true);
+      if (!p.agent) { vanish(); return; }
+      if (!calm) Object.assign(p.agent, { scared: 3, run: true });
+      if (!this._toStreet(p, speed)) this._release(p);
+    }, speed)) { if (p.agent) this._release(p); else vanish(); return; }
+    if (!calm && !p.look.carry && p.id % 3 === 0) p.act = 'panic';
+  }
+
+  /** ¿Ya no queda nadie por salir? */
+  get deserted() { return this.out && (this.out.left <= 0 || !this.people.length); }
+
+  /** Arreglada la casa, la familia vuelve con sus maletas. */
+  homecoming() {
+    if (!this.kerb.length || !this.doors.length) return;
+    this.people = this.people.filter((p) => p.fixed);
+    this.arrive = 5;
+    this._family().forEach((look, i) => {
+      const p = this._addFree('guest', ...this._uv(this._pick(this.kerb)));
+      Object.assign(p, { look, face: look, alpha: 0, home: true });
+      this._act(p, 'lookup', 0.6 + i * 0.7);
+    });
+  }
+
+  /** De la acera a su puerta, y dentro. */
+  _goHome(p) {
+    p.home = false;
+    const door = this._pick(this.doors);
+    if (!this._go(p, door.c, () => { this._say(p, 'heart', 1.2); this._through(p, door, 'door'); }, HASTE)) p.gone = true;
+    p.unpack = true;
   }
 
   // --- qué hace ahora --------------------------------------------------------
@@ -480,6 +569,7 @@ export class LotLife {
   _decide(p) {
     if (this.alarm) { this._flee(p); return; }
     const c = this.cast;
+    if (p.home) { this._goHome(p); return; }
     if (p.locker) { this._lock(p); return; }
     if (p.agent && this._visitor(p)) return;
     const r = this.random();
@@ -578,10 +668,10 @@ export class LotLife {
   }
 
   /** De vuelta a la acera, justo donde la dejó. */
-  _toStreet(p) {
+  _toStreet(p, speed = WALK) {
     const a = p.agent;
     const [u, v] = [a.px - this.gx, a.py - this.gy];
-    if (!this._go(p, this._nearest(u, v), () => this._release(p))) return false;
+    if (!this._go(p, this._nearest(u, v), () => this._release(p), speed)) return false;
     p.path.push([u, v]);
     return true;
   }
@@ -831,6 +921,7 @@ export class LotLife {
     // los que faltan van llegando por la acera, o salen de la puerta si no hay calle a mano
     this.arrive = (this.arrive || 0) - dt;
     if (this.encore > 0) this.encore -= dt;
+    if (this.out) this.out.left -= dt;
     if (this.arrive <= 0 && this.cells.length && !this.alarm) {
       this.arrive = 0.8 + this.random() * 1.8;
       if (this.lockUp) {
@@ -902,9 +993,11 @@ export class LotLife {
       return;
     }
     if (p.state === 'in') {
-      if (p.left > 0 || this.alarm) return;
+      if (p.left > 0 || (this.alarm && !this.out)) return;
       if (!this.doors.length) { p.gone = true; return; }
       p.alpha = 0;
+      if (this.out) { this._through(p, this._pick(this.doors), 'out'); return; }
+      if (p.unpack) { p.unpack = false; p.look = p.face = this._look('guest'); }
       if (p.role === 'guest') {
         if (!p.agent && this.random() < 0.5) p.look = p.face = this._look('guest');
         const carry = p.agent ? carryOut(this.life.kind, this.random) : this.random() < (this.cast.bag || 0) ? 'bag' : undefined;
@@ -948,7 +1041,7 @@ export class LotLife {
 
   /** Fotograma del gesto o del paso. */
   static frame(p) {
-    if (p.act === 'walk' || p.act === 'run') return Math.floor(p.dist * STEPS * (p.act === 'run' ? 0.75 : 1)) % ACTS.walk.n;
+    if (p.act === 'walk' || p.act === 'run' || p.act === 'panic') return Math.floor(p.dist * STEPS * (p.act === 'walk' ? 1 : 0.75)) % ACTS.walk.n;
     const a = ACTS[p.act] || ACTS.idle;
     return Math.floor(p.clock * a.fps) % a.n;
   }
@@ -962,7 +1055,7 @@ export class LotLife {
 // ---------------------------------------------------------------------------
 
 const SHADE = 0xb9b4da; // a la sombra de un edificio
-export const lookKey = (o) => [o.seed || 0, o.shirt, o.warm ? 1 : 0, o.old ? 1 : 0, o.top, o.pants, o.hat, o.apron, o.child ? 1 : 0, o.carry, o.vest ? 1 : 0, o.tie, o.pack, o.sit ? 1 : 0, o.fem === undefined ? '' : o.fem ? 1 : 0].join('.');
+export const lookKey = (o) => [o.seed || 0, o.shirt, o.warm ? 1 : 0, o.old ? 1 : 0, o.top, o.pants, o.hat, o.apron, o.child ? 1 : 0, o.trunk ? o.carry + o.trunk : o.carry, o.vest ? 1 : 0, o.tie, o.pack, o.sit ? 1 : 0, o.fem === undefined ? '' : o.fem ? 1 : 0].join('.');
 
 export class CityLife {
   constructor(layer, { Sprite, Texture }) {
@@ -974,6 +1067,7 @@ export class CityLife {
     this.slots = []; // sprites de personas, cada uno con su lienzo para cuando algo le tapa
     this.extras = []; // bocadillos y pelotas
     this.icons = new Map();
+    this.vacated = new Set(); // casas cuyos vecinos se fueron: al arreglarse, vuelven
     this.time = 0;
     this.shown = 0;
   }
@@ -1111,7 +1205,7 @@ export class CityLife {
    * @param {number} dt segundos
    * @param {Map} objects edificios del motor: clave → { sprite, entry }
    * @param {{x0,x1,y0,y1}} view vista en coordenadas de mundo
-   * @param {Array<{x,y}>} threats criaturas sueltas, en casillas
+   * @param {Array<{x,y,r,kind}>} threats peligros a la vista, en casillas (dangers.js)
    * @param {StreetLight} light luz de farolas y escaparates sobre cada persona, de noche
    * @param {{traffic, grid, hour:number, style:number}} street peatones de la acera, que entran y salen
    */
@@ -1123,21 +1217,27 @@ export class CityLife {
     let want = 0;
     this.made = 0;
     const share = this.want > MAX_PEOPLE ? MAX_PEOPLE / this.want : 1;
+    this.last = this.time; // el fotograma anterior, dure lo que dure
     this.time += dt;
     if (on && view) {
       for (const [key, obj] of objects) {
         const { entry, sprite } = obj;
-        const life = entry && entry.life;
-        if (!life || !sprite) continue;
+        if (!entry || !sprite) continue;
+        const life = entry.life || this._leaving(key, obj);
+        if (!life) continue;
         const bx = sprite.x - entry.offX;
         const by = sprite.y - entry.offY;
         if (bx + life.w * 16 < view.x0 || bx - life.h * 16 > view.x1 || by + (life.w + life.h) * 8 < view.y0 || by - 24 > view.y1) continue;
         let lot = this.lots.get(key);
-        if (!lot || lot.life.kind !== life.kind || lot.life.w !== life.w) { lot = this._newLot(life, key); } else if (lot.life !== life) lot.adopt(life);
+        if (!lot || lot.life.kind !== life.kind || lot.life.w !== life.w || (lot.out && entry.life)) {
+          lot = this._newLot(life, key);
+          if (this.vacated.delete(key)) lot.homecoming();
+        } else if (lot.life !== life) lot.adopt(life);
         lot.seen = this.time;
         const gu = (bx / 16 + by / 8) / 2 + life.w / 2;
         const gv = (by / 8 - bx / 16) / 2 + life.h / 2;
-        lot.setAlarm(threats.some((t) => Math.hypot(t.x - gu, t.y - gv) < SCARE + life.w / 2));
+        const scare = threats.find((t) => !t.soft && Math.hypot(t.x - gu, t.y - gv) < t.r + life.w / 2);
+        lot.setAlarm(!!scare, scare && scare.kind);
         lot.gx = gu - life.w / 2;
         lot.gy = gv - life.h / 2;
         this._callIn(lot);
@@ -1182,6 +1282,16 @@ export class CityLife {
           s.visible = true;
         }
       }
+      // el sobresalto de los peatones que echan a correr
+      for (const a of (street && street.traffic && street.traffic.agents) || []) {
+        if (!(a.shout > 0) || a.inside || a.x < view.x0 || a.x > view.x1 || a.y < view.y0 || a.y > view.y1) continue;
+        const s = this._extra(m++);
+        s.texture = this._icon('ealert', () => emotePixels('alert'));
+        s.position.set(Math.round((a.x + 2) * 4) / 4, Math.round((a.y - 8.2) * 4) / 4);
+        s.zIndex = (a.px + a.py) * 4 + 3;
+        s.alpha = Math.min(1, a.shout * 4);
+        s.visible = true;
+      }
       for (const lot of this.lots.values()) if (lot.seen !== this.time) lot.empty();
       if (this.lots.size > 60) for (const [k, l] of this.lots) if (this.time - l.seen > 20 || !objects.has(k)) this.lots.delete(k);
       this._trim();
@@ -1193,14 +1303,37 @@ export class CityLife {
     for (let i = m; i < this.extras.length; i++) this.extras[i].visible = false;
   }
 
+  /**
+   * Un edificio que se ha quedado sin nadie en su imagen (daños, desalojo, cierre): si se estaba viendo, la gente
+   * sale por su pie. Devuelve los datos de la parcela mientras queda alguien saliendo.
+   */
+  _leaving(key, obj) {
+    const lot = this.lots.get(key);
+    if (!lot && !(obj.tier >= 1)) return null;
+    const [gx, gy] = key.slice(1).split(',').map(Number);
+    const grid = this.street && this.street.grid;
+    const tile = key[0] === 'b' && grid ? grid.getTile(gx, gy) : null;
+    const b = tile && tile.building;
+    if (b && b.evicted) this.vacated.add(key);
+    if (!lot) return null;
+    if (!lot.out) {
+      if (!b || lot.seen < this.last) { lot.empty(); this.lots.delete(key); return null; }
+      lot.seen = this.time;
+      const tier = damageTier(b);
+      lot.evacuate({ calm: tier < 2, family: !!b.evicted && tier < 4 && HOMES.has(lot.life.kind) });
+    }
+    if (lot.deserted || lot.seen < this.last - 2) { lot.empty(); this.lots.delete(key); return null; }
+    return lot.life;
+  }
+
   _newLot(life, key) {
     const old = this.lots.get(key);
     if (old) old.empty();
     const lot = new LotLife(life);
     lot.key = key;
-    lot.join = (l, p, u, v) => {
+    lot.join = (l, p, u, v, force) => {
       const s = this.street;
-      return s && s.traffic && !s.traffic.crowded ? s.traffic.join(s.grid, l.gx + u, l.gy + v, p.look, lookKey(p.look), l) : null;
+      return s && s.traffic && (force || !s.traffic.crowded) ? s.traffic.join(s.grid, l.gx + u, l.gy + v, p.look, lookKey(p.look), l) : null;
     };
     // si sobra gente por la calle, quien entra en su casa o en su trabajo ya no vuelve a salir
     lot.settle = (p) => {
@@ -1240,7 +1373,7 @@ export class CityLife {
     if (!s || !s.traffic || lot.alarm || !lot.cells.length || lot.closing) return;
     const { life } = lot;
     for (const a of s.traffic.agents) {
-      if (a.kind !== 'walker' || a.inside || a.dead || a.nextStop > 0 || a.passed === lot.key) continue;
+      if (a.kind !== 'walker' || a.inside || a.dead || a.run || a.nextStop > 0 || a.passed === lot.key) continue;
       const u = a.px - lot.gx;
       const v = a.py - lot.gy;
       if (u < -0.4 || v < -0.4 || u > life.w + 0.4 || v > life.h + 0.4) continue;

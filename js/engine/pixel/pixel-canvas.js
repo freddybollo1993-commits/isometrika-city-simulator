@@ -124,7 +124,7 @@ function makeInverse(verts, ox, oy) {
  * Escena con vecinos vivos (life-kit.js): `tick` numera a cada persona apuntada y `key` es la profundidad
  * del objeto que se está pintando.
  */
-export const stage = { on: false, mute: false, tick: 1, key: 0, actors: [], doors: [], courts: [], walk: null };
+export const stage = { survey: false, on: false, mute: false, tick: 1, key: 0, actors: [], doors: [], courts: [], walk: null };
 
 /** Pinta con la profundidad `key` (u + v) para todo lo que no sea una cara plana. */
 export function atDepth(key, draw) {
@@ -151,6 +151,7 @@ export class PixelCanvas {
     this.pw = width * S;
     this.ph = height * S;
     this.data = new Uint8ClampedArray(this.pw * this.ph * 4);
+    if (stage.survey && S < 4) this.track(); // edificio dañado de lejos: también hace falta su volumen
   }
 
   /**

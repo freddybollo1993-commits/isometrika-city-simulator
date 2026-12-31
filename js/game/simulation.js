@@ -292,8 +292,8 @@ export class Simulation {
       return {
         icon: '🚨',
         level: 'danger',
-        label: 'Estructura Dañada',
-        text: `Edificio con ${Math.round(damaged.damage)}% de daño. ${idle ? 'Nadie lo arregla: falta el Fondo de Contingencia.' : `Lo arregla ${own ? 'la empresa' : 'el Estado'} poco a poco.`} Toca para verlo.`,
+        label: damaged.damage >= 95 ? 'Edificio en ruinas' : damaged.damage >= 60 ? 'Peligro de derrumbe' : 'Estructura Dañada',
+        text: `${CONFIG.BUILDINGS[damaged.building.id].name}: ${Math.round(damaged.damage)}% de daño. ${idle ? 'Nadie lo arregla: falta el Fondo de Contingencia.' : `Lo arregla ${own ? 'la empresa' : 'el Estado'} poco a poco.`} Toca para verlo.`,
         action: 'focus_damaged',
         gx: damaged.gx,
         gy: damaged.gy,

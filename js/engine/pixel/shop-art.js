@@ -323,7 +323,7 @@ export function renderShop(o) {
   const lamp = (f, l) => {
     prop(f, l, () => {
       const [x, y] = at(f, l);
-      const on = night && !o.suspended;
+      const on = night && !o.suspended && !o.vacant;
       body.rect(x, y - 14, 1, 14, ramp('#334155').mid);
       // el brazo, hacia la tienda
       body.line(x, y - 14, x - 2, y - 15, ramp('#334155').mid);
@@ -333,7 +333,7 @@ export function renderShop(o) {
         for (const [i, j] of [[-1, -14], [-5, -14], [-3, -16]]) body.set(x + i, y + j, hex('#fcd34d'));
       }
     });
-    if (night && !o.suspended) lightPool(f, l, 17, 0.4);
+    if (night && !o.suspended && !o.vacant) lightPool(f, l, 17, 0.4);
   };
 
   // Charco de luz cálida sobre el suelo (solo de noche)
@@ -346,7 +346,7 @@ export function renderShop(o) {
   const rich = uhd;
   if (rich) body.track();
   const dio = rich ? createDiorama(ground, body) : null;
-  const busy = !o.closed && !o.suspended && !(night && look.snow > 0.3);
+  const busy = !o.closed && !o.suspended && !o.vacant && !(night && look.snow > 0.3);
   const piece = (f, l, draw) => inTheWay(f, l, 0) || prop(f, l, () => draw(...at(f, l)));
   /** Cajonera inclinada de fruta: patas, tablas, fruta redonda con brillo y aristas en tinta. */
   const fruitStand = (f, l, df, dl, palette) => prop(f, l, () => {
@@ -389,8 +389,8 @@ export function renderShop(o) {
   // Elementos comunes del lote
   const carColor = (k) => CAR_COLORS[Math.floor(hash01(seed, k, 3) * CAR_COLORS.length)];
   if (rich) {
-    piece(1.72, 0.08, (x, y) => dio.lamp(x, y, night && !o.suspended));
-    if (night && !o.suspended) lightPool(1.72, 0.08, 17, 0.4);
+    piece(1.72, 0.08, (x, y) => dio.lamp(x, y, night && !o.suspended && !o.vacant));
+    if (night && !o.suspended && !o.vacant) lightPool(1.72, 0.08, 17, 0.4);
     piece(1.6, 1.12, (x, y) => dio.board(x, y));
   } else {
     lamp(1.7, 0.1);
@@ -471,7 +471,7 @@ export function renderShop(o) {
   const glassDay = [hex('#a9d4f2'), hex('#7fb4dd')];
   const glassNightLit = [hex('#fde68a'), hex('#f5b94a')];
   const glassNightOff = [hex('#34456b'), hex('#2a3856')];
-  const lit = !o.suspended;
+  const lit = !o.suspended && !o.vacant;
   const fasciaZ = tier2 ? [17, 21] : null;
 
   const wallTexture = (rp, a, z, x, y) => {

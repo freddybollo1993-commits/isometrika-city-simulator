@@ -112,6 +112,7 @@ const walking = (t, k = 1) => {
     behind: swing < 0, // el brazo lejano, cuando va hacia atrás, queda tras el cuerpo
   };
 };
+const scared = { L: [-6, -7], R: [6, -7], head: [1, 1], mouth: true, behind: false }; // manos a la cabeza: los brazos en alto son de fiesta
 const tool = (g, x0, y0, x1, y1, c = C.wood) => g.line(x0, y0, x1, y1, c, 2);
 
 export const ACTS = {
@@ -122,6 +123,9 @@ export const ACTS = {
   walk: { n: 8, fps: 14, at: (f) => walking(f / 8) },
   walk6: { n: 6, fps: 11, at: (f) => walking(f / 6) }, // el paso de los peatones de la calle
   run: { n: 8, fps: 18, at: (f) => ({ ...walking(f / 8, 1.45), dy: pick(f, [0, -1, -2, -1]) }) },
+  run6: { n: 6, fps: 16, at: (f) => ({ ...walking(f / 6, 1.45), dy: pick(f, [0, -1, -2]) }) }, // peatones que huyen
+  panic: { n: 8, fps: 18, at: (f) => ({ ...walking(f / 8, 1.45), ...scared, dy: pick(f, [0, -1, -2, -1]) }) },
+  panic6: { n: 6, fps: 16, at: (f) => ({ ...walking(f / 6, 1.45), ...scared, dy: pick(f, [0, -1, -2]) }) },
   talk: {
     n: 8, fps: 5, at: (f) => ({ R: pick(f, [[8, 4], [9, 2], [9, 1], [9, 2], [8, 4], [7, 5], [8, 3], [8, 5]]), L: f > 4 ? [-8, 4] : null, mouth: f % 2 === 0, head: [0, f === 3 ? 1 : 0] }),
   },
@@ -338,7 +342,7 @@ const HAT_ART = {
 
 /**
  * Pinta una persona en su plantilla, en tres cuartos (o de espaldas).
- * @param {object} o shirt, pants, seed, hat, carry ('box' | 'bag' | 'case'), child, step, back, sit, apron,
+ * @param {object} o shirt, pants, seed, hat, carry ('box' | 'bag' | 'case' | 'luggage'), child, step, back, sit, apron,
  *   vest, tie, pack, old, fem, warm (abrigo y bufanda), top y bottom (prendas concretas),
  *   hold (mano en alto, para el paraguas)
  */
@@ -654,6 +658,20 @@ export function drawFigure(o = {}, act = 'stand', f = 0, width = FIG.W) {
     g.rect(cx + 6, hip - 1, 3, 1, hex('#2b1b10'));
     g.rect(cx + 4, hip + 2, 7, 1, hex('#3a2415'));
     g.set(cx + 7, hip + 2, hex('#e8c25a'));
+  } else if (o.carry === 'luggage') { // maleta grande, con correas y cantoneras
+    const t = toneRamp(hex(['#f0b429', '#e23d3d', '#23b5d3', '#f0702c'][o.trunk === undefined ? R(14, 4) : o.trunk]));
+    const [x, y] = [cx + 6, foot - 10];
+    g.rect(x + 2, y - 3, 5, 1, t[0]);
+    g.rect(x + 2, y - 2, 1, 2, t[0]);
+    g.rect(x + 6, y - 2, 1, 2, t[0]);
+    g.rect(x, y, 9, 9, t[2]);
+    g.rect(x, y, 9, 1, t[3]);
+    g.rect(x, y, 1, 9, t[3]);
+    g.rect(x + 8, y, 1, 9, t[1]);
+    g.rect(x, y + 8, 9, 1, t[1]);
+    for (const k of [2, 6]) { g.rect(x + k, y, 1, 9, hex('#f0dcae')); g.set(x + k, y + 4, hex('#7a5a2a')); }
+    g.rect(x + 1, y + 9, 2, 1, hex('#1f2530'));
+    g.rect(x + 6, y + 9, 2, 1, hex('#1f2530'));
   }
   return g;
 }
@@ -700,16 +718,18 @@ export function emotePixels(kind) {
   const H = 12;
   const data = new Uint8ClampedArray(W * H * 4);
   const put = (x, y, c) => data.set([c[0], c[1], c[2], 255], (y * W + x) * 4);
-  const edge = hex('#475569');
+  const alarm = kind === 'alert'; // en rojo entero, que se vea en el móvil
+  const edge = hex(alarm ? '#6b1220' : '#475569');
+  const paper = hex(alarm ? '#e5303f' : '#ffffff');
   for (let y = 0; y < 9; y++) for (let x = 0; x < W; x++) {
     const cut = (x === 0 || x === W - 1) && (y === 0 || y === 8);
     if (cut) continue;
-    put(x, y, x === 0 || x === W - 1 || y === 0 || y === 8 ? edge : hex('#ffffff'));
+    put(x, y, x === 0 || x === W - 1 || y === 0 || y === 8 ? edge : paper);
   }
-  put(5, 8, hex('#ffffff')); put(6, 8, hex('#ffffff'));
-  put(4, 9, edge); put(5, 9, hex('#ffffff')); put(6, 9, edge);
+  put(5, 8, paper); put(6, 8, paper);
+  put(4, 9, edge); put(5, 9, paper); put(6, 9, edge);
   put(5, 10, edge);
-  ICONS[kind].forEach((row, y) => [...row].forEach((ch, x) => { if (INKS[ch]) put(x + 3, y + 2, hex(INKS[ch])); }));
+  ICONS[kind].forEach((row, y) => [...row].forEach((ch, x) => { if (INKS[ch]) put(x + 3, y + 2, hex(alarm ? '#ffffff' : INKS[ch])); }));
   return { w: W, h: H, data };
 }
 

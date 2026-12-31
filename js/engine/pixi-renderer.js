@@ -22,10 +22,11 @@ import { TerrainBaker } from './terrain-baker.js';
 import { TerrainHD } from './terrain-hd.js';
 import { AmbientLife } from './ambient-life.js';
 import { WeatherLayers } from './weather-pixi.js';
+import { WreckLife } from './wreck-life.js';
 import { CityLife } from './city-life.js';
 import { StreetLight } from './street-light.js';
 import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
-import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME } from './pixel/effects-art.js';
+import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME, damageTier, renderWarning, renderBeacon } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
 import { recordError, markGpuFailed, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
 import { IsoMath } from './iso.js';
@@ -170,6 +171,11 @@ export class PixiRenderer {
       return !!tile && tile.terrain === 'grass' && !tile.building;
     };
     this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture });
+    this.wreckLife = new WreckLife({
+      spawn: (...q) => this._spawnParticle(...q),
+      ghost: (obj, entry) => this._sinkGhost(obj, entry),
+      fell: () => this._onCollapse(),
+    });
     this.cityLife = new CityLife(this.objectLayer, { Sprite, Texture }); // vecinos de cada edificio, ordenados con ellos
     this.floodLayer = new Container(); // agua turbia de las inundaciones
     this.fxLayer = new Container(); // llamas de los incendios
@@ -301,6 +307,13 @@ export class PixiRenderer {
       return t;
     };
     this.puffTex = [0, 1, 2].map((k) => pixTex(renderPuff(k, '#f8fafc', 2).canvas));
+    this.puffFine = [0, 1, 2].map((k) => pixTex(renderPuff(k, '#f8fafc', 4).canvas)); // de cerca, con el píxel de los edificios
+    this.dangerTex = pixTex(renderWarning(2));
+    this.beaconTex = [false, true].map((on) => pixTex(renderBeacon(on, 2)));
+    this.dangerSprites = [];
+    this.beaconSprites = [];
+    this.dangerLayer = new Container(); // por encima de la noche: la señal no se apaga
+    this.lightWorld.addChild(this.dangerLayer);
     this.fireTex = [0, 1, 2, 3].map((f) => pixTex(renderFlame(f, 2).canvas));
     this.floodTex = [0, 1, 2].map((v) => [0, 1].map((f) => pixTex(renderFlood(v, f, 2).canvas)));
     // Destellos del agua (dos fotogramas que se alternan casilla a casilla)
@@ -428,7 +441,8 @@ export class PixiRenderer {
       scale: 1 / S, // la textura tiene S×S píxeles reales por píxel lógico
       S,
       pixel: true,
-      emitters: emitters.map((e) => ({ x: e.x, y: e.y, color: '120, 113, 108', size: 1.6 })),
+      emitters: emitters.map((e) => (e.dust ? { x: e.x, y: e.y, color: '185, 171, 151', size: 3, rate: e.dust === 3 ? 0.035 : 0.02 } : { x: e.x, y: e.y, color: '120, 113, 108', size: 1.6 })),
+      danger: emitters.find((e) => e.sign) || null, // señal y balizas del que está a punto de caer
       glints: glints || [],
       life: life || null,
       glow: this._glowTexture(glow),
@@ -844,7 +858,7 @@ export class PixiRenderer {
             // Sin presupuesto este fotograma: se mantiene la imagen actual y se reintenta luego
             if (!existing) continue; // aún sin imagen: aparece en cuanto haya tiempo de horneado
             seen.add(key);
-            existing.entry.emitters.forEach((e) => emitters.push({ x: existing.sprite.x - existing.entry.offX + e.x, y: existing.sprite.y - existing.entry.offY + e.y, color: e.color, size: e.size }));
+            existing.entry.emitters.forEach((e) => emitters.push({ x: existing.sprite.x - existing.entry.offX + e.x, y: existing.sprite.y - existing.entry.offY + e.y, color: e.color, size: e.size, rate: e.rate }));
             continue;
           }
           texture = entry.texture;
@@ -882,6 +896,7 @@ export class PixiRenderer {
           obj.sprite.scale.set(entry && entry.scale ? entry.scale : 1 / BAKE_SCALE);
           obj.sig = sig;
         }
+        const was = obj.entry;
         obj.entry = entry;
         // Capa de suelo de las casas en pixel art (nunca se vuelve translúcida)
         if (entry && entry.lotTexture) {
@@ -930,7 +945,13 @@ export class PixiRenderer {
           const [jx, jy] = key[0] === 't' ? wildOffset(gx, gy) : NO_OFFSET;
           obj.sprite.position.set(Math.round((iso.x + jx + entry.offX) * entry.S) / entry.S, Math.round((iso.y + jy + entry.offY) * entry.S) / entry.S);
           if (obj.lot && key[0] === 't') obj.lot.position.copyFrom(obj.sprite.position);
-          entry.emitters.forEach((e) => emitters.push({ x: iso.x + e.x, y: iso.y + e.y, color: e.color, size: e.size }));
+          entry.emitters.forEach((e) => emitters.push({ x: iso.x + e.x, y: iso.y + e.y, color: e.color, size: e.size, rate: e.rate }));
+          if (key[0] === 'b' && tile.building.id !== 'road' && !tile.building.construction) {
+            const [w, h] = [tile.building.w || tile.building.size || 1, tile.building.h || tile.building.size || 1];
+            obj.footX = iso.x + (w - h) * 8;
+            obj.footY = iso.y + (w + h) * 4;
+            this.wreckLife.see(key, obj, damageTier(tile.building), was, Math.max(w, h), this._inView(gx, gy));
+          } else if (key[0] === 'b') obj.tier = undefined;
         } else {
           obj.sprite.position.set(iso.x + entry.offX, iso.y + entry.offY);
           entry.emitters.forEach((e) => emitters.push({ x: iso.x + e.x, y: iso.y + e.y, color: e.color, size: e.size }));
@@ -1021,6 +1042,32 @@ export class PixiRenderer {
     });
   }
 
+  /** Señal que late y balizas que parpadean en los edificios a punto de caer: se ven de lejos y de noche. */
+  _drawDanger() {
+    const list = [];
+    const lamps = [];
+    for (const obj of this.wreckLife.unstable.values()) {
+      const d = obj.entry && obj.entry.danger;
+      if (!d || !obj.sprite.visible) continue;
+      const [x, y] = [obj.homeX - obj.entry.offX, obj.sprite.y - obj.entry.offY];
+      const t = this.animationTick * 2 + (obj.seed || 0);
+      d.lamps.forEach(([a, b], i) => lamps.push({ tex: this.beaconTex[Math.floor(t + i) % 2], x: x + a, y: y + b, k: 1, alpha: 1, z: obj.sprite.zIndex + 0.01 })); // con su edificio: lo de delante las tapa
+      const beat = Math.floor(t * 2) % 4;
+      list.push({ tex: this.dangerTex, x: x + d.sign[0], y: y + d.sign[1] - (beat === 1 ? 1 : beat === 2 ? 2 : beat === 3 ? 1 : 0), k: this.world.scale.x < 1.1 ? 1.5 : 1, alpha: beat === 0 ? 0.85 : 1 });
+    }
+    this._fxPool(this.dangerSprites, this.dangerLayer, list.length);
+    this._fxPool(this.beaconSprites, this.objectLayer, lamps.length);
+    [...list, ...lamps].forEach((q, i) => {
+      const s = i < list.length ? this.dangerSprites[i] : this.beaconSprites[i - list.length];
+      if (q.z !== undefined && s.zIndex !== q.z) s.zIndex = q.z;
+      s.texture = q.tex;
+      s.anchor.set(0.5);
+      s.scale.set(q.k / 2);
+      s.position.set(q.x, q.y);
+      s.alpha = q.alpha;
+    });
+  }
+
   /** Reserva `n` sprites de efecto en la capa (los sobrantes se ocultan). */
   _fxPool(list, layer, n) {
     while (list.length < n) {
@@ -1035,8 +1082,45 @@ export class PixiRenderer {
   /** Bocanada del tamaño que toca a una partícula de humo (crece al subir). */
   _puffLook(s) {
     const { size, scale } = puffFor(s.size * 2);
-    if (s.texture !== this.puffTex[size]) s.texture = this.puffTex[size];
-    s.scale.set(scale / 2);
+    const fine = this.detailS >= 4;
+    const tex = (fine ? this.puffFine : this.puffTex)[size];
+    if (s.texture !== tex) s.texture = tex;
+    s.scale.set(scale / (fine ? 4 : 2));
+  }
+
+  /** Imagen del edificio que se derrumba: baja recortada por el suelo sobre los escombros ya puestos. */
+  _sinkGhost(obj, entry) {
+    const none = { move() {}, end() {} };
+    if (!entry || !entry.texture || !entry.texture.source || entry.texture === obj.sprite.texture) return none;
+    const { width: w, height: h } = entry.texture;
+    const cut = new Texture({ source: entry.texture.source, frame: new Rectangle(0, 0, w, h) });
+    const s = new Sprite(cut);
+    s.scale.set(entry.scale || 1);
+    s.zIndex = obj.sprite.zIndex + 0.05;
+    this.objectLayer.addChild(s);
+    const [x, y] = [obj.homeX - obj.entry.offX + entry.offX, obj.sprite.y - obj.entry.offY + entry.offY];
+    return {
+      move: (down, dx, alpha) => {
+        entry.lastUsed = this.frame; // que no se libere mientras cae
+        const gone = Math.min(h - 2, Math.round(down * h * 0.62));
+        cut.frame.height = h - gone;
+        cut.updateUvs();
+        cut.orig.height = h - gone;
+        s.onViewUpdate && s.onViewUpdate();
+        s.position.set(x + dx, y + gone * (entry.scale || 1));
+        s.alpha = alpha;
+      },
+      end: () => { s.destroy(); cut.destroy(false); },
+    };
+  }
+
+  /** Un edificio a la vista se viene abajo: retumba y tiembla la cámara (una vez, aunque caigan varios). */
+  _onCollapse() {
+    const game = window.gameInstance;
+    if (!game || this.frame - (this.lastFall || -99) < 30) return;
+    this.lastFall = this.frame;
+    if (game.camera && game.camera.triggerShake) game.camera.triggerShake(7);
+    if (game.audio && game.audio.play) game.audio.play('collapse');
   }
 
   _spawnParticle(x, y, vx, vy, size, alpha, tint) {
@@ -1058,7 +1142,7 @@ export class PixiRenderer {
   _updateParticles() {
     // Humo de chimeneas (misma probabilidad que el dibujo original)
     for (const e of this.emitters) {
-      if (Math.random() < 0.28 * this.frameScale) {
+      if (Math.random() < (e.rate || 0.28) * this.frameScale) {
         const [r, gr, b] = String(e.color || '120, 113, 108').split(',').map((n) => parseInt(n, 10));
         this._spawnParticle(e.x, e.y, (Math.random() - 0.5) * 0.3 + 0.5, -0.7 - Math.random() * 0.5,
           e.size ? e.size * (1 + Math.random() * 0.6) : 4 + Math.random() * 4, e.size ? 0.45 : 0.65, (r << 16) | (gr << 8) | b);
@@ -1216,6 +1300,7 @@ export class PixiRenderer {
   _drawSquads(grid, sim, stopped, night, S) {
     const { units, dots, floor, bang } = this.squads.update(stopped ? 0 : Math.min(0.1, this.frameScale / 60), {
       grid, crisis: sim.crisis, threats: sim.threats, actors: this.creatures.actors, now: sim.now, daySeconds: (window.gameInstance.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
+      dangers: window.gameInstance.dangers, bad: sim.weather.effects().street < 0.5,
     });
     const alive = new Set();
     let made = 0;
@@ -1651,13 +1736,16 @@ export class PixiRenderer {
     this._swayTrees(camera);
     if (gridChanged || this.frame % (SYNC_EVERY * 2) === 0) this._updateFadeTargets(grid, ghostState);
     this._applyFades();
+    this.wreckLife.jolt(this.objects.values(), this.frameScale);
+    this.wreckLife.update(this.frameScale);
+    this._drawDanger();
     this._drawEffects();
     this._drawGhost(grid, ghostState);
     this.streetLight.begin(this.detailS >= 4 && isNight(dayProgress) && !!this.view, this.objects, grid.vehicles || [], this.view);
     this.heads.length = 0;
     this._drawVehicles(grid, dayProgress);
     this._drawSignals(grid, dayProgress);
-    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, [...this.creatures.actors.values()], this.streetLight, {
+    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, (window.gameInstance && window.gameInstance.dangers.list) || [], this.streetLight, {
       traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0, heads: this.heads,
     });
     this.streetLight.end();

@@ -35,8 +35,8 @@ test('efectos: llamas animadas, bocanadas de tres tamaños y agua turbia con res
   assert.ok(fireLift(80) > fireLift(10));
 });
 
-test('efectos: los daños se ven en tres grados y el hollín queda tras un incendio', () => {
-  assert.deepEqual([100, 85, 75, 45, 15].map((health) => damageTier({ health })), [0, 0, 1, 2, 3]);
+test('efectos: los daños se ven en cuatro grados y el hollín queda tras un incendio', () => {
+  assert.deepEqual([100, 85, 75, 45, 15].map((health) => damageTier({ health })), [0, 1, 1, 2, 3]);
   assert.equal(damageTier({}), 0);
   const def = CONFIG.BUILDINGS.residential_low;
   const draw = (over) => renderPixelJob(pixelJob({ id: def.id, gx: 4, gy: 6, level: 1, variant: 0, ...over }, def, 0.4, SUMMER, 2));
@@ -44,10 +44,12 @@ test('efectos: los daños se ven en tres grados y el hollín queda tras un incen
   const t1 = draw({ health: 75 });
   const t2 = draw({ health: 45 });
   const t3 = draw({ health: 10 });
+  const t4 = draw({ health: 0 });
   assert.ok(!same(intact.body, t1.body), 'grietas');
   assert.ok(!same(t1.body, t2.body), 'ventanas rotas');
   assert.ok(!same(intact.ground, t2.ground), 'escombros al pie');
-  assert.ok(t3.body.opaqueCount() < t2.body.opaqueCount(), 'una parte se derrumba');
+  assert.ok(!same(t2.body, t3.body), 'una parte se derrumba');
+  assert.ok(!same(t3.body, t4.body), 'en ruinas queda el montón');
   const burnt = draw({ burnt: true });
   assert.ok(luminance(burnt.body) < luminance(intact.body) * 0.85, 'hollín');
   assert.ok(same(draw({ health: 45 }).comp, t2.comp), 'determinista');

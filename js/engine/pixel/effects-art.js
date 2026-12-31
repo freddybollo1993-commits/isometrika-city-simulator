@@ -84,6 +84,33 @@ export function renderPuff(size = 1, color = '#f1f5f9', S = 2) {
   return { canvas: pc, ox: c, oy: c, W, H, S, D };
 }
 
+/** Señal de peligro de derrumbe: triángulo ámbar con su exclamación, que flota sobre el edificio. */
+export function renderWarning(S = 2) {
+  const pc = new PixelCanvas(15, 14, 7, 13, S);
+  const [ink, light, mid, dark] = ['#231f3d', '#ffe27a', '#f7b92c', '#c97a12'].map(hex);
+  for (let py = 0; py < 14 * S; py++) for (let px = 0; px < 15 * S; px++) {
+    const x = Math.abs((px + 0.5) / S - 7.5);
+    const y = (py + 0.5) / S;
+    const half = Math.min(7.5, 0.9 + y * 0.55);
+    if (y < 0.4 || x > half) continue;
+    const edge = x > half - 1.2 || y > 12.8 || y < 1.5;
+    const mark = x < 0.9 && ((y > 4.6 && y < 8.9) || (y > 9.9 && y < 11.5));
+    pc.setPhys(px, py, edge || mark ? ink : x > half - 2 && px < 7.5 * S ? light : px > 7.5 * S && x > half - 2.6 ? dark : y > 11.6 ? dark : mid);
+  }
+  return pc;
+}
+
+/** Baliza ámbar de la cinta: encendida (con su halo) o apagada. */
+export function renderBeacon(on, S = 2) {
+  const pc = new PixelCanvas(11, 11, 5, 5, S);
+  for (let py = 0; py < 11 * S; py++) for (let px = 0; px < 11 * S; px++) {
+    const d = Math.hypot((px + 0.5) / S - 5.5, (py + 0.5) / S - 5.5);
+    if (d < 1.6) pc.setPhys(px, py, hex(on ? (d < 0.8 ? '#fff3c4' : '#ffb52e') : '#9a5a1a'));
+    else if (on && d < 5.2) { pc.setPhys(px, py, [255, 170, 40, d < 2.8 ? 130 : d < 4 ? 70 : 32]); }
+  }
+  return pc;
+}
+
 /** Tamaño de bocanada para un diámetro (px lógicos) y la escala con que dibujarla. */
 export function puffFor(diameter) {
   const size = diameter < 7 ? 0 : diameter < 12 ? 1 : 2;
@@ -138,10 +165,10 @@ export function renderFlood(variant = 0, frame = 0, S = 2) {
 // Daños sobre el arte de un edificio
 // ---------------------------------------------------------------------------
 
-/** Grado de daño (0–3) a partir de la salud del edificio. */
+/** Grado de daño a partir de la salud: 1 grietas, 2 roto, 3 a punto de caer, 4 en ruinas (wreck-art.js). */
 export function damageTier(building) {
   const dmg = building && building.health !== undefined ? 100 - building.health : 0;
-  return dmg >= 80 ? 3 : dmg >= 50 ? 2 : dmg >= 20 ? 1 : 0;
+  return dmg >= 95 ? 4 : dmg >= 60 ? 3 : dmg >= 35 ? 2 : dmg >= 15 ? 1 : 0;
 }
 
 /**

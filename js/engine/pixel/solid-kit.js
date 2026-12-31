@@ -12,7 +12,7 @@
  * son iguales en las tres densidades; en la más alta cambia el acabado (costillas, remaches, óxido).
  */
 
-import { hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
+import { hex, mix, shade, ramp, hash01, stage, atDepth } from './pixel-canvas.js';
 import { toneRamp, toneBand } from './hi-bit.js';
 import { smooth } from './ground-hd.js';
 import { SUN } from './car-model.js';
@@ -66,6 +66,8 @@ export function createSolidKit(kit, o, c) {
    *   cap: tapa superior (rad 0–1) · inner: pared interior vista por la boca abierta.
    */
   const revolve = (f, l, z0, profile, paint, opts = {}) => {
+    // edificio dañado: tanques y cúpulas apuntan dónde están, para caer con lo que los sostiene
+    if (stage.survey && stage.key !== f + l) return atDepth(f + l, () => revolve(f, l, z0, profile, paint, opts));
     const [cx, cy] = P(f, l, z0);
     const top = profile[profile.length - 1][0];
     const rAt = (z) => {

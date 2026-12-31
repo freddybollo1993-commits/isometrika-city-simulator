@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261231-1106';
+const BUILD = '20261231-1630';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -36,6 +36,7 @@ const PRECACHE = [
   '/js/engine/city-life.js',
   '/js/engine/convoy.js',
   '/js/engine/creatures.js',
+  '/js/engine/dangers.js',
   '/js/engine/iso.js',
   '/js/engine/occlusion.js',
   '/js/engine/parking.js',
@@ -104,9 +105,11 @@ const PRECACHE = [
   '/js/engine/pixel/vehicle-art.js',
   '/js/engine/pixel/walker-portrait.js',
   '/js/engine/pixel/weather-art.js',
+  '/js/engine/pixel/wreck-art.js',
   '/js/engine/pixi-renderer.js',
   '/js/engine/portraits.js',
   '/js/engine/renderer.js',
+  '/js/engine/rescue.js',
   '/js/engine/road-access.js',
   '/js/engine/signals.js',
   '/js/engine/squads.js',
@@ -119,6 +122,7 @@ const PRECACHE = [
   '/js/engine/weather-canvas.js',
   '/js/engine/weather-pixi.js',
   '/js/engine/weather-view.js',
+  '/js/engine/wreck-life.js',
   '/js/game/activity.js',
   '/js/game/area-planner.js',
   '/js/game/audio.js',

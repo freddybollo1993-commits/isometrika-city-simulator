@@ -22,7 +22,7 @@ import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
 import { polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
-import { renderFlame, renderPuff, renderFlood, puffFor, puffColor, fireLift, FLAME } from './pixel/effects-art.js';
+import { renderWarning, renderFlame, renderPuff, renderFlood, puffFor, puffColor, fireLift, FLAME } from './pixel/effects-art.js';
 
 const PIXEL_CACHE = 160; // imágenes de pixel art guardadas (dos lienzos cada una)
 const PIXEL_BAKE_MS = 8; // tiempo máximo de horneado por fotograma (siempre se permite uno)
@@ -269,8 +269,12 @@ export class Renderer {
           ctx.drawImage(pe.body, iso.x - pe.ox, iso.y - pe.oy, pe.W, pe.H);
           // humo de las chimeneas (como en el motor GPU)
           for (const em of pe.emitters || []) {
-            if (Math.random() < 0.28 * this.frameScale && this.particles.length < 200) {
-              this.particles.push({ x: iso.x + em.x, y: iso.y + em.y, vx: (Math.random() - 0.5) * 0.3 + 0.5, vy: -0.7 - Math.random() * 0.5, size: 1.6 * (1 + Math.random() * 0.6), alpha: 0.45, color: '120, 113, 108' });
+            if (em.sign) {
+              this.dangerSign = this.dangerSign || renderWarning(2).toCanvas();
+              ctx.drawImage(this.dangerSign, iso.x + em.sign[0] - 7.5, iso.y + em.sign[1] - 7 - (Math.floor(this.animationTick * 2) % 2), 15, 14);
+            }
+            if (Math.random() < (em.dust ? 0.03 : 0.28) * this.frameScale && this.particles.length < 200) {
+              this.particles.push({ x: iso.x + em.x, y: iso.y + em.y, vx: (Math.random() - 0.5) * 0.3 + 0.5, vy: -0.7 - Math.random() * 0.5, size: (em.dust ? 3 : 1.6) * (1 + Math.random() * 0.6), alpha: 0.45, color: em.dust ? '185, 171, 151' : '120, 113, 108' });
             }
           }
           ctx.restore();
@@ -2076,7 +2080,7 @@ export class Renderer {
       drawables.push({ depth: a.x + a.y - 0.875, halo, image: { canvas: e.canvas, x: Math.round(p.x - e.ox), y: Math.round(p.y - e.oy), W: e.W, H: e.H, alpha: Math.max(0, a.alpha) } });
     }
     this.squads = this.squads || new Squads();
-    const squad = this.squads.update(stopped ? 0 : Math.min(0.1, (this.frameScale || 1) / 60), { grid, crisis: sim.crisis, threats: sim.threats, actors: this.beasts.actors, now: sim.now, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
+    const squad = this.squads.update(stopped ? 0 : Math.min(0.1, (this.frameScale || 1) / 60), { grid, crisis: sim.crisis, threats: sim.threats, actors: this.beasts.actors, dangers: game && game.dangers, bad: sim.weather.effects().street < 0.5, now: sim.now, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
     this.squadDots = squad.dots;
     this.squadFloor = squad.floor;
     for (const u of squad.units) {

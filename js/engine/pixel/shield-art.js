@@ -257,9 +257,10 @@ export function renderBattery(o) {
   if (lot === 2) { pk.shrub(1.7, 0.24, 2); pk.shrub(1.7, 0.5, 2); }
   if (lot === 3) warnSign(c, 1.74, 0.5);
   kit.drawProps(() => true);
-  if ((o.damage || 0) >= 2) {
+  if (o.damage) {
+    const r = (o.damage >= 2 ? 11 : 6) * c.S; // un armario quemado y después todos
     const [x, y] = at(...[[1.0, 0.9, 8], [0.95, 1.2, 6], [0.55, 1.1, 10]][kind]).map((v) => Math.round(v * c.S));
-    char(body, x, y, 11 * c.S, 11 * c.S, c.seed);
+    char(body, x, y, r, r, c.seed);
   }
   return ck.finish(c.W, c.H, c.ox, c.oy, c.emitters, 10);
 }

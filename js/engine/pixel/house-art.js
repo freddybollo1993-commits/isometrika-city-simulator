@@ -62,6 +62,7 @@ function textureOf(design) {
  * @param {number} o.wear       desgaste 0–100
  * @param {boolean} o.closed    clausurada
  * @param {boolean} o.suspended sin servicio (modo ahorro)
+ * @param {boolean} o.vacant    sin vecinos (daños o cuarentena): a oscuras y sin gente
  * @param {object} o.season     { snow, cover, tint, lawn:[r,g,b] } de seasonLook
  * @param {number} o.seed       semilla del ejemplar (ruido de píxel y detalles)
  */
@@ -413,7 +414,7 @@ export function renderHouse(o) {
   }
 
   // Vida en la acera y el jardín
-  if (rich && big && !o.closed && !o.suspended) {
+  if (rich && big && !o.closed && !o.suspended && !o.vacant) {
     const person = (f, l, opts) => prop(f, l, () => dio.person(...at(f, l), opts));
     person(w - 0.12, c - 0.5, { seed: 2 + (seed % 5), shirt: '#2f6fd0', carry: 'bag' });
     person(w - 0.16, c + 0.55, { seed: 4 + (seed % 3), shirt: '#d9542c', mirror: true });
@@ -443,7 +444,7 @@ export function renderHouse(o) {
     const ll = c + (big ? 0.3 : 0.2);
     prop(lf, ll, () => {
       const [x, y] = at(lf, ll);
-      const on = night && !o.suspended;
+      const on = night && !o.suspended && !o.vacant;
       body.rect(x, y - 8, 1, 8, ramp('#334155').mid);
       body.rect(x - 1, y - 10, 3, 2, on ? hex('#fde68a') : hex('#e2e8f0'));
       if (on) {
@@ -572,7 +573,7 @@ export function renderHouse(o) {
           : hd ? Math.abs(a - midA) < 0.75 * pt || (winH >= 6 && Math.abs(z - (wn.z0 + wn.z1) / 2) < 0.75 * pt)
             : Math.abs(a - midA) < 0.5 && winW >= 5;
         if (mull) return flat ? frameCol : WHITE.mid; // travesaño
-        const lit = !o.suspended && hash01(Math.floor(wn.a0), Math.floor(wn.z0), seed + 71) < (tier3 ? 0.95 : tier2 ? 0.75 : 0.5);
+        const lit = !o.suspended && !o.vacant && hash01(Math.floor(wn.a0), Math.floor(wn.z0), seed + 71) < (tier3 ? 0.95 : tier2 ? 0.75 : 0.5);
         const g = night ? glassNight(lit) : glassDay;
         let gc = z < (wn.z0 + wn.z1) / 2 ? g[1] : g[0];
         if (rich) {
@@ -634,7 +635,7 @@ export function renderHouse(o) {
       const a = Math.abs((front === 'u' ? v : u) - lc) * 16;
       if (a > hw * 16 - 0.9 || z < bz0 + 1 || z >= bz1 - 1) return WHITE.light;
       if (a < 0.5) return WHITE.mid;
-      const lit = !o.suspended && hash01(Math.round(lc * 50), 3, seed + 72) < 0.75;
+      const lit = !o.suspended && !o.vacant && hash01(Math.round(lc * 50), 3, seed + 72) < 0.75;
       const g = night ? glassNight(lit) : glassDay;
       return z < (bz0 + bz1) / 2 ? g[1] : g[0];
     };
@@ -880,7 +881,7 @@ export function renderHouse(o) {
     const garageSide = (u, v, z, x, y) => {
       const a = ((front === 'u' ? u : v) - (A0 + 0.25)) * 16;
       if (a >= 5 && a < 9 && z >= 3 && z < 7) {
-        const g = night ? glassNight(!o.suspended) : glassDay;
+        const g = night ? glassNight(!o.suspended && !o.vacant) : glassDay;
         return a < 5.9 || z < 3.9 || z >= 6.1 ? WHITE.light : (z < 5 ? g[1] : g[0]);
       }
       return wallTexture(sideRamp, a, z, x, y);
@@ -899,7 +900,7 @@ export function renderHouse(o) {
     const dormerGlass = (dark) => (u, v, z, x, y) => {
       const a = ((sl ? v : u) - ((sl ? dv : du) - hs)) * 16;
       if (a < 0.8 || a >= 2.9 || z < base + 1.3 || z >= base + dh - 0.8) return WHITE.light;
-      const lit = !o.suspended && hash01(Math.round(du * 50), 5, seed + 73) < 0.75;
+      const lit = !o.suspended && !o.vacant && hash01(Math.round(du * 50), 5, seed + 73) < 0.75;
       const g = night ? glassNight(lit) : glassDay;
       const col = z < base + dh / 2 ? g[1] : g[0];
       return dark ? shade(col, 0.85) : col;

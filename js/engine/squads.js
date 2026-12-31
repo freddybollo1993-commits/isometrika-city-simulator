@@ -12,6 +12,7 @@ import { ACTS, muzzle } from './pixel/people-art.js';
 import { cordonRadius } from './pixel/threat-art.js';
 import { standBy, BODY as GIRTH } from './creatures.js';
 import { roadPath, along } from './convoy.js';
+import { Rescue } from './rescue.js';
 
 const TEAM = {
   assault: { look: 'soldier', act: 'aim', men: 9, cars: ['apc', 'apc'], color: '#7d8a52', heli: true, fire: 'gun' },
@@ -394,6 +395,7 @@ export class Squads {
     this.squads = new Map();
     this.shots = []; // trazadoras en vuelo
     this.puffs = []; // humo, chispas y espuma
+    this.rescue = new Rescue(); // policía, bomberos y curiosos tras un derrumbe
     this.convoys = new Map(); // equipos de camino: { path, plan, at, ends }
   }
 
@@ -403,7 +405,7 @@ export class Squads {
    * @returns {{units: object[], dots: object[], floor: object[], bang: object|null}}
    *   `dots` y `floor` (lo que va pegado al suelo): { x, y, w, h, color, alpha, glow }
    */
-  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40 }) {
+  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40, dangers = null, bad = false }) {
     const out = { units: [], dots: [], floor: [], puffs: [], shots: [], bang: null };
     const live = new Set();
     const coming = new Set();
@@ -477,6 +479,7 @@ export class Squads {
       for (let i = from; i < out.units.length; i++) out.units[i].id = `${id}:${out.units[i].id}`;
     }
     this._fly(dt, out);
+    if (dangers) out.units.push(...this.rescue.update(dt, { grid, falls: dangers.falls, list: dangers.list, bad }));
     return out;
   }
 

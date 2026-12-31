@@ -43,7 +43,7 @@ export function renderOffice(o) {
   const st = STYLES[kind];
   const frame = ramp(st.frame);
   const accent = ramp(st.accent);
-  const lit = !o.suspended && !o.closed;
+  const lit = !o.suspended && !o.vacant && !o.closed;
   const glassDay = st.glass.map(hex);
   const glassLit = [hex('#fde68a'), hex('#f5c96a')];
   const glassOff = kind === 1 ? [hex('#3b3226'), hex('#2e271e')] : [hex('#2f4366'), hex('#26375a')];

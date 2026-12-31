@@ -45,6 +45,7 @@ import { renderRoad } from './road-art.js';
 import { WILD_KINDS } from './landscape.js';
 import { renderSite, siteStageOf, SITE_FAMILY } from './site-art.js';
 import { applyDamage, damageTier } from './effects-art.js';
+import { wreck, shrink } from './wreck-art.js';
 import { nightGlow, sleepWindows } from './night-glow.js';
 
 /** Edificios con arte en pixel art (dos capas: suelo y volumen); el resto sigue con el dibujo procedural. */
@@ -106,6 +107,9 @@ export function lotOf(building) {
   return Math.floor(hash01(building.gx || 0, building.gy || 0, 9) * 4);
 }
 
+/** Sin nadie dentro: vecinos que se fueron por los daños, cuarentena, o cerrado hasta que lo arreglen. */
+export const vacantNow = (building) => !!(building.evicted || building.lockdown) && !building.construction;
+
 /** Parte de la firma que cambia el pixel art: lote, estación, desgaste y densidad. */
 export function pixelKey(building, seasonKey, S) {
   const wear = building.wear || 0;
@@ -115,7 +119,8 @@ export function pixelKey(building, seasonKey, S) {
   const site = building.construction ? `:o${siteStage(building)}` : ''; // etapa de la obra
   const dmg = damageTier(building);
   const damage = dmg || building.burnt ? `:d${dmg}${building.burnt ? 'q' : ''}` : ''; // daños y hollín
-  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}`;
+  const alone = vacantNow(building) ? ':v' : '';
+  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}${alone}`;
 }
 
 /**
@@ -181,6 +186,7 @@ export function pixelJob(building, def, dayProgress, look, S) {
     closes: closing(def.id, variant), // hora a la que echa la persiana, si la tiene
     shut: shut && !building.closed && !building.suspended, // fuera de horario: persianas y luces apagadas, sin cinta
     suspended: !!building.suspended,
+    vacant: vacantNow(building),
     season: look,
     seed: Math.floor(hash01(building.gx || 0, building.gy || 0, 5) * 1e6),
     damage: damageTier(building), // grietas, ventanas rotas y derrumbe (effects-art.js)
@@ -275,17 +281,20 @@ export function pixelJob(building, def, dayProgress, look, S) {
 /** Dibuja un trabajo y le aplica los daños del edificio (las carreteras y las obras no los llevan). */
 export function renderPixelJob(job) {
   const p = job.params;
+  // los daños necesitan algo de detalle: para verlos de muy lejos se dibujan a densidad 2 y se reducen
+  if (p.damage && p.S === 1 && BREAKS(job.kind)) return shrink(renderPixelJob({ kind: job.kind, params: { ...p, S: 2, live: null } }), 1);
   plot.gx = p.gx || 0;
   plot.gy = p.gy || 0;
   // `live` (medidas en casillas): las personas se entregan aparte, en out.life, para que se muevan
   const wanted = p.live && !LIFELESS.has(job.kind);
-  const live = wanted && (p.damage || 0) < 2 ? p.live : null; // en ruinas no queda nadie
+  const live = wanted && (p.damage || 0) < 2 && !p.vacant ? p.live : null; // en ruinas o desalojado no queda nadie
   const shutDrive = openDrive(p.plan || null, p.access);
-  const close = wanted || stage.on ? openStage(true, !live) : null; // el edificio de dentro de una obra, sin gente
+  const broken = (p.damage || 0) > 1 && BREAKS(job.kind); // sin gente dentro ni en la acera
+  const close = wanted || stage.on || broken || p.vacant ? openStage(true, !live) : null; // el edificio de dentro de una obra, sin gente
   try {
     const out = withDamage(job);
     // los comercios y servicios tienen vecinos en la acera (tienda, casa y suelos ya traen lo suyo)
-    if (!CALM.has(job.kind)) streetLife(out, p, job.kind);
+    if (!CALM.has(job.kind) && !broken && !p.vacant) streetLife(out, p, job.kind);
     if (live && (!p.closed || p.shut) && !p.suspended) {
       const base = p.inner ? p.inner.params : p;
       out.life = collectLife(out, job.kind, { ...live, front: (base.rotation || 0) % 2 === 0 ? 'u' : 'v' });
@@ -308,6 +317,9 @@ export function renderPixelJob(job) {
   }
 }
 
+/** Familias con volumen que romper (las zonas de recreo y las piezas pequeñas usan los daños pintados). */
+const BREAKS = (kind) => !UNLIT.has(kind) && kind !== 'rod' && kind !== 'battery';
+
 const LIFELESS = new Set(['road', 'wildtree', 'lamp', 'rod', 'battery']);
 
 const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry', 'rod', 'battery']);
@@ -319,13 +331,23 @@ const UNLIT = new Set(['road', 'site', 'wildtree', 'lamp', 'zone']);
 const ASLEEP = { house: 0.3, tower: 0.42, social: 0.4, office: 0.45 };
 
 function withDamage(job) {
-  const out = drawArt(job);
   const p = job.params || {};
+  const fresh = !stage.survey; // al salir se deja como estaba
+  if (fresh) stage.survey = !!p.damage && BREAKS(job.kind);
+  let out;
+  try { out = drawArt(job); } finally { if (fresh) stage.survey = false; }
   const hurt = job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt);
   const panes = hurt ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
-  if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
+  if (p.night && p.vacant) sleepWindows(out.body, 1, () => 0); // vacío: todo a oscuras
+  else if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
   if (p.night && !p.shut && (p.damage || 0) < 2) out.glow = nightGlow([out.body, out.ground]);
+  const { geo, casters, dep } = out.body; // relight los suelta
+  if (out.S < 4) out.body.geo = out.ground.geo = null;
   if (out.S >= 4 && !UNLIT.has(job.kind)) relight(out, p);
+  if (hurt && geo && p.damage && BREAKS(job.kind)) {
+    if (p.burnt) applyDamage(out, { ...p, damage: 0 }, panes);
+    return wreck(out, p.damage, { geo, casters, dep, panes, size: p.size, seed: p.seed, night: p.night });
+  }
   return hurt ? applyDamage(out, p, panes) : out;
 }
 
