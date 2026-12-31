@@ -5,11 +5,12 @@
  * cruces. La cantidad crece con la red de carreteras y la población. Cada agente lleva su tipo de
  * vehículo o de peatón, su sentido de marcha y su paso, que los motores dibujan en pixel art
  * (pixel/vehicle-art.js). Los coches que pasan ante una parcela con sitio pueden entrar a aparcar (parking.js);
- * mientras tanto no cuentan como tráfico. En los cruces, coches y peatones respetan los semáforos (signals.js).
+ * mientras tanto no cuentan como tráfico. Con mal tiempo sale menos gente, y nadie entra en una calle inundada. En los cruces, coches y peatones respetan los semáforos (signals.js).
  */
 
 import { CONFIG } from '../game/config.js';
 import { IsoMath } from './iso.js';
+import { REPAIR } from '../game/repairs.js';
 import { refreshAccess } from './road-access.js';
 import { Parking } from './parking.js';
 import { clock, hasSignals, lightOf, redLeft } from './signals.js';
@@ -81,6 +82,7 @@ export class Traffic {
   constructor() {
     this.agents = [];
     this._roads = [];
+    this._wet = new Set(); // tramos inundados
     this._scanAt = 0;
     this.parking = new Parking((type) => this._newCar(type));
     this._all = [];
@@ -101,12 +103,20 @@ export class Traffic {
   /** Lista de tramos (se repasa cada segundo; las carreteras cambian poco). */
   _scan(grid) {
     this._roads = [];
-    for (let gy = 0; gy < grid.size; gy += CONFIG.MAP.ROAD_WIDTH) {
-      for (let gx = 0; gx < grid.size; gx += CONFIG.MAP.ROAD_WIDTH) {
+    this._wet.clear();
+    const w = CONFIG.MAP.ROAD_WIDTH;
+    const roads = [];
+    for (let gy = 0; gy < grid.size; gy += w) {
+      for (let gx = 0; gx < grid.size; gx += w) {
         const b = grid.tiles[gy][gx].building;
-        if (b && b.isRoot && b.id === 'road' && b.roadMask) this._roads.push({ gx, gy, mask: b.roadMask });
+        if (!b || !b.isRoot || b.id !== 'road' || !b.roadMask) continue;
+        let wet = grid.tiles[gy][gx].damage >= REPAIR.BROKEN; // una calle rota también está cortada
+        for (let y = gy; y < gy + w; y++) for (let x = gx; x < gx + w; x++) wet = wet || grid.tiles[y][x].flooded;
+        if (wet) this._wet.add(`${gx},${gy}`);
+        else roads.push({ gx, gy });
       }
     }
+    for (const r of roads) { const mask = this._mask(grid, r.gx, r.gy); if (mask) this._roads.push({ ...r, mask }); }
     this.junctions = this._roads.filter((r) => hasSignals(r.mask));
   }
 
@@ -177,14 +187,21 @@ export class Traffic {
     return a;
   }
 
+  /** Salidas de un tramo (−1 si no hay calle). Las que dan a una calle inundada están cortadas. */
   _mask(grid, gx, gy) {
     const t = grid.getTile(gx, gy);
     const b = t && t.building;
-    return b && b.isRoot && b.id === 'road' ? (b.roadMask || 0) : -1;
+    if (!b || !b.isRoot || b.id !== 'road') return -1;
+    let mask = b.roadMask || 0;
+    if (this._wet.size) {
+      const w = CONFIG.MAP.ROAD_WIDTH;
+      for (const d of DIRS) if (this._wet.has(`${gx + d.dx * w},${gy + d.dy * w}`)) mask &= ~d.bit;
+    }
+    return mask;
   }
 
-  /** Avanza la animación `dt` segundos y calcula la posición en pantalla de cada agente. */
-  update(grid, dt, population = 0, hour = 0.3) {
+  /** Avanza la animación `dt` segundos y calcula la posición en pantalla de cada agente. `outing` (0–1): cuánta gente deja salir el tiempo. */
+  update(grid, dt, population = 0, hour = 0.3, outing = 1) {
     this._scanAt -= dt;
     if (this._scanAt <= 0 || grid.accessStale) {
       this._scan(grid);
@@ -194,8 +211,8 @@ export class Traffic {
     }
     clock.time += dt;
     const n = this._roads.length;
-    const cars = n < 2 ? 0 : Math.min(45, Math.round(n / 3));
-    const walkers = n < 2 || population <= 0 ? 0 : Math.min(60, Math.round(n * 0.9), Math.ceil(population / 4));
+    const cars = n < 2 ? 0 : Math.round(Math.min(45, n / 3) * (0.3 + 0.7 * outing));
+    const walkers = n < 2 || population <= 0 ? 0 : Math.ceil(Math.min(60, Math.round(n * 0.9), population / 4) * outing);
     this.goal = walkers;
     const count = (kind) => this.agents.filter((a) => a.kind === kind).length;
     // los coches que faltan salen, si pueden, de los aparcamientos

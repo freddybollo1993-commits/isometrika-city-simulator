@@ -40,7 +40,7 @@ self.onmessage = (e) => {
     if (kind === 'creature') {
       const c = renderCreature(params);
       const agent = layer(c.canvas);
-      self.postMessage({ id, agent, ox: c.ox, oy: c.oy, S: c.S }, [agent.buf]);
+      self.postMessage({ id, agent, glow: c.glow, ox: c.ox, oy: c.oy, S: c.S }, c.glow ? [agent.buf, c.glow.data.buffer] : [agent.buf]);
       return;
     }
     const out = renderPixelJob({ kind, params }); // el mismo camino que el hilo principal: luz, daños y vecinos

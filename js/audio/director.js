@@ -127,6 +127,7 @@ const CLOCK = [
 ];
 const VOL = { schoolBell: 0.24, shutter: 0.3, tower: 0.42, whistle: 0.34, carillon: 0.3 };
 
+const OUTDOORS = new Set(['bird', 'nightbird', 'gull', 'insect', 'play', 'treat', 'busker', 'sweep']);
 const BIRD_IDS = Object.keys(CUES).filter((id) => CUES[id].fam === 'bird');
 const TREATS = Object.keys(CUES).filter((id) => CUES[id].treat);
 
@@ -153,6 +154,7 @@ export function weigh(c, mood) {
     if (!place || place.k < 0.04 || (cue.open && place.open === false)) continue;
     let w = cue.w * s * p * Math.sqrt(place.k);
     if (cue.fam === 'bird') w *= mood.birds.has(id) ? 1.5 : 0.25;
+    if (OUTDOORS.has(cue.fam)) w *= Math.max(0, 1 - 1.3 * Math.max(c.rain, c.gale)); // con mal tiempo, a cubierto
     if (place.open !== undefined) w *= 1 + 1.8 * place.k * c.near; // de cerca, manda el sitio que se mira
     if (cue.treat) w *= mood.treat === id ? 1 : 0;
     if (cue.wind) w *= mood.wind > 0.5 ? 1.6 : 0.2;
@@ -180,6 +182,10 @@ export const BEDS = {
   fountain: { vol: 0.22, gap: [-1.3, -1], place: 'fountain', k: (c) => (c.places.fountain && c.snow < 0.6 ? c.places.fountain.k * (0.3 + 0.7 * c.near) : 0) },
   brook: { vol: 0.2, gap: [-1, 1], place: 'garden', k: (c) => { const p = c.places.garden || c.places.waterworks || c.places.pond; return p && c.snow < 0.6 ? p.k * (0.3 + 0.7 * c.near) : 0; } },
   crickets: { vol: 0.14, gap: [-1.5, 1], k: (c) => c.green * c.dark * (1 - Math.min(1, c.snow * 3)) * ({ spring: 0.6, summer: 1, autumn: 0.5 }[c.season] || 0) },
+  rain: { vol: 0.2, gap: [-1.8, -1.3], k: (c) => Math.min(1, c.rain * 2) * (c.rain > 0.7 ? 0.45 : 1) * (0.6 + 0.4 * c.near) },
+  downpour: { vol: 0.26, gap: [-1.8, -1.3], k: (c) => Math.max(0, c.rain - 0.6) * 2.5 * (0.65 + 0.35 * c.near) },
+  gale: { vol: 0.3, gap: [-2.4, -0.4], k: (c) => c.gale },
+  twister: { vol: 0.42, gap: [-1.6, -1.2], at: 'twister', k: (c) => (c.twister ? c.twister.k : 0) },
   town: { vol: 0.2, gap: [-2, 1], k: (c) => Math.max(c.built, c.street) * (0.9 - 0.45 * c.near) * (1 - 0.45 * c.dark) },
 };
 
@@ -313,7 +319,7 @@ export class Director {
       const k = bed.k(c, this.mood);
       const b = this.beds[id] || (this.beds[id] = { until: 0, on: [], asked: false });
       b.on = b.on.filter((q) => q.end > now);
-      const x = bed.x ? c[bed.x] * 0.6 : bed.place && c.places[bed.place] ? c.places[bed.place].x * 0.6 : 0;
+      const x = bed.at ? (c[bed.at] ? c[bed.at].x * 0.8 : 0) : bed.x ? c[bed.x] * 0.6 : bed.place && c.places[bed.place] ? c.places[bed.place].x * 0.6 : 0;
       if (Math.abs(k - (b.k ?? -1)) > 0.02) { // al mover la cámara, el fondo la sigue
         b.k = k;
         for (const q of b.on) q.gain.gain.setTargetAtTime(q.base * k, now, 0.5);

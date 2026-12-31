@@ -10,7 +10,7 @@ import { Director, CUES, BEDS, dayMood, weigh } from '../js/audio/director.js';
 import { Music, THEMES, vignette, midiOf } from '../js/audio/music.js';
 import { listen, nowhere, closeness } from '../js/audio/scene.js';
 import { AudioManager } from '../js/game/audio.js';
-import { seasonLook } from '../js/game/calendar.js';
+import { seasonLook, lookPhase, DAYS_PER_YEAR } from '../js/game/calendar.js';
 import { IsoMath } from '../js/engine/iso.js';
 
 /** Un contexto de audio de mentira que vigila lo que un navegador rechazaría. */
@@ -134,6 +134,11 @@ test('director: cada estación, cada hora y cada sitio suenan a lo suyo', () => 
   assert.ok(w({ sea: 0.8, part: 'noon' }).gull && !w({ ...field, part: 'noon' }).gull, 'gaviotas, solo en la costa');
   assert.ok(w({ near: 0.9, walkers: 5, green: 0.8, tint: 0.9, season: 'autumn' }).leafSteps, 'en otoño se pisan hojas');
   assert.ok(w({ places: place('works') }).nails && !w({ places: place('works'), part: 'night' }).nails, 'de noche no se martillea');
+});
+
+test('el primer año empieza sin nieve también en el sonido', () => {
+  assert.equal(seasonLook(lookPhase(1, 0)).snow, 0);
+  assert.ok(seasonLook(lookPhase(DAYS_PER_YEAR + 1, 0)).snow > 0.5, 'los demás, con el deshielo');
 });
 
 test('director: de cerca manda lo que se mira: la granja se oye más que el campo', () => {
@@ -277,10 +282,11 @@ test('se oye lo que se ve: el mar en la costa, los coches en la calle y cada edi
 test('sin Web Audio el juego funciona igual, y los avisos eligen su sonido', () => {
   const a = new AudioManager();
   a.ensureContext();
-  for (const name of Object.getOwnPropertyNames(AudioManager.prototype).filter((n) => n.startsWith('play') && n !== 'play' && n !== 'playToast')) {
+  for (const name of Object.getOwnPropertyNames(AudioManager.prototype).filter((n) => n.startsWith('play') && !['play', 'playToast', 'playThunder'].includes(n))) {
     a[name]();
     assert.ok(TOUCH[name.slice(4).toLowerCase()], name);
   }
+  a.playThunder(3, 4); // el trueno no es un toque: suena según dónde cae el rayo
   a.update({}, 0.3);
   const heard = [];
   a.play = (n) => heard.push(n);

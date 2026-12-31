@@ -11,7 +11,7 @@ function until(sim, day) {
   const seen = [];
   while (sim.day < day) {
     sim.tick(stillCamera);
-    for (const e of sim.events) if (e.type === 'crisis') seen.push([sim.day, e.text]);
+    for (const e of sim.events) if (e.type === 'crisis' && !e.text.startsWith('🏚️')) seen.push([sim.day, e.text]);
   }
   return seen;
 }
@@ -20,9 +20,9 @@ test('los avisos salen en sus días, la criatura el 120 y la crisis termina sola
   const { sim } = createCity({ crisis: true });
   const seen = until(sim, 160);
   const emerge = CRISIS.emerge.day;
-  assert.deepEqual([...new Set(seen.map(([d]) => d))], [...CRISIS.stages.map((s) => s.day), emerge, emerge + CRISIS.activeDays]);
+  const days = [...new Set(seen.filter(([, x]) => !x.startsWith('🧬')).map(([d]) => d))];
+  assert.deepEqual(days, [...CRISIS.stages.map((s) => s.day), emerge, emerge + CRISIS.activeDays]);
   assert.equal(sim.crisis.phase, 'balance');
-  assert.equal(sim.crisis.next(), null);
 });
 
 test('tamaño y punto de salida se sortean una vez, en la playa, y sobreviven al guardado', () => {
@@ -70,7 +70,7 @@ test('durante la crisis no aparecen otras amenazas ni empiezan catástrofes', ()
   sim.threats._trySpawn = () => assert.fail('no debe aparecer otra amenaza');
   sim.disasters.warning = null;
   sim.disasters.activeDisaster = null;
-  sim.disasters.pressure = 99.9;
+  sim.disasters.plan = [{ day: sim.day + 4, type: 'storm', sev: 1 }];
   runDays(sim, CRISIS.activeDays - 1);
   assert.equal(sim.disasters.warning, null);
   assert.equal(sim.disasters.activeDisaster, null);
@@ -100,8 +100,11 @@ function play(response, preps = [], size = 3) {
   for (const id of preps) assert.ok(sim.crisis.prepare(id).ok, id);
   until(sim, CRISIS.emerge.day);
   if (response) assert.ok(sim.crisis.respond(response).ok);
-  const locked = sim.crisis.lockedRoots().size;
-  while (sim.crisis.phase !== 'balance') sim.tick(stillCamera);
+  let locked = 0;
+  while (sim.crisis.phase !== 'balance') {
+    sim.tick(stillCamera);
+    locked = Math.max(locked, sim.crisis.lockedRoots().size);
+  }
   return { sim, locked, result: sim.crisis.result };
 }
 
@@ -123,6 +126,99 @@ test('cada respuesta hace menos destrozo que no hacer nada, y prepararse ayuda',
     assert.ok(ready.ruins + ready.damaged <= bare.ruins + bare.damaged, `${id} preparado`);
     assert.ok(ready.shielded > 0);
   }
+});
+
+test('el asalto se puede ordenar con el Tesoro vacío y se nota cada día', () => {
+  const { sim, grid, center } = createCity({ crisis: true });
+  runDays(sim, 118, (s) => autoPlayer(s, grid, center));
+  until(sim, CRISIS.emerge.day);
+  sim.economy.ledger.balances.state = 300;
+  const r = sim.crisis.respond('assault');
+  assert.ok(r.ok && r.advance > 0);
+  assert.equal(sim.crisis.strength, 100);
+  const seen = until(sim, CRISIS.emerge.day + 2);
+  assert.ok(seen.some(([, text]) => text.includes('Asalto')), 'hay parte del día');
+  assert.ok(sim.crisis.creature.arrived && sim.crisis.strength < 100);
+  until(sim, CRISIS.emerge.day + CRISIS.responses.assault.days + 3);
+  assert.equal(sim.crisis.phase, 'balance');
+  assert.equal(sim.crisis.result.byRegion, false);
+});
+
+test('el plan no gasta sus días mientras la criatura viene de camino', () => {
+  const { sim, grid, center } = createCity({ crisis: true });
+  runDays(sim, 118, (s) => autoPlayer(s, grid, center));
+  until(sim, CRISIS.emerge.day);
+  sim.crisis.creature.y += 30; // muy lejos
+  sim.crisis.respond('assault');
+  until(sim, CRISIS.emerge.day + 3);
+  assert.equal(sim.crisis.phase, 'active');
+  assert.equal(sim.crisis.strength, 100);
+  until(sim, CRISIS.emerge.day + 12);
+  assert.equal(sim.crisis.phase, 'balance');
+});
+
+test('si la región la echa al mar vuelve con menos aviso, más dura, y cada vez antes; vencida, no vuelve', () => {
+  const { sim, grid, center } = createCity({ crisis: true });
+  runDays(sim, 118, (s) => autoPlayer(s, grid, center));
+  sim.crisis.size = 1;
+  const c = sim.crisis;
+  const gaps = [];
+  const forms = [];
+  for (let i = 0; i < 4; i++) {
+    while (c.phase !== 'balance') sim.tick(stillCamera);
+    assert.equal(c.result.byRegion, true);
+    gaps.push(c.returnDay - sim.day);
+    forms.push(c.form);
+    if (i === 0) {
+      const copy = new CrisisSystem(sim);
+      copy.deserialize(JSON.parse(JSON.stringify(c.serialize())));
+      assert.deepEqual(copy.next(), c.next());
+    }
+    const { returnDay } = c;
+    while (c.phase !== 'active') sim.tick(stillCamera);
+    assert.equal(sim.day, returnDay);
+  }
+  assert.deepEqual(gaps, [40, 25, 20, 20]);
+  assert.deepEqual(forms, [2, 3, 3, 3]);
+  assert.equal(c.rage, CRISIS.maxRage);
+  assert.equal(c.size, 3);
+  assert.ok(c.respond('assault').ok);
+  while (c.phase !== 'balance') sim.tick(stillCamera);
+  assert.equal(c.returnDay, null);
+  assert.equal(c.next(), null);
+  assert.equal(sim.remains.list.length, 1);
+});
+
+test('desde la alerta final se puede desplegar el equipo, que espera ya en su sitio', () => {
+  const { sim, grid, center } = createCity({ crisis: true });
+  runDays(sim, 108, (s) => autoPlayer(s, grid, center));
+  assert.equal(sim.crisis.respond('assault').ok, false, 'antes de la alerta no');
+  until(sim, 111);
+  assert.ok(sim.crisis.respond('assault').ok);
+  assert.ok(!sim.crisis.deployed);
+  until(sim, CRISIS.emerge.day);
+  assert.ok(sim.crisis.deployed && sim.crisis.strength === 100);
+  until(sim, CRISIS.emerge.day + 1);
+  assert.ok(sim.crisis.creature.arrived && sim.crisis.strength < 100);
+});
+
+test('mientras el equipo viene de camino la criatura hace el daño de siempre', () => {
+  const { sim, grid, center } = createCity({ crisis: true });
+  runDays(sim, 118, (s) => autoPlayer(s, grid, center));
+  until(sim, CRISIS.emerge.day);
+  const free = sim.crisis.dailyDamage();
+  const { trip } = sim.crisis.respond('quarantine');
+  assert.ok(trip.days >= 0.5);
+  assert.equal(sim.crisis.dailyDamage(), free);
+  const [e] = sim.advance(trip.days);
+  assert.match(e.text, /ya está en su sitio/);
+  assert.ok(sim.crisis.dailyDamage() < free);
+  assert.equal(sim.advance(trip.days).length, 0, 'se avisa una vez');
+});
+
+test('sin respuesta, cuanto mayor es la criatura más derriba, y ninguna se va de vacío', () => {
+  const ruins = [1, 2, 3].map((size) => play(null, [], size).result.ruins);
+  assert.ok(ruins[0] >= 2 && ruins[2] > ruins[0], ruins.join());
 });
 
 test('la cuarentena cierra edificios mientras dura y el balance sobrevive al guardado', () => {

@@ -6,12 +6,12 @@
  */
 
 import { Preferences } from './preferences.js';
-import { seasonLook, seasonPhase } from './calendar.js';
+import { seasonLook, lookPhase } from './calendar.js';
 import { createMixer } from '../audio/mixer.js';
 import { Studio } from '../audio/studio.js';
 import { Director } from '../audio/director.js';
 import { Music } from '../audio/music.js';
-import { listen, nowhere, partOfDay } from '../audio/scene.js';
+import { listen, nowhere, bearing, partOfDay } from '../audio/scene.js';
 import { TOUCH } from '../audio/forge/play.js';
 
 const EVERY = 0.2; // segundos entre dos repasos de lo que hay que tocar
@@ -19,11 +19,11 @@ const AHEAD = 0.7; // con cuánto adelanto se programa la música: aguanta los t
 const HUSHED = 0.3; // con una pantalla encima, la ciudad se oye de fondo
 
 /** Volumen de cada toque y aviso. */
-const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, earthquake: 0.95, flood: 0.8, heat: 0.4 };
+const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, salvo: 0.5, earthquake: 0.95, flood: 0.8, heat: 0.4 };
 /** Los que apartan la música y el ambiente, y cuántos segundos. */
 const ALERTS = { siren: 3, earthquake: 3, flood: 3, heat: 2, roar: 2 };
 /** Segundos que deben pasar para repetir cada uno: diez avisos a la vez suenan como uno. */
-const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, earthquake: 4 };
+const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, salvo: 2.6, earthquake: 4 };
 
 const volume = (key) => { const v = Preferences.get(key); return Number.isFinite(v) ? v : 1; };
 
@@ -186,7 +186,7 @@ export class AudioManager {
     if (this.volumeOf('ambient') > 0) {
       const scene = title ? nowhere({ sea: 0.7, seaX: 0.3, green: 0.4, woods: 0.3 }) : listen({
         grid: game.grid, camera: game.camera, width: window.innerWidth, height: window.innerHeight,
-        agents: game.traffic.agents, people: this._people(game), hour, look: seasonLook(seasonPhase(sim.day, hour)), season,
+        agents: game.traffic.agents, people: this._people(game), hour, look: seasonLook(lookPhase(sim.day, hour)), season, sky: sim.weather.now, twister: sim.disasters.tornado(),
       });
       this.director.step(now, scene, { day: title ? 1 : sim.day, hour });
     } else if (this.director.mood) { this.director.stop(); this.director.mood = this.director.day = null; }
@@ -216,7 +216,25 @@ export class AudioManager {
   playChime() { this.play('chime'); }
   playSiren() { this.play('siren'); }
   playRoar() { this.play('roar'); }
+  playSalvo() { this.play('salvo'); }
   playEarthquake() { this.play('earthquake'); }
   playFlood() { this.play('flood'); }
   playHeat() { this.play('heat'); }
+
+  /** El trueno de un rayo en la casilla (x, y): cuanto más lejos cae, más tarda y más sordo llega. */
+  playThunder(x, y) {
+    const game = typeof window !== 'undefined' && window.gameInstance;
+    if (this.muted || !this.ctx || this.ctx.state !== 'running' || !game || this.volumeOf('ambient') <= 0) return;
+    const { x: side, off } = bearing({ camera: game.camera, width: window.innerWidth, height: window.innerHeight }, x, y);
+    const far = Math.min(0.85, off * 0.6 * (1.3 - 0.5 * Math.min(1, game.camera.zoom / 2)));
+    const t = this.ctx.currentTime + 0.05 + far * 2.2;
+    const close = far < 0.4;
+    this.studio.get(close ? 'thunderclap' : 'thunder', (buffer) => {
+      if (!buffer) return;
+      const now = this.ctx.currentTime;
+      if (now > t + 2) return;
+      if (close) this.mixer.duck(Math.max(t, now), 1.2);
+      this.mixer.play(close ? 'alert' : 'ambient', buffer, Math.max(t, now + 0.02), { x: side * 0.7, far, vol: close ? 0.75 : 0.8, rate: 0.92 + Math.random() * 0.16, room: 0.5 });
+    });
+  }
 }

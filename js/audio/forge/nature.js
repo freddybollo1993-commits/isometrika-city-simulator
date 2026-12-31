@@ -4,7 +4,7 @@
  * un pitido cualquiera), y el viento suena por lo que mueve: hojas tiernas, hojas secas, ramas peladas o nieve.
  */
 
-import { blank, curve, smooth, noise, filter, shape, mix, sing, strike, tick, BODIES, loose, throat, bubble, water, puff } from './dsp.js';
+import { blank, curve, smooth, noise, filter, shape, mix, sing, strike, tick, BODIES, loose, throat, bubble, water, grains, puff } from './dsp.js';
 
 const hump = (dur, a = 0.2, b = 0.5) => (t) => smooth(t / (dur * a)) * (1 - smooth((t - dur * (1 - b)) / (dur * b)));
 /** Una sílaba silbada: `pts` es el dibujo del tono en fracciones de su duración. */
@@ -103,6 +103,53 @@ export const WEATHER = {
     const out = blank(3.4);
     for (let t = 0.05; t < 2.9; t += r.in(0.25, 0.75)) { const f = r.in(700, 1700); bubble(out, t, f, { vel: r.in(0.4, 1), rise: r.in(1, 3), r }); if (r() < 0.4) bubble(out, t + 0.05, f * 1.4, { vel: 0.3, r }); }
     return out;
+  },
+  rain(r) { // lluvia sobre tejados y asfalto: una cortina fina y miles de gotas
+    const d = 8;
+    const e = curve([[0, 0], [1.4, 1], [d - 1.4, 1], [d, 0]]);
+    const out = shape(filter(filter(noise(d, r), 'high', 900, 0.6), 'low', 6500, 0.6), (t) => e(t) * 0.22 * (0.9 + 0.1 * Math.sin(6.283 * 0.4 * t)));
+    grains(out, r, { from: 0.1, to: d - 0.15, rate: (t) => 260 * e(t) + 1, lo: 1400, hi: 6500, len: [0.002, 0.007], vel: 0.35 });
+    return water(out, r, { from: 0.1, to: d - 0.15, rate: (t) => 30 * e(t) + 1, lo: 600, hi: 2400, vel: 0.35 });
+  },
+  downpour(r) { // chaparrón: el agua cae en tromba y corre por el suelo
+    const d = 8;
+    const [a, p] = [r.in(0.2, 0.4), r.in(0, 6)];
+    const e = curve([[0, 0], [1.4, 1], [d - 1.4, 1], [d, 0]]);
+    const out = shape(filter(noise(d, r), 'band', (t) => 1500 + 500 * Math.sin(6.283 * a * t + p), 0.45), e);
+    grains(out, r, { from: 0.1, to: d - 0.15, rate: (t) => 420 * e(t) + 1, lo: 900, hi: 4800, len: [0.003, 0.01], vel: 0.5 });
+    return water(out, r, { from: 0.1, to: d - 0.15, rate: (t) => 90 * e(t) + 1, lo: 380, hi: 1700, vel: 0.5 });
+  },
+  gale(r) { // vendaval: el aire ruge y silba al pasar por cables y esquinas
+    const d = r.in(7, 9);
+    const e = gust(r, d);
+    const out = air(r, d, e, 260, 760, 1);
+    for (const [f, k] of [[r.in(420, 520), 0.5], [r.in(690, 840), 0.3]]) mix(out, shape(filter(noise(d, r), 'band', (t) => f * (0.8 + 0.5 * e(t)), 14), (t) => e(t) ** 2), 0, k);
+    return out;
+  },
+  twister(r) { // el tornado: un tren que no acaba de pasar, con cascotes dentro
+    const d = 7;
+    const e = curve([[0, 0], [1.2, 1], [d - 1.2, 1], [d, 0]]);
+    const w = r.in(2.6, 3.4);
+    const out = shape(filter(noise(d, r, 'brown'), 'band', (t) => 230 + 70 * Math.sin(6.283 * w * 0.5 * t), 0.6), (t) => e(t) * (0.72 + 0.28 * Math.sin(6.283 * w * t)));
+    mix(out, air(r, d, e, 300, 620, 1), 0, 0.45);
+    return grains(out, r, { from: 0.4, to: d - 0.4, rate: (t) => 45 * e(t) + 1, lo: 400, hi: 2200, len: [0.006, 0.02], vel: 0.4, q: 2 });
+  },
+  thunder(r) { // trueno lejano: retumba y rueda por el cielo
+    const d = r.in(5, 6.5);
+    const out = blank(d);
+    const lobes = Array.from({ length: r.int(4, 6) }, (_, i) => [0.15 + i * r.in(0.45, 0.85), r.in(0.45, 1) * 0.82 ** i, r.in(0.5, 1.1)]);
+    const e = (t) => { let s = 0; for (const [at, v, w] of lobes) if (t > at - 0.12) s += v * smooth((t - at + 0.12) / 0.12) * Math.exp(-Math.max(0, t - at) / w); return s * (1 - smooth((t - d + 1) / 1)); };
+    mix(out, shape(filter(noise(d, r, 'brown'), 'low', (t) => 170 + 420 * Math.min(1, e(t)), 0.6), e), 0, 1.6);
+    return mix(out, shape(filter(noise(d, r), 'band', (t) => 230 + 260 * Math.min(1, e(t)), 0.8), e), 0, 0.5);
+  },
+  thunderclap(r) { // el rayo cae aquí al lado: chasquido que rasga el aire, golpe y eco largo
+    const d = 5;
+    const out = blank(d);
+    for (let i = 0, t = 0.004; i < 9; i++, t += r.in(0.012, 0.05)) puff(out, t, { dur: r.in(0.03, 0.09), a: 0.001, f: r.in(1500, 4200), q: 0.5, vel: r.in(0.7, 1.4), r });
+    puff(out, 0.2, { dur: 1.1, a: 0.006, f: (t) => 1300 * Math.exp(-t * 5) + 190, q: 0.45, vel: 2.4, r });
+    const e = curve([[0, 0], [0.22, 0], [0.32, 1], [1.1, 0.5], [1.5, 0.62], [2.4, 0.25], [d, 0]]);
+    mix(out, shape(filter(noise(d, r, 'brown'), 'low', (t) => 200 + 500 * e(t), 0.6), e), 0, 1.7);
+    return mix(out, shape(filter(noise(d, r), 'band', 420, 0.7), e), 0, 0.45);
   },
   fountain(r) { // la fuente de una plaza: chorro y salpicaduras
     const d = 8;

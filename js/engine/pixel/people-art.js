@@ -243,6 +243,59 @@ export const ACTS = {
   sitDrink: { n: 10, fps: 4, sit: true, at: (f) => ({ ...ACTS.drink.at(f) }) },
 };
 
+/** Inclinación del fusil o la lanza, en grados: de frente, en diagonal y casi en vertical. */
+export const TILTS = [0, 36, 66];
+/** Punta del arma o de la lanza, en píxeles de mundo desde los pies (mirando a la derecha). */
+export const muzzle = (tilt, len) => {
+  const a = (TILTS[tilt] * Math.PI) / 180;
+  return { x: (4 + Math.cos(a) * len) / 4, y: (-16 - Math.sin(a) * len) / 4 };
+};
+/** Punto a `d` píxeles de la mano, siguiendo la inclinación. */
+const along = (tilt, d) => {
+  const a = (TILTS[tilt] * Math.PI) / 180;
+  return [4 + Math.cos(a) * d, 2 - Math.sin(a) * d];
+};
+TILTS.forEach((_, tilt) => {
+  // fusil: 0 y 1, disparando; 2 y 3, apuntando
+  ACTS[`aim${tilt}`] = {
+    n: 4, fps: 14, at: (f) => {
+      const kick = f === 0 ? -1 : 0;
+      const q = (d) => { const [x, y] = along(tilt, d + kick); return [x, y]; };
+      return {
+        R: q(1).map(Math.round), L: q(6).map(Math.round), crouch: 1,
+        item: (g, p) => {
+          const bar = (a, b, c, t) => g.line(p.cx + q(a)[0], p.chest + q(a)[1], p.cx + q(b)[0], p.chest + q(b)[1], c, t);
+          bar(-4, 0, C.wood, 2);
+          bar(0, 6, C.dark, 2);
+          bar(1, 5, hex('#64748b'), 1);
+          bar(6, 12, C.dark, 1);
+          const [mx, my] = q(3);
+          g.rect(p.cx + mx, p.chest + my + 2, 2, 3, C.dark);
+          if (f > 1) return;
+          const [x, y] = q(14);
+          g.rect(p.cx + x - 1, p.chest + y - 1, 3, 3, C.spark);
+          for (const [i, j] of f ? [[2, 0], [0, -2]] : [[2, 1], [1, -2], [-2, 0]]) g.set(p.cx + x + i, p.chest + y + j, C.fire);
+        },
+      };
+    },
+  };
+  // lanza de agua; el resto de la manguera, hasta el camión, lo traza squads.js en el suelo
+  ACTS[`spray${tilt}`] = {
+    n: 2, fps: 6, at: (f) => {
+      const q = (d) => along(tilt, d);
+      return {
+        R: q(0).map(Math.round), L: q(4).map(Math.round), crouch: 1, dy: 0,
+        item: (g, p) => {
+          const hose = hex('#3d454c');
+          g.line(p.cx - 5, p.foot, p.cx + q(-2)[0], p.chest + q(-2)[1] + 2, hose, 1);
+          g.line(p.cx + q(-1)[0], p.chest + q(-1)[1], p.cx + q(5)[0], p.chest + q(5)[1], C.dark, 2);
+          g.rect(p.cx + q(6)[0], p.chest + q(6)[1], 2, 2, f ? hex('#e8c25a') : hex('#d8b04a'));
+        },
+      };
+    },
+  };
+});
+
 /** Lista de tonos de piel y pelo; la semilla de cada persona decide además cara, peinado y ropa. */
 const pickOf = (seed) => (k, n) => Math.floor(hash01(seed, k, 5) * n) % n;
 
@@ -273,7 +326,7 @@ const KIDS = [['short', 'side', 'curly', 'quiff', 'afro'], ['bob', 'pony', 'long
 const NAPE = ['..hhhhh..', '.hHHHhhk.', 'hHHHhhhhk', 'hHHhhhhhk', 'hHhhhhhhk', 'hhhhhhhkk', 'hhhhhhhkk', '.hhhhhkk.', '...sdd...'];
 
 /** Qué sombrero es cada color de los repartos: casco, paja, gorra de plato, gorro de lana o visera. */
-const HATS = { '#f6c62c': 'helmet', '#f3f5f8': 'helmet', '#facc15': 'helmet', '#3f8fd0': 'helmet', '#c8372d': 'helmet', '#e2c079': 'straw', '#d9b36a': 'straw', '#1f2f55': 'plate', '#c0392b': 'wool' };
+const HATS = { '#4d5a34': 'helmet', '#f6c62c': 'helmet', '#f3f5f8': 'helmet', '#facc15': 'helmet', '#3f8fd0': 'helmet', '#c8372d': 'helmet', '#e2c079': 'straw', '#d9b36a': 'straw', '#1f2f55': 'plate', '#c0392b': 'wool' };
 const HAT_ART = {
   // 1–4 rampa, b banda, * insignia
   helmet: [-3, ['...3443...', '..344322..', '.34432221.', '.34332221.', '1333222211', '.......111']],
@@ -519,13 +572,18 @@ export function drawFigure(o = {}, act = 'stand', f = 0, width = FIG.W) {
   });
   const hairTone = { h: hair[2], H: hair[3], k: hair[1], s: skin[2], d: skin[1] };
   const cuts = o.child ? KIDS[fem ? 1 : 0] : fem ? WOMEN : MEN;
-  const cutName = cuts[R(9, cuts.length)];
+  const cutName = o.crop ? 'buzz' : cuts[R(9, cuts.length)];
   const [start, cut] = CUTS[cutName];
   const under = hatKind ? 2 : -99; // con sombrero solo asoma el pelo de los lados
   if (o.back) {
     if (cutName === 'bald') { stamp(FACE.slice(0, 8), 0, { l: skin[3], s: skin[2], d: skin[1] }); stamp(['hhhhhhhhk', '.hhhhhkk.'], 5, hairTone); } else {
       if (cutName === 'afro' || cutName === 'bun') stamp(cut.map((l) => l.replace(/(?<=[hHk]+)\.+(?=[hHk])/g, (m) => 'h'.repeat(m.length))), start, hairTone, under);
-      stamp(cutName === 'buzz' ? NAPE.map((l) => l.replace(/H/g, 'h')) : NAPE, 0, hairTone, under);
+      if (o.crop) { // rapado: solo asoma la nuca bajo el casco
+        const steel = toneRamp(hex(o.hat || '#4d5a34'));
+        stamp(['332222111', '322222111', '.2221111.'], 3, { 1: steel[0], 2: steel[1], 3: steel[2] });
+        stamp(['..lsssd..', '..lsssd..'], 6, { l: skin[3], s: skin[2], d: skin[1] });
+      }
+      else stamp(cutName === 'buzz' ? NAPE.map((l) => l.replace(/H/g, 'h')) : NAPE, 0, hairTone, under);
       stamp(['..hhhhh..'], -1, hairTone, under);
       if (['long', 'waves'].includes(cutName)) stamp(['hhHhhhhkk', 'hhHhhhkhk', '.hHhhhkk.', '..hhhkk..'], 7, hairTone);
       if (cutName === 'pony') stamp(['...dkd...', '...hHk...', '..hHhhk..', '..hHhhk..', '...hhk...', '...hk....'], 3, { ...hairTone, d: hex('#d9542c') });

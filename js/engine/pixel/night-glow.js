@@ -6,7 +6,7 @@
  * El halo va a un píxel por píxel lógico, en escalones, para que siga siendo pixel art.
  */
 
-const LIT = new Set(['#fde68a', '#f5b94a', '#f5c96a', '#fff0a8', '#ffe9a8', '#fff6c2', '#fffbe0', '#ffe08a', '#ffdf8a', '#fff1bd', '#ffd23f', '#ff6b6b', '#7db4ff']
+const LIT = new Set(['#fde68a', '#f5b94a', '#f5c96a', '#fff0a8', '#ffe9a8', '#fff6c2', '#fffbe0', '#ffe08a', '#ffdf8a', '#fff1bd', '#ffd23f', '#ff6b6b', '#7db4ff', '#8dffb8', '#9ff3ff', '#ff8a7a']
   .map((c) => parseInt(c.slice(1), 16)));
 
 const isLit = (data, i) => data[i + 3] === 255 && data[i] >= 120 && LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);

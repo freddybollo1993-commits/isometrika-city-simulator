@@ -32,7 +32,7 @@ export const SITE_FAMILY = {
   commercial_maintenance: 'steel', commercial_super: 'steel', commercial_market: 'steel', utility_power_plant: 'steel',
   utility_water_plant: 'steel', transit_bus_terminal: 'steel',
   commercial_stall: 'flat', deco_plaza: 'flat', deco_park: 'flat', deco_botanical: 'flat', deco_lamp: 'flat', recreation_zone: 'flat',
-  farm_organic: 'flat', utility_power_solar: 'flat', supply_quarry: 'flat', service_barrier: 'flat',
+  farm_organic: 'flat', utility_power_solar: 'flat', utility_lightning_rod: 'flat', utility_battery: 'flat', supply_quarry: 'flat', service_barrier: 'flat',
 };
 
 /** Dónde queda el edificio principal dentro de su parcela [u0, u1, v0, v1], medido en su arte terminado. */

@@ -60,12 +60,12 @@
       <!-- Controles de tiempo, velocidad y Menú Desplegable Maestro -->
       <div class="hud-right-controls">
         <div class="hud-item hud-time" title="Tiempo de juego">
-          <div class="day-display-group">
-            <span class="day-text"><span id="stat-sky"></span> <span id="stat-day">Día 1</span> <b id="stat-clock" class="day-clock">6:00</b></span>
+          <button type="button" id="btn-weather" class="day-display-group" title="El tiempo" aria-label="El tiempo y el pronóstico">
+            <span class="day-text"><span id="stat-sky"></span> <span id="stat-day">Día 1</span> <b id="stat-clock" class="day-clock">6:00</b> <span id="stat-forecast" class="day-forecast"></span></span>
             <div class="day-progress-container" title="Progreso del día actual">
               <div id="day-progress-bar" class="day-progress-fill" style="width: 0%;"></div>
             </div>
-          </div>
+          </button>
           <div class="speed-group">
             <button class="btn-spd" data-speed="0" title="Pausar">⏸️</button>
             <button class="btn-spd active" data-speed="1" title="Velocidad normal (40 segundos por día)">▶️</button>

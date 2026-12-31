@@ -13,6 +13,7 @@ import { PixelCanvas, hex, mix, hash01 } from './pixel-canvas.js';
 import { toneRamp } from './hi-bit.js';
 import { SUN } from './car-model.js';
 import { smooth } from './ground-hd.js';
+import { creatureForms } from './creature-forms.js';
 
 export const K = 22.63;
 const KZ = 1.1547;
@@ -96,7 +97,7 @@ const wave = (t) => Math.sin(t * Math.PI * 2);
 const BEAST = {
   skin: toneRamp(hex('#33788c')), belly: toneRamp(hex('#b9c4a4')), rock: toneRamp(hex('#8a7458')), rim: toneRamp(hex('#a58d6b')),
   moss: toneRamp(hex('#6f8b4f')), claw: toneRamp(hex('#e3dcc4')), weed: toneRamp(hex('#5c8f3a')), red: toneRamp(hex('#c4443a')), white: toneRamp(hex('#e8e6df')),
-  glow: hex('#3fe6f5'), glowHot: hex('#d6ffff'), dark: hex('#152a3c'), mouth: hex('#7d2b45'),
+  glow: hex('#3fe6f5'), glowHot: hex('#d6ffff'), lit: mix(hex('#3fe6f5'), hex('#d6ffff'), 0.35), dark: hex('#152a3c'), mouth: hex('#7d2b45'),
 };
 const CORAL = ['#ee6d57', '#f0a13c', '#d95a92', '#f4bf4a', '#e8785a'].map((c) => toneRamp(hex(c)));
 const SHELL = { a: -4, z: 18, ra: 25, rc: 19, rz: 19 };
@@ -135,13 +136,12 @@ const REEF = (() => {
   tuft(-2, -13, 3.4, 4);
   tuft(-16, -9, 3.2, 2);
   // algas que cuelgan por encima del borde
-  const weed = [];
   for (const [g, len] of [[0.42, 0.7], [0.55, 1.5], [0.66, 1], [1.42, 1.5], [1.54, 0.9], [1.64, 1.7], [2.5, 1.1], [2.62, 0.6], [-0.6, 1.3], [-0.72, 0.8], [-1.5, 1.4], [-1.62, 0.9], [-2.4, 1.2]]) {
     const at = (k, z) => [SHELL.a + Math.cos(g) * SHELL.ra * k, Math.sin(g) * SHELL.rc * k, z];
     const top = at(0.93 - len * 0.05, SHELL.z + 5 + len * 3); const mid = at(1.12, SHELL.z + 2.5); const low = at(1.13, SHELL.z - 4.5 * len);
-    weed.push(cap(top, mid, 0.7, 1.15), cap(mid, low, 1.15, 0.45));
+    // cada alga por su cuenta: con una esfera envolvente pequeña se descarta antes
+    out.push(part('weed', union([cap(top, mid, 0.7, 1.15), cap(mid, low, 1.15, 0.45)]), [...mid, Math.max(Math.hypot(...top.map((x, i) => x - mid[i])), Math.hypot(...low.map((x, i) => x - mid[i]))) + 1.2]));
   }
-  out.push(part('weed', union(weed), [SHELL.a, 0, 22, 34]));
   // boya de navegación, clavada de lado
   const b0 = [-13, -3, 33.5]; const dir = norm([-0.26, -0.24, 1]);
   const along = (t, o = [0, 0]) => [b0[0] + dir[0] * t + o[0], b0[1] + dir[1] * t + o[1], b0[2] + dir[2] * t];
@@ -249,7 +249,7 @@ function seaBeast(pose) {
         || (a > -11 && a < 6 && z0 > 9 && z0 < 16 && ((curve % 3.6) + 3.6) % 3.6 < 0.95)
         || (Math.abs(Math.hypot(a - 15.5, z0 - 13) - 2.7) < 0.48 && Math.abs(c) > 13 && z0 > 9.5)
         || Math.hypot(a + 16, z0 - 12) < 0.9;
-      if (g) return n[2] > 0.45 || night ? mix(B.glow, B.glowHot, 0.35) : B.glow;
+      if (g) return n[2] > 0.45 || night ? B.lit : B.glow;
     }
     if (n[2] < 0.12 && a > 8 && Math.abs(c - hc * 0.5) < 9 && z < 17 + hz) return tone(B.belly, 0, Math.floor(a * 0.45) % 2 ? 0.5 : 0);
     if (n[2] < -0.35) return tone(B.belly, 0, -0.4);
@@ -263,14 +263,14 @@ function seaBeast(pose) {
     const edge = fy < 0.2 + fx * fx * 1.6; // borde curvo de la escama
     return tone(B.skin, 0.9, (edge ? -0.7 : fy > 0.72 ? 0.35 : 0) + (cell < 0.16 ? 0.45 : cell > 0.86 ? -0.4 : 0) - (z0 < 7 ? 0.3 : 0));
   };
-  return { parts, material, top: 58, reach: 52, glow: B.glow };
+  return { parts, material, top: 58, reach: 52, hot: [B.glow, B.lit, B.glowHot], rig: { bob, hz, hc } };
 }
 
 // ---------------------------------------------------------------------------
 // FAUNA SALVAJE: oso
 // ---------------------------------------------------------------------------
 
-const BEAR = { fur: toneRamp(hex('#7a5233')), snout: toneRamp(hex('#c79a68')), dark: hex('#1d1512'), claw: toneRamp(hex('#e3dcc4')), eye: hex('#ffd76a') };
+const BEAR = { fur: toneRamp(hex('#7a5233')), snout: toneRamp(hex('#c79a68')), dark: hex('#1d1512'), claw: toneRamp(hex('#e3dcc4')), eye: hex('#ffd76a'), day: hex('#fff3c9') };
 
 function bear(pose) {
   const { walk = 0, breath = 0, roar = 0, slam = 0, moving = false } = pose;
@@ -301,7 +301,7 @@ function bear(pose) {
       }
       for (const s of [-1, 1]) {
         const d = Math.hypot(a - 29.4, c - hc - s * 3.8, z - (22.4 + hz));
-        if (d < 0.8) return t.night ? B.eye : hex('#fff3c9');
+        if (d < 0.8) return t.night ? B.eye : B.day;
         if (d < 1.6) return B.dark;
         if (Math.hypot(a - 22.4, c - hc - s * 5.7, z - (26.2 + hz)) < 1.7 && n[0] > 0.3) return t.tone(B.snout, 0, -0.8);
       }
@@ -309,7 +309,7 @@ function bear(pose) {
       const tuft = hash01(Math.floor(a * 0.9 + z * 0.25), Math.floor(z * 0.45 + c * 0.2), 17);
       return t.tone(B.fur, 0, (tuft < 0.22 ? -0.6 : tuft > 0.84 ? 0.55 : 0) - (z < 6 ? 0.5 : 0) + (hash01(px, py, 2) < 0.08 ? 0.4 : 0));
     },
-    top: 40,
+    top: 40, hot: [B.eye], rig: { bob, hz, hc },
   };
 }
 
@@ -348,7 +348,7 @@ function mutant(pose) {
       if (hash01(ca, cz, 5) < 0.24 && Math.hypot(a - ca * 4 - 2, z + c - cz * 4 - 2) < 1.1) return t.tone(G.vein, 1, 0.4);
       return t.tone(G.skin, 1, z < 3 ? -0.5 : hash01(px >> 1, py >> 1, 8) < 0.08 ? 0.4 : 0);
     },
-    top: 48, glow: G.glow,
+    top: 48, hot: [G.glow], rig: { bob: h * 0.3, p, q, h },
   };
 }
 
@@ -404,7 +404,7 @@ function colossus(pose) {
       if (Math.hypot(((a + 40) % 5) - 2.5, ((y + 40) % 6) - 3) < 0.55) return t.tone(B.joint, 0, 0.6);
       return t.tone(B.plate, 0.9, rust + (y < 5 ? -0.5 : 0));
     },
-    top: 58, glow: B.glow,
+    top: 58, hot: [B.glow, B.hot], rig: { bob, roar, slam },
   };
 }
 
@@ -429,7 +429,7 @@ function plague(pose) {
       if (hash01(g, h, 6) < 0.4 && d < 1.25) return d < 0.7 ? (t.night ? P.glow : t.tone(P.spot, 0, 1)) : t.tone(P.spot, 0, -0.6);
       return t.tone(P.skin, 1, n[2] < 0 ? -0.4 : 0);
     },
-    top: 26, glow: P.glow,
+    top: 26, hot: [P.glow], rig: { bob: 0 },
   };
 }
 
@@ -440,6 +440,8 @@ export const CREATURES = {
   mutant: { build: mutant, stride: 20, W: 94, H: 72, OY: 48, size: [0, 0.6, 0.85, 1.15] },
   colossus: { build: colossus, stride: 26, W: 116, H: 92, OY: 60, size: [0, 0.6, 0.85, 1.15] },
   plague: { build: plague, stride: 20, W: 86, H: 58, OY: 32, size: [0, 0.6, 0.9, 1.2], still: true },
+  // Alfas (A), infectadas (X), quimera y restos (R)
+  ...creatureForms({ ell, cap, box, blend, union, part, leg, step, wave, shellTop, SHELL, models: { seaBeast, bear, mutant, colossus, plague }, palettes: { BEAST, BEAR, GOO, BOT, POD, CORAL } }),
 };
 
 /** Fotogramas de cada acción. */
@@ -599,13 +601,59 @@ export function renderCreature(o) {
         pc.setPhys(px, py, [col[0], col[1], col[2], Math.round(235 - water * 175)]);
         return;
       }
-      if (g.glow && col[0] < 215 && col[1] > 225 && col[2] > 240) glowing.push(px, py);
+      if (g.hot.includes(col)) glowing.push(px, py);
       pc.setPhys(px, py, col);
   }
   if (!sink) pc.outline(0.45);
   for (let i = 0; i < shades.length; i += 2) if (!pc.isOpaquePhys(shades[i], shades[i + 1])) pc.setPhys(shades[i], shades[i + 1], [14, 18, 40, night ? 70 : 104]);
-  if (night) halo(pc, glowing, g.glow);
-  return { canvas: pc, ox: OX, oy: OY, W, H, S };
+  if (night) halo(pc, glowing, g.hot[0]);
+  return { canvas: pc, ox: OX, oy: OY, W, H, S, glow: night ? lampOf(pc, glowing, OX, OY, sc) : null };
+}
+
+/** Luz propia de la criatura: se suma por encima de la oscuridad, como las farolas. Un píxel por píxel lógico. */
+function lampOf(pc, spots, ox, oy, sc) {
+  if (!spots.length) return null;
+  const { S } = pc;
+  const M = 8;
+  const w = Math.ceil(pc.pw / S) + M * 2;
+  const h = Math.ceil(pc.ph / S) + M * 2;
+  const core = new Float32Array(w * h * 3);
+  const sum = [0, 0, 0];
+  for (let i = 0; i < spots.length; i += 2) {
+    const c = pc.getPhys(spots[i], spots[i + 1]);
+    const o = ((Math.floor(spots[i + 1] / S) + M) * w + Math.floor(spots[i] / S) + M) * 3;
+    for (let k = 0; k < 3; k++) { core[o + k] += c[k] / (S * S); sum[k] += c[k]; }
+  }
+  // resplandor: dos pasadas de desenfoque, a lo ancho y a lo alto
+  const blur = (from, step) => {
+    const out = new Float32Array(from.length);
+    const line = step === 1 ? w : h;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const at = step === 1 ? x : y;
+      const o = (y * w + x) * 3;
+      for (let d = -5; d <= 5; d++) {
+        if (at + d < 0 || at + d >= line) continue;
+        const q = o + d * step * 3; const g = (6 - Math.abs(d)) / 36;
+        for (let k = 0; k < 3; k++) out[o + k] += from[q + k] * g;
+      }
+    }
+    return out;
+  };
+  const soft = blur(blur(core, 1), w);
+  const data = new Uint8ClampedArray(w * h * 4);
+  // baño de luz en el suelo, a los pies: más cuanto más brilla
+  const tint = sum.map((v) => v / (spots.length / 2));
+  const power = Math.min(0.3, 0.08 + spots.length / 2 / (S * S) / (900 * sc));
+  const [rx, ry] = [30 * sc, 15 * sc];
+  for (let i = 0; i < w * h; i++) {
+    const [x, y] = [(i % w) - M, Math.floor(i / w) - M];
+    const bare = x < 0 || y < 0 || x >= pc.pw / S || y >= pc.ph / S || pc.getPhys(x * S, y * S)[3] < 200;
+    const d = bare ? Math.hypot((x - ox) / rx, (y - oy) / ry) : 1;
+    const floor = d < 1 ? (1 - d) ** 1.4 * power : 0;
+    for (let k = 0; k < 3; k++) data[i * 4 + k] = Math.min(150, core[i * 3 + k] * 0.42 + soft[i * 3 + k] * 0.55) + tint[k] * floor; // con tope: que no se queme a blanco
+    data[i * 4 + 3] = data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2] > 6 ? 255 : 0;
+  }
+  return { data, w, h, margin: M };
 }
 
 /** Resplandor suave alrededor de lo que brilla de noche. */

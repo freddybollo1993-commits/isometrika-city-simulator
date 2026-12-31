@@ -6,6 +6,8 @@
 
 import { FullscreenHub, toneOf, days } from './fullscreen-hub.js';
 import { CONFIG } from './config.js';
+import { WEATHERS } from './weather.js';
+import { effectList } from './weather-panel.js';
 
 const MIGRATION_TEXT = {
   growing: 'Llegan nuevos vecinos.',
@@ -205,6 +207,8 @@ export class CityHub extends FullscreenHub {
     ].map(([icon, title, need, have, unit, id, label]) => ({ icon, title, need, have, unit, id, label, use: have > 0 ? need / have : need > 0 ? 2 : 0 }));
     const worst = [...lines].sort((a, b) => b.use - a.use)[0];
     const season = sim.season;
+    const today = WEATHERS[sim.weather.now];
+    const fx = effectList(sim.weather.effects());
     const pct = (v) => (Math.round((v - 1) * 100) ? `${v > 1 ? '+' : '−'}${Math.abs(Math.round((v - 1) * 100))}%` : 'Normal');
     const tone = (l) => toneOf(l.use <= 0.85, l.use <= 1);
     return this.section(s, {
@@ -221,6 +225,9 @@ export class CityHub extends FullscreenHub {
         this.row({ icon: '⚡', title: 'Consumo de luz', value: pct(season.powerDemand), tone: season.powerDemand > 1 ? 'neg' : 'pos' }),
         this.row({ icon: '🌾', title: 'Cosechas', value: pct(season.farmYield), tone: season.farmYield < 1 ? 'neg' : 'pos' }),
       ] : []),
+      this.group(`${today.icon} Hoy: ${today.name.toLowerCase()}`),
+      ...(fx.length ? fx.map((q) => this.row({ icon: q.icon, title: q.title, value: q.value, tone: q.good ? 'pos' : 'neg' })) : [this.row({ icon: '👌', title: 'El tiempo no cambia nada hoy', tone: 'pos' })]),
+      ...(sim.batteryMax ? [this.row({ icon: '🔋', title: 'Baterías de la red', sub: `${Math.round(sim.battery)} de ${sim.batteryMax} MW guardados`, value: `${Math.round((sim.battery / sim.batteryMax) * 100)}%`, ratio: sim.battery / sim.batteryMax, tone: sim.battery > 0 ? 'pos' : 'warn' })] : []),
     ]);
   }
 }

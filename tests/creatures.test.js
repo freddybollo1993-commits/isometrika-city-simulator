@@ -100,10 +100,11 @@ test('zonas de crisis: lodo por casilla, cerco completo y un tramo de dique por 
   const list = threatPieces(threats);
   const n = (k) => list.filter((p) => p.kind === k).length;
   assert.equal(n('ooze'), 2);
-  assert.equal(n('barrierU'), 10);
-  assert.equal(n('barrierV'), 10);
+  assert.deepEqual([n('barrierU'), n('barrierV'), n('corner')], [6, 6, 4]);
+  const ring = list.filter((p) => ['barrierU', 'barrierV', 'corner'].includes(p.kind));
+  assert.equal(new Set(ring.map((p) => `${p.x},${p.y}`)).size, 16, 'el cerco cierra sin huecos ni piezas cruzadas');
   assert.equal(n('dike'), 6);
-  for (const k of ['ooze', 'barrierU', 'barrierV', 'dike']) assert.ok(threatPiece(k, 0, 0, 2).canvas.opaqueCount() > 60, k);
+  for (const k of ['ooze', 'barrierU', 'barrierV', 'corner', 'dike']) assert.ok(threatPiece(k, 0, 0, 2).canvas.opaqueCount() > 60, k);
 });
 
 test('cielo: el velo no da saltos a lo largo del día', () => {
@@ -121,4 +122,45 @@ test('colección: las criaturas se descubren al aparecer y se recuerdan', () => 
   col.record({ tiles: [] }, null, { active: [{ type: 'beast' }] });
   assert.ok(col.hasCreature('bear') && !col.hasCreature('sea'));
   assert.ok(new Collection(storage).hasCreature('bear'));
+});
+
+test('formas: la alfa, la infectada, la quimera y los restos tienen su dibujo y entran en la colección', async () => {
+  const { kindOf, remainsKind } = await import('../js/engine/creatures.js');
+  const { CREATURE_NAMES } = await import('../js/game/collection.js');
+  for (const type of ['sea', 'beast', 'mutant', 'colossus', 'plague']) {
+    const kinds = [kindOf({ type, form: 1 }), kindOf({ type, form: 3 }), remainsKind(type)];
+    if (type !== 'plague') kinds.push(kindOf({ type: 'hybrid', look: type, form: 1 }));
+    assert.equal(new Set(kinds).size, kinds.length);
+    for (const k of kinds) assert.ok(CREATURES[k] && CREATURE_NAMES[k], k);
+  }
+  assert.equal(kindOf({ type: 'hybrid', look: 'chimera' }), 'chimera');
+  assert.ok(CREATURES[remainsKind('chimera')]);
+  assert.deepEqual(Object.keys(CREATURE_NAMES).sort(), Object.keys(CREATURES).sort());
+});
+
+test('luz propia: de noche los ojos suman luz con un tope; de día no', () => {
+  const at = (night, kind = 'colossusA') => renderCreature({ kind, heading: 1, action: 'idle', frame: 0, scale: 1, S: 2, night });
+  assert.equal(at(false).glow, null);
+  const { glow } = at(true);
+  assert.equal(glow.data.length, glow.w * glow.h * 4);
+  let max = 0;
+  for (let i = 0; i < glow.data.length; i += 4) max = Math.max(max, glow.data[i], glow.data[i + 1], glow.data[i + 2]);
+  assert.ok(max > 60 && max < 240, `${max}`);
+});
+
+test('los restos no se ven hasta que la criatura vencida ha caído', () => {
+  const grid = emptyGrid();
+  const actors = new CreatureActors();
+  const t = { id: 1, type: 'beast', size: 1, x: 40, y: 40, health: 100, form: 1, missions: [] };
+  const threats = { active: [t], strikes: [], fled: [] };
+  const remains = { list: [] };
+  const go = (s) => { let out; for (let i = 0; i < s * 20; i++) out = actors.update(0.05, { grid, threats, crisis: null, remains, daySeconds: 40 }); return out.map((a) => a.id); };
+  assert.deepEqual(go(2), ['t1']);
+  threats.active = [];
+  threats.strikes = [{ id: 1, threat: 1, team: 'armed', right: true, x: 40, y: 40, type: 'beast', size: 1 }];
+  remains.list = [{ id: 1, kind: 'beast', size: 1, x: 40, y: 40 }];
+  assert.deepEqual(go(3), ['t1'], 'aguanta mientras dura el asalto');
+  threats.strikes[0].done = true;
+  assert.ok(!go(0.3).includes('r1'));
+  assert.deepEqual(go(3), ['r1']);
 });

@@ -125,7 +125,7 @@ export class CitizenManager {
         const def = CONFIG.BUILDINGS[tile.building.id];
         if (!def || def.category !== 'residential') continue;
         // Una vivienda clausurada queda vacía: sus vecinos se marchan
-        if (tile.building.closed || tile.building.construction || tile.building.ruined) continue;
+        if (tile.building.closed || tile.building.construction || tile.building.ruined || tile.building.evicted) continue;
 
         const bldgKey = `bldg_${gx}_${gy}`;
         currentResKeys.add(bldgKey);

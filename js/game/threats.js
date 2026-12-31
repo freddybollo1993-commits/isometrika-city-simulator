@@ -11,6 +11,10 @@
  *  - daña los edificios de su alrededor según su TAMAÑO y los DÍAS que lleva libre
  *    (al 100 % de daño el edificio se derrumba y queda fuera de servicio hasta repararlo),
  *  - crece de tamaño cada pocos días.
+ *
+ * Si nadie llega a tiempo puede huir; vuelve a los pocos días más agresiva y evolucionada (joven → adulta → alfa).
+ * Dos criaturas sueltas se atraen y, si pasan un día juntas sin que las ataquen, nace un híbrido.
+ * Los equipos tardan en llegar (dispatch.js) y la criatura vencida deja restos (remains.js).
  * El tiempo no se detiene: el jugador recibe una alerta y decide el plan de acción, que paga el Estado
  * (todo pasa por el libro contable): cuarentena, limpieza y equipos de asalto adecuados a la criatura.
  * Si se descontrola, la región interviene a un precio muy alto.
@@ -18,6 +22,7 @@
 
 import { CONFIG } from './config.js';
 import { days } from './format.js';
+import { dispatch, span, DISPATCH } from './dispatch.js';
 
 const SCALE = (CONFIG.MAP && CONFIG.MAP.SCALE) || 1;
 
@@ -44,7 +49,26 @@ export const THREAT_RULES = {
   SERVICE_DISCOUNT: 0.25, // descuento si hay un servicio del ramo cerca
   QUICK_DAYS: 4, // contenida en estos días: muestras para la investigación
   QUICK_REWARD_RP: 15, // por tamaño
+  FLEE_FROM: 6, // días libre a partir de los que puede huir
+  FLEE_BASE: 0.04, // probabilidad de huir ese primer día...
+  FLEE_STEP: 0.03, // ...y lo que sube cada día más
+  BACK_MIN: 10, // días que tarda en volver
+  BACK_MAX: 15,
+  BACK_WARN: 3, // días de antelación con que se ven sus huellas
+  MAX_FLED: 3,
+  RAGE: 0.25, // daño de más por cada huida...
+  MAX_RAGE: 0.75, // ...con este tope
+  EVOLVE_DAYS: 10, // libre tantos días...
+  EVOLVE_RUINS: 4, // ...y con tantos derrumbes, sube una forma
+  ALPHA_BREAKS: 6, // días que una alfa aguanta encerrada en cuarentena
+  ATTRACT: 14, // casillas antiguas a las que dos criaturas se buscan
+  MEET: 2, // ...y a las que ya están juntas
+  SAMPLES: 2, // muestras que deja por tamaño
 };
+
+export const FORMS = ['', 'joven', 'adulta', 'alfa'];
+/** Parte de los restos que deja entera cada equipo. */
+const CARE = { bio: 1, chem: 1, armed: 0.6 };
 
 /** Equipos de respuesta: cada uno sirve para una naturaleza de criatura. */
 export const RESPONSE_TEAMS = {
@@ -60,7 +84,15 @@ export const THREAT_TYPES = {
   colossus: { id: 'colossus', icon: '🤖', name: 'Coloso fuera de control', origin: 'lab', nature: 'blindada', team: 'armed', behavior: 'roam' },
   beast: { id: 'beast', icon: '🐻', name: 'Fauna salvaje', origin: 'wild', nature: 'animal', team: 'armed', behavior: 'roam' },
   sea: { id: 'sea', icon: '🦑', name: 'Criatura marina', origin: 'sea', nature: 'biológica', team: 'bio', behavior: 'roam' },
+  // Cruce de dos: necesita dos equipos distintos (los de sus padres)
+  hybrid: { id: 'hybrid', icon: '☣️', name: 'Híbrido', origin: 'hybrid', nature: '', team: null, behavior: 'roam' },
 };
+
+/** Nombre del híbrido que lleva la plaga dentro, según el otro padre. */
+const INFECTED = { mutant: 'Mutante infectado', colossus: 'Coloso infectado', beast: 'Fauna infectada', sea: 'Criatura marina infectada' };
+
+/** Equipos que hacen falta para acabar con una criatura. */
+export const teamsFor = (t) => t.teams || [THREAT_TYPES[t.type].team];
 
 const SIZE_NAMES = ['', 'pequeña', 'mediana', 'grande'];
 
@@ -73,6 +105,12 @@ export class ThreatSystem {
     this.active = [];
     this.nextId = 1;
     this.history = [];
+    this.strikes = []; // equipos actuando, para dibujarlos en el mapa (no se guarda)
+    this.fled = []; // las que huyeron y volverán
+  }
+
+  get canMutate() {
+    return !this.sim.difficulty || this.sim.difficulty.mutations !== false;
   }
 
   get grid() {
@@ -98,8 +136,11 @@ export class ThreatSystem {
       this._refreshFlags(); // los derrumbes por otros desastres también cuentan
       return events;
     }
-    const crisisOn = !!(this.sim.crisis && this.sim.crisis.isActive); // durante la gran crisis no aparecen otras
-    if (!crisisOn && day >= THREAT_RULES.GRACE_DAYS && this.active.length < THREAT_RULES.MAX_ACTIVE) {
+    events.push(...this.arrivals());
+    const { crisis, disasters } = this.sim;
+    const crisisOn = !!((crisis && crisis.isActive) || (disasters && disasters.activeDisaster)); // ni en la gran crisis ni en pleno temporal aparecen otras
+    events.push(...this._comebacks(day, crisisOn));
+    if (!crisisOn && day >= THREAT_RULES.GRACE_DAYS && this.active.length < THREAT_RULES.MAX_ACTIVE && this.fled.length < THREAT_RULES.MAX_FLED) {
       const t = this._trySpawn(day);
       if (t) {
         events.push({ type: 'threat', text: `🚨 ${t.icon} ${t.name} (${SIZE_NAMES[t.size]}) ${this._originText(t)}. Toca la alerta para actuar.` });
@@ -107,6 +148,7 @@ export class ThreatSystem {
       }
     }
 
+    events.push(...this._lure());
     for (const t of [...this.active]) {
       if (t.health > 0) this._advance(t);
       this._applyDamage(t);
@@ -119,14 +161,153 @@ export class ThreatSystem {
         t.size++;
         events.push({ type: 'threat', text: `⚠️ ${t.icon} ${t.name} crece: ahora es ${SIZE_NAMES[t.size]}.` });
       }
+      if (t.health > 0) events.push(...this._harden(t));
       const ev = this._checkRegionalIntervention(t);
       if (ev) events.push(ev);
+      else if (this._flees(t)) events.push(this._flee(t, day));
     }
+    events.push(...this._cross());
     this._refreshFlags();
     return events;
   }
 
+  // ---------------------------------------------------------------------------
+  // Evolución, huida, regreso y cruces
+  // ---------------------------------------------------------------------------
+
+  _grow(t) {
+    if (t.type === 'hybrid' || t.form >= 3) return false;
+    t.form++;
+    t.size = Math.min(3, t.size + 1);
+    return true;
+  }
+
+  /** Sube de forma si lleva mucho suelta, y si ya es alfa acaba rompiendo la cuarentena. */
+  _harden(t) {
+    const R = THREAT_RULES;
+    if (t.quarantine) {
+      t.fenced = (t.fenced || 0) + 1;
+      if (t.form < 3 || t.fenced < R.ALPHA_BREAKS) return [];
+      t.quarantine = null;
+      t.fenced = 0;
+      return [{ type: 'threat', text: `💥 ${t.icon} ${this.nameOf(t)} ha roto la cuarentena.` }];
+    }
+    if (!this.canMutate || t.evolved || t.daysFree < R.EVOLVE_DAYS || t.ruins < R.EVOLVE_RUINS) return [];
+    t.evolved = this._grow(t);
+    return t.evolved ? [{ type: 'threat', text: `🧬 ${t.icon} ${t.name} ha evolucionado: ahora es ${FORMS[t.form]}.` }] : [];
+  }
+
+  /** Probabilidad de que huya hoy. Un foco de plaga no se mueve, y la cuarentena la retiene. */
+  fleeChance(t) {
+    const R = THREAT_RULES;
+    if (t.health <= 0 || t.quarantine || THREAT_TYPES[t.type].behavior === 'spread' || t.daysFree < R.FLEE_FROM) return 0;
+    return Math.min(0.6, R.FLEE_BASE + (t.daysFree - R.FLEE_FROM) * R.FLEE_STEP);
+  }
+
+  _flees(t) {
+    const p = this.fleeChance(t);
+    return p > 0 && Math.random() < p;
+  }
+
+  _flee(t, day) {
+    const R = THREAT_RULES;
+    this.active = this.active.filter((x) => x !== t);
+    // Los equipos que iban de camino dan la vuelta: se recupera una parte
+    const back = t.missions.reduce((s, m) => s + m.cost, 0) * DISPATCH.REFUND;
+    if (back > 0) this.sim.economy.ledger.transfer('external', 'state', back, 'Equipo que llegó tarde (parte recuperada)');
+    if (this.canMutate && !t.evolved) this._grow(t);
+    this.fled.push({
+      id: t.id, type: t.type, icon: t.icon, name: t.name, mix: t.mix, look: t.look, teams: t.teams, size: t.size, form: t.form, origin: t.origin,
+      escapes: t.escapes + 1, back: day + R.BACK_MIN + Math.floor(Math.random() * (R.BACK_MAX - R.BACK_MIN + 1)), warned: false,
+    });
+    this.history.unshift({ name: t.name, icon: t.icon, day: this.sim.day, how: 'fled', days: t.daysFree, spent: Math.round(t.spent) });
+    if (this.history.length > 15) this.history.pop();
+    this._refreshFlags();
+    return { type: 'threat', text: `🏃 ${t.icon} ${t.name} ha huido${back > 0 ? ' antes de que llegara el equipo' : ''}. Volverá más agresiva.` };
+  }
+
+  /** Las que huyeron: primero sus huellas y después el regreso. */
+  _comebacks(day, busy) {
+    const R = THREAT_RULES;
+    const events = [];
+    for (const f of [...this.fled]) {
+      if (!f.warned && day >= f.back - R.BACK_WARN) {
+        f.warned = true;
+        events.push({ type: 'threat', text: `👣 Huellas recientes: ${f.icon} ${f.name} vuelve en ${days(Math.max(1, f.back - day))}.` });
+      }
+      if (day < f.back || busy || this.active.length >= R.MAX_ACTIVE) continue;
+      const p = (f.origin === 'sea' && this._coastTile()) || this._edgeTile();
+      if (!p) continue;
+      this.fled = this.fled.filter((x) => x !== f);
+      const t = this._spawn(f.type, f.origin, p.gx + 0.5, p.gy + 0.5, f.size, day);
+      Object.assign(t, { form: f.form, escapes: f.escapes, name: f.name, icon: f.icon, mix: f.mix, look: f.look, teams: f.teams, returned: true });
+      events.push({ type: 'threat', text: `🚨 ${t.icon} ${this.nameOf(t)} ha vuelto (${SIZE_NAMES[t.size]}), un ${Math.round(this.rage(t) * 100)} % más agresiva.` });
+      if (this.sim.audio && this.sim.audio.playRoar) this.sim.audio.playRoar();
+    }
+    return events;
+  }
+
+  /** Las dos criaturas sueltas que pueden cruzarse, o null. */
+  _pair() {
+    if (!this.canMutate) return null;
+    const free = this.active.filter((t) => t.health > 0 && !t.quarantine && t.type !== 'hybrid');
+    if (free.length < 2 || free[0].type === free[1].type) return null;
+    const [a, b] = free;
+    return { a, b, d: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
+  /** Dos criaturas sueltas y cercanas se buscan. */
+  _lure() {
+    const R = THREAT_RULES;
+    const pair = this._pair();
+    this.lured = pair && pair.d <= R.ATTRACT * SCALE ? pair : null;
+    if (!this.lured) return [];
+    const { a, b, d } = pair;
+    if (a.lured === b.id || d <= R.MEET * SCALE) return [];
+    a.lured = b.id;
+    return [{ type: 'threat', text: `🧲 ${a.icon} ${a.name} y ${b.icon} ${b.name} se están buscando. Si se juntan, pueden cruzarse.` }];
+  }
+
+  /** Tras un día entero juntas y sin que nadie las ataque, nace el híbrido. */
+  _cross() {
+    const R = THREAT_RULES;
+    const pair = this._pair();
+    if (!pair || pair.d > R.MEET * SCALE) {
+      for (const t of this.active) t.together = 0;
+      return [];
+    }
+    const { a, b } = pair;
+    a.together = (a.together || 0) + 1;
+    b.together = (b.together || 0) + 1;
+    if (Math.min(a.together, b.together) < 2) return [{ type: 'threat', text: `☣️ ${a.icon} ${a.name} y ${b.icon} ${b.name} se han juntado. Tienes un día para atacar o cercar a una.` }];
+    const plague = [a, b].find((t) => t.type === 'plague');
+    const other = plague === a ? b : a;
+    const teams = [...new Set([...teamsFor(a), ...teamsFor(b)])];
+    if (teams.length < 2) teams.push(['bio', 'chem', 'armed'].find((id) => !teams.includes(id)));
+    const h = this._spawn('hybrid', 'hybrid', other.x, other.y, Math.min(3, Math.max(a.size, b.size) + 1));
+    Object.assign(h, {
+      name: plague ? INFECTED[other.type] : 'Quimera', mix: [a.type, b.type], look: plague ? other.type : 'chimera', teams,
+      daysFree: Math.min(a.daysFree, b.daysFree), escapes: Math.max(a.escapes, b.escapes), ruins: a.ruins + b.ruins, spent: a.spent + b.spent,
+      contaminated: [...new Set([...a.contaminated, ...b.contaminated])], missions: [...a.missions, ...b.missions],
+    });
+    this.active = this.active.filter((t) => t !== a && t !== b);
+    if (this.sim.audio && this.sim.audio.playRoar) this.sim.audio.playRoar();
+    return [{ type: 'threat', text: `☣️ ¡${a.name} y ${b.name} se han cruzado! Ha nacido ${h.icon} ${h.name}: hacen falta dos equipos distintos.` }];
+  }
+
+  /** Daño de más por las veces que ha escapado. */
+  rage(t) {
+    return Math.min(THREAT_RULES.MAX_RAGE, t.escapes * THREAT_RULES.RAGE);
+  }
+
+  /** Nombre con su forma: «Mutante alfa». */
+  nameOf(t) {
+    return t.form > 1 ? `${t.name} ${FORMS[t.form]}` : t.name;
+  }
+
   _originText(t) {
+    if (t.returned) return 'ha vuelto';
+    if (t.origin === 'hybrid') return `cruce de ${t.mix.map((id) => THREAT_TYPES[id].name.toLowerCase()).join(' y ')}`;
     if (t.origin === 'lab') return 'se ha escapado del Instituto de Ciencias';
     if (t.origin === 'sea') return 'ha salido del mar';
     return 'ha entrado desde las zonas sin población';
@@ -204,6 +385,10 @@ export class ThreatSystem {
       contaminated: [],
       teamsTried: [],
       spent: 0,
+      ruins: 0,
+      form: 1, // 1 joven, 2 adulta, 3 alfa
+      escapes: 0,
+      missions: [], // equipos de camino: { id, team, cost, sent, eta, from }
     };
     if (type.behavior === 'spread') t.contaminated.push(keyOf(Math.floor(x), Math.floor(y)));
     this.active.push(t);
@@ -260,8 +445,19 @@ export class ThreatSystem {
       this._spread(t);
       return;
     }
-    // Se mueve hacia el edificio más cercano (sin carreteras), unas casillas al día
-    const target = this._nearestBuilding(t.x, t.y, 24 * SCALE);
+    // Lo que toca un infectado queda contaminado
+    if (t.mix && t.mix.includes('plague')) {
+      for (let i = 0; i < t.size; i++) {
+        const [nx, ny] = [Math.floor(t.x) + Math.floor(Math.random() * 3) - 1, Math.floor(t.y) + Math.floor(Math.random() * 3) - 1];
+        const tile = this.grid.getTile(nx, ny);
+        const k = keyOf(nx, ny);
+        if (tile && tile.terrain !== 'water' && !t.contaminated.includes(k)) t.contaminated.push(k);
+      }
+    }
+    // Se mueve hacia el edificio más cercano (sin carreteras), unas casillas al día; o hacia la otra criatura
+    const pair = this.lured;
+    const mate = pair && (pair.a === t ? pair.b : pair.b === t ? pair.a : null);
+    const target = mate ? { gx: mate.x - 0.5, gy: mate.y - 0.5 } : this._nearestBuilding(t.x, t.y, 24 * SCALE);
     const step = (1 + t.size) * SCALE * 0.5;
     if (target) {
       const dx = target.gx + 0.5 - t.x;
@@ -292,7 +488,8 @@ export class ThreatSystem {
     for (let gy = y0; gy <= y1; gy++) {
       for (let gx = x0; gx <= x1; gx++) {
         const b = g.tiles[gy][gx].building;
-        if (!b || !b.isRoot || b.id === 'road') continue;
+        // lo que ya ha derrumbado no le interesa: va a por el siguiente
+        if (!b || !b.isRoot || b.id === 'road' || (g.tiles[gy][gx].damage || 0) >= 100) continue;
         const d = Math.abs(gx + 0.5 - x) + Math.abs(gy + 0.5 - y);
         if (d < bestD) {
           bestD = d;
@@ -366,7 +563,8 @@ export class ThreatSystem {
   /** Daño diario: crece con el tamaño y con los días libre; la cuarentena lo reduce a la mitad. */
   dailyDamage(t) {
     const R = THREAT_RULES;
-    const base = R.DAMAGE_BASE * t.size * (1 + t.daysFree * R.DAMAGE_PER_DAY);
+    const charge = t.charged > this.sim.day ? 1.4 : 1; // un rayo ha cargado al coloso
+    const base = R.DAMAGE_BASE * t.size * (1 + t.daysFree * R.DAMAGE_PER_DAY) * (1 + this.rage(t)) * charge;
     return t.quarantine ? base * 0.5 : base;
   }
 
@@ -375,14 +573,15 @@ export class ThreatSystem {
     for (const { gx, gy } of this.affectedRoots(t)) {
       // Una plaga ya sin foco solo mantiene cerrados los edificios contaminados
       if (t.health <= 0) continue;
+      const before = this.grid.getTile(gx, gy).damage || 0;
       this.grid.damageTile(gx, gy, Math.round(dmg));
+      if (before < 100 && this.grid.getTile(gx, gy).damage >= 100) t.ruins++;
     }
   }
 
+  /** Edificios que ha derrumbado desde que anda suelta, aunque ya esté en otra parte. */
   ruinsCaused(t) {
-    let n = 0;
-    for (const { gx, gy } of this.affectedRoots(t)) if ((this.grid.getTile(gx, gy).damage || 0) >= 100) n++;
-    return n;
+    return t.ruins;
   }
 
   _checkRegionalIntervention(t) {
@@ -406,11 +605,16 @@ export class ThreatSystem {
     if (rp && this.sim.research) this.sim.research.addPoints(rp);
     this.history.unshift({ name: t.name, icon: t.icon, day: this.sim.day, how, days: t.daysFree, spent: Math.round(t.spent) });
     if (this.history.length > 15) this.history.pop();
+    if (how === 'contained') {
+      const care = Math.min(1, ...t.teamsTried.filter((id) => teamsFor(t).includes(id)).map((id) => CARE[id]));
+      const extra = (t.type === 'hybrid' ? 2 : 1) * (t.form === 3 ? 1.5 : 1) * (t.quarantine ? 1.25 : 1); // en cuarentena se recoge todo con calma
+      this.sim.remains.leave({ kind: t.look || t.type, name: this.nameOf(t), icon: t.icon, x: t.x, y: t.y, size: t.size, units: THREAT_RULES.SAMPLES * t.size * care * extra });
+    }
     this._refreshFlags();
     if (how === 'region') {
       return { type: 'threat', text: `🚁 La región ha intervenido contra ${t.icon} ${t.name}: el Estado paga $${Math.round(paid).toLocaleString()}.` };
     }
-    return { type: 'threat', text: `✅ ${t.icon} ${t.name} contenida en ${days(t.daysFree)}${rp ? `: las muestras dan +${rp} puntos de ciencia` : ''}.` };
+    return { type: 'threat', text: `✅ ${t.icon} ${t.name} contenida en ${days(t.daysFree)}${rp ? `: las muestras dan +${rp} puntos de ciencia` : ''}. Ha dejado restos.` };
   }
 
   /**
@@ -446,13 +650,16 @@ export class ThreatSystem {
     const locked = new Set();
     for (const t of this.active) this.lockedRoots(t, locked);
     if (this.sim.crisis) this.sim.crisis.lockedRoots(locked); // cuarentena de la gran crisis
+    if (this.sim.disasters && this.sim.disasters.lockedRoots) this.sim.disasters.lockedRoots(locked); // rodeados de agua
+    this.sim.repairs.lockedRoots(locked); // negocios dañados
     for (let gy = 0; gy < g.size; gy++) {
       for (let gx = 0; gx < g.size; gx++) {
         const tile = g.tiles[gy][gx];
         const b = tile.building;
         if (!b || !b.isRoot) continue;
         if (b.id !== 'road' && (tile.damage || 0) >= 100) b.ruined = true;
-        else delete b.ruined;
+        else if (!(tile.damage > 0)) delete b.ruined; // lo que se cae hay que rehacerlo entero
+        this.sim.repairs.settle(b, tile.damage || 0);
         if (b.id !== 'road' && locked.has(keyOf(gx, gy))) b.lockdown = true;
         else delete b.lockdown;
       }
@@ -468,7 +675,7 @@ export class ThreatSystem {
   }
 
   _pay(t, amount, concept) {
-    const paid = this.sim.economy.ledger.transfer('state', 'external', amount, concept, { requireFunds: true });
+    const paid = this.sim.economy.payEmergency(amount, concept); // si el Tesoro no llega, adelanta la región
     if (paid > 0) t.spent += paid;
     return paid > 0;
   }
@@ -487,7 +694,7 @@ export class ThreatSystem {
     if (!t) return { ok: false, reason: 'La amenaza ya no está activa' };
     if (t.quarantine) return { ok: false, reason: 'La zona ya está en cuarentena' };
     const cost = this.quarantineCost(t);
-    if (!this._pay(t, cost, 'Cuarentena (instalación del vallado)')) return { ok: false, reason: `Faltan fondos del Estado: cuesta $${cost.toLocaleString()}` };
+    if (!this._pay(t, cost, 'Cuarentena (instalación del vallado)')) return { ok: false, reason: `Cuesta $${cost.toLocaleString()} y la región ya no adelanta más dinero` };
     let radius = Math.round((t.size + 1) * SCALE);
     if (t.contaminated.length) {
       for (const k of t.contaminated) {
@@ -510,7 +717,7 @@ export class ThreatSystem {
     if (!t) return { ok: false, reason: 'La amenaza ya no está activa' };
     if (!t.contaminated.length) return { ok: false, reason: 'No hay casillas contaminadas' };
     const cost = this.cleanupCost(t);
-    if (!this._pay(t, cost, 'Equipo de limpieza y descontaminación')) return { ok: false, reason: `Faltan fondos del Estado: cuesta $${cost.toLocaleString()}` };
+    if (!this._pay(t, cost, 'Equipo de limpieza y descontaminación')) return { ok: false, reason: `Cuesta $${cost.toLocaleString()} y la región ya no adelanta más dinero` };
     // Con el foco vivo queda la casilla de origen
     t.contaminated = t.health > 0 ? [keyOf(Math.floor(t.x), Math.floor(t.y))] : [];
     const ev = t.health <= 0 ? this._resolve(t, 'contained') : null;
@@ -532,22 +739,67 @@ export class ThreatSystem {
     return Math.round(team.cost * t.size * discount * this._priceIndex());
   }
 
-  /** Envía un equipo. El adecuado neutraliza la criatura; otro solo la debilita. */
+  /** De dónde saldría un equipo y cuánto tardaría: { from, days, place }. */
+  travel(t, teamId) {
+    return dispatch(this.sim, teamId, t);
+  }
+
+  /** Envía un equipo: actuará al llegar. El adecuado neutraliza la criatura; otro solo la debilita. */
   sendTeam(id, teamId) {
     const t = this.find(id);
     if (!t) return { ok: false, reason: 'La amenaza ya no está activa' };
     if (t.health <= 0) return { ok: false, reason: 'La criatura ya está neutralizada: falta limpiar la zona' };
     const team = RESPONSE_TEAMS[teamId];
     if (!team) return { ok: false, reason: 'Equipo desconocido' };
+    if (t.missions.some((m) => m.team === teamId)) return { ok: false, reason: 'Ese equipo ya va de camino' };
     const cost = this.teamCost(t, teamId);
-    if (!this._pay(t, cost, `${team.name} contra criaturas`)) return { ok: false, reason: `Faltan fondos del Estado: cuesta $${cost.toLocaleString()}` };
-    t.teamsTried.push(teamId);
-    const right = THREAT_TYPES[t.type].team === teamId;
-    t.health = Math.max(0, t.health - (right ? 100 : THREAT_RULES.WRONG_TEAM_DAMAGE));
-    let ev = null;
-    if (t.health <= 0 && !t.contaminated.length) ev = this._resolve(t, 'contained');
-    else if (t.health <= 0) this._refreshFlags();
-    return { ok: true, cost, right, neutralized: t.health <= 0, resolved: !!ev, event: ev };
+    if (!this._pay(t, cost, `${team.name} contra criaturas`)) return { ok: false, reason: `Cuesta $${cost.toLocaleString()} y la región ya no adelanta más dinero` };
+    const trip = this.travel(t, teamId);
+    const now = this.sim.now;
+    const mission = { id: this.nextMission = (this.nextMission || 0) + 1, team: teamId, cost, sent: now, eta: now + trip.days, from: trip.from };
+    t.missions.push(mission);
+    return { ok: true, cost, trip, mission };
+  }
+
+  /** Actúan los equipos que ya han llegado. Devuelve los avisos. */
+  arrivals() {
+    const events = [];
+    const { now } = this.sim;
+    for (const t of [...this.active]) {
+      for (const m of [...t.missions].sort((a, b) => a.eta - b.eta)) {
+        if (m.eta > now) continue;
+        t.missions = t.missions.filter((x) => x !== m);
+        if (t.health > 0) events.push(this._strike(t, m));
+      }
+    }
+    return events;
+  }
+
+  /** Golpe de un equipo que ha llegado. A un híbrido, cada uno de sus dos equipos le quita la mitad. */
+  _strike(t, m) {
+    const need = teamsFor(t);
+    const fresh = !t.teamsTried.includes(m.team);
+    const right = need.includes(m.team) && (need.length === 1 || fresh);
+    t.teamsTried.push(m.team);
+    t.together = 0;
+    this.strikes = [...this.strikes.slice(-3), { id: this.nextStrike = (this.nextStrike || 0) + 1, mission: m.id, threat: t.id, team: m.team, right, x: t.x, y: t.y, type: t.type, size: t.size }];
+    const force = right ? 100 / need.length : THREAT_RULES.WRONG_TEAM_DAMAGE / need.length;
+    t.health = Math.max(0, t.health - force);
+    // a un híbrido no se le vence sin sus dos equipos
+    if (need.some((id) => !t.teamsTried.includes(id))) t.health = Math.max(5, t.health);
+    const { icon, name } = RESPONSE_TEAMS[m.team];
+    if (t.health <= 0 && !t.contaminated.length) return this._resolve(t, 'contained');
+    if (t.health <= 0) {
+      this._refreshFlags();
+      return { type: 'threat', text: `🎯 ${t.icon} ${this.nameOf(t)} neutralizada: falta limpiar la zona contaminada.` };
+    }
+    if (right) return { type: 'threat', text: `${icon} ${name}: ${t.name} cae a la mitad. Falta el otro equipo.` };
+    return { type: 'threat', text: `⚠️ ${icon} ${name}: no es el equipo adecuado, solo debilita a ${t.name}.` };
+  }
+
+  /** Lo que tarda en llegar el equipo más cercano, en días, o null si no hay ninguno de camino. */
+  etaOf(t) {
+    return t.missions.length ? Math.max(0, Math.min(...t.missions.map((m) => m.eta)) - this.sim.now) : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -570,7 +822,13 @@ export class ThreatSystem {
     return {
       ...t,
       sizeName: SIZE_NAMES[t.size],
-      nature: type.nature,
+      name: this.nameOf(t),
+      formName: t.form === 1 && !t.mix ? `${FORMS[1]} y ` : '',
+      nature: t.mix ? t.mix.map((id) => THREAT_TYPES[id].nature).join(' y ') : type.nature,
+      health: Math.round(t.health),
+      rage: Math.round(this.rage(t) * 100),
+      fleeChance: Math.round(this.fleeChance(t) * 100),
+      eta: t.missions.length ? span(this.etaOf(t)) : null,
       originText: this._originText(t),
       // Neutralizada ya no daña (solo su zona sigue cerrada hasta limpiarla)
       dailyDamage: t.health > 0 ? Math.round(this.dailyDamage(t)) : 0,
@@ -585,16 +843,23 @@ export class ThreatSystem {
   serialize() {
     return {
       nextId: this.nextId,
-      active: this.active.map((t) => ({ ...t, contaminated: [...t.contaminated], teamsTried: [...t.teamsTried] })),
+      nextMission: this.nextMission || 0,
+      active: this.active.map((t) => ({ ...t, contaminated: [...t.contaminated], teamsTried: [...t.teamsTried], missions: t.missions.map((m) => ({ ...m })) })),
+      fled: this.fled.map((f) => ({ ...f })),
       history: this.history.slice(0, 15),
     };
   }
 
   deserialize(data) {
+    this.strikes = [];
+    this.fled = [];
+    this.lured = null;
     if (!data) return;
     this.nextId = data.nextId || 1;
+    this.nextMission = data.nextMission || 0;
+    this.fled = Array.isArray(data.fled) ? data.fled.filter((f) => THREAT_TYPES[f.type]) : [];
     this.active = Array.isArray(data.active)
-      ? data.active.filter((t) => THREAT_TYPES[t.type]).map((t) => ({ contaminated: [], teamsTried: [], spent: 0, ...t }))
+      ? data.active.filter((t) => THREAT_TYPES[t.type]).map((t) => ({ contaminated: [], teamsTried: [], spent: 0, ruins: 0, form: 1, escapes: 0, missions: [], ...t }))
       : [];
     this.history = Array.isArray(data.history) ? data.history : [];
   }

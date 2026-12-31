@@ -23,6 +23,8 @@ function marketNoise(day, index) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 - 0.5;
 }
 
+/** Adelanto de la región para una emergencia: lo que falte se devuelve a plazos, con recargo. */
+export const EMERGENCY_LOAN = { MAX: 8000, FEE: 0.1, DAYS: 40, KEEP: 800 }; // MAX y KEEP (lo que se deja en el Tesoro), a precios del día 1
 const REGION_DEBT_LIMIT = 2000; // deuda con la que puede dejar al Estado una intervención de la región
 
 export class EconomySystem {
@@ -133,6 +135,7 @@ export class EconomySystem {
 
     this.day = 0;
     this.lastTransfer = null; // día de la última donación o rescate
+    this.regionLoan = null; // { left, daily }: lo que la región adelantó en una emergencia
 
     // Historial para gráficas y métricas
     this.history = [];
@@ -660,6 +663,37 @@ export class EconomySystem {
     return this.ledger.transfer('state', 'external', Math.min(cost, Math.max(0, this.stateFunds + REGION_DEBT_LIMIT)), concept);
   }
 
+  /** Cómo se pagaría una respuesta de emergencia: { own, advance, ok }. */
+  emergencyQuote(cost) {
+    const price = (this.region && this.region.priceIndex) || 1;
+    // si no puede pagarlo entero, le queda algo para los gastos del día: defenderse no debe llevarlo a la quiebra
+    const own = this.stateFunds >= cost ? cost : Math.max(0, Math.floor(this.stateFunds - EMERGENCY_LOAN.KEEP * price));
+    const advance = Math.ceil(cost - own);
+    const debt = this.regionLoan ? this.regionLoan.left : 0;
+    return { own, advance, ok: advance <= 0 || debt + advance * (1 + EMERGENCY_LOAN.FEE) <= EMERGENCY_LOAN.MAX * price };
+  }
+
+  /** Paga una respuesta de emergencia; lo que no hay en el Tesoro lo adelanta la región. Devuelve lo pagado o 0. */
+  payEmergency(cost, concept) {
+    const { advance, ok } = this.emergencyQuote(cost);
+    if (!ok) return 0;
+    if (advance > 0) {
+      this.ledger.transfer('external', 'state', advance, 'Adelanto regional de emergencia');
+      const left = (this.regionLoan ? this.regionLoan.left : 0) + advance * (1 + EMERGENCY_LOAN.FEE);
+      this.regionLoan = { left, daily: left / EMERGENCY_LOAN.DAYS };
+    }
+    return this.ledger.transfer('state', 'external', cost, concept);
+  }
+
+  /** Plazo diario del adelanto. Un día sin dinero no se cobra: la devolución se alarga. */
+  repayRegion() {
+    const loan = this.regionLoan;
+    if (!loan) return;
+    const due = Math.min(loan.left, loan.daily, Math.max(0, this.stateFunds));
+    loan.left -= this.ledger.transfer('state', 'external', due, 'Devolución del adelanto regional');
+    if (loan.left < 0.01) this.regionLoan = null;
+  }
+
   /**
    * Transferencia / Rescate de Emergencia entre el Estado y el Holding Privado
    * - 'bailout': El Estado rescata con fondos públicos a la empresa privada.
@@ -744,6 +778,7 @@ export class EconomySystem {
       isStateBankruptcy: this.isStateBankruptcy,
       day: this.day,
       lastTransfer: this.lastTransfer,
+      regionLoan: this.regionLoan && { ...this.regionLoan },
       history: this.history.slice(-15),
       ledger: this.ledger.serialize(),
     };
@@ -812,6 +847,7 @@ export class EconomySystem {
 
     this.day = data.day || 0;
     this.lastTransfer = typeof data.lastTransfer === 'number' ? data.lastTransfer : null;
+    this.regionLoan = data.regionLoan && data.regionLoan.left > 0 ? { ...data.regionLoan } : null;
 
     if (Array.isArray(data.history)) {
       this.history = data.history.slice(-this.historyLimit);

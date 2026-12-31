@@ -9,9 +9,12 @@ import { CONFIG, variantAt, buildingHeight, designOf } from '../game/config.js';
 import { placementFades, showsGhost, FADE } from './occlusion.js';
 import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
+import { WeatherCanvas } from './weather-canvas.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderCreature } from './pixel/creature-model.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
+import { Squads } from './squads.js';
+import { squadArt, squadKey } from './pixel/squad-art.js';
 import { Preferences } from '../game/preferences.js';
 import { nightGlow } from './pixel/night-glow.js';
 import { wildOffset, isNight, shutNow, DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
@@ -194,6 +197,11 @@ export class Renderer {
     for (const agent of grid.vehicles || []) if (!agent.inside) drawables.push({ agent, depth: agent.z === undefined ? agent.px + agent.py - 0.125 : agent.z / 4 });
     this._signals(grid, camera, w, h, drawables);
     this._creatures(ctx, grid, sim, drawables);
+    this.weather = this.weather || new WeatherCanvas();
+    this.weather.update({
+      sim, grid, camera, width: w, height: h, hour: dayProgress, night: isNight(dayProgress), still: !sim || sim.isPaused || sim.speed === 0,
+      heads: (grid.vehicles || []).filter((a) => a.kind === 'walker' && !a.inside).map((a) => ({ x: a.x, y: a.y, z: a.z === undefined ? a.px + a.py - 0.12 : a.z / 4, seed: a.seed, alpha: a.alpha, flip: a.seed % 2 === 0 })),
+    }, drawables);
     drawables.sort((a, b) => a.depth - b.depth);
 
     // Transparencia de los edificios que tapan la obra que se coloca: objetivo cada pocos fotogramas, suavizado en cada uno
@@ -224,6 +232,11 @@ export class Renderer {
       const iso = IsoMath.gridToIso(gx, gy);
       ctx.drawImage(e.ground, iso.x - e.ox, iso.y - e.oy, e.W, e.H);
       pixelFrame.set(`${gx},${gy}`, e);
+    }
+
+    for (const q of this.squadFloor || []) { // mangueras por el suelo
+      ctx.fillStyle = `#${q.color.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(q.x, q.y, q.w, q.h);
     }
 
     const night = isNight(dayProgress);
@@ -314,7 +327,11 @@ export class Renderer {
       this.renderGhostPreview(ctx, grid, ghostState);
     }
 
-    // 4. Partículas
+    // 4. Trazadoras y chorros de los equipos de respuesta, y partículas
+    for (const q of this.squadDots || []) {
+      ctx.fillStyle = `#${q.color.toString(16).padStart(6, '0')}`;
+      ctx.fillRect(q.x, q.y, q.w, q.h);
+    }
     this.updateAndRenderParticles(ctx);
 
     // 4 bis. Tramo de costa por el que saldrá la gran criatura
@@ -325,14 +342,16 @@ export class Renderer {
       ctx.fillStyle = `rgba(239, 68, 68, ${zone.alpha})`;
       ctx.fill();
     }
+    this.weather.world(ctx);
 
     ctx.restore();
 
-    // 5. Efectos climáticos globales
-    this.renderAtmosphericOverlay(ctx, disasters, w, h);
+    // 5. Cielo del día
+    this.weather.sky(ctx, w, h);
 
     // 6. Ciclo solar fluido (Día / Atardecer dorado / Noche suave)
     this.renderSolarCycle(ctx, dayProgress, w, h, camera, glows);
+    this.weather.top(ctx, w, h);
   }
 
   /**
@@ -2032,7 +2051,7 @@ export class Renderer {
     const game = window.gameInstance;
     const stopped = sim.isPaused || sim.speed === 0;
     const night = isNight(this.currentDayProgress);
-    const actors = this.beasts.update(stopped ? 0 : (this.frameScale || 1) / 60, { grid, threats: sim.threats, crisis: sim.crisis, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
+    const actors = this.beasts.update(stopped ? 0 : (this.frameScale || 1) / 60, { grid, threats: sim.threats, crisis: sim.crisis, remains: sim.remains, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
     this.beastTurn = (this.beastTurn || 0) + 1;
     for (const a of actors) {
       const [job] = creatureJobs(a, night, 1);
@@ -2041,14 +2060,46 @@ export class Renderer {
         if (this.beastCache.size > 120) this.beastCache.clear();
         const out = renderCreature(job.params);
         e = { canvas: out.canvas.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H };
+        if (out.glow) {
+          const c = document.createElement('canvas');
+          [c.width, c.height] = [out.glow.w, out.glow.h];
+          c.getContext('2d').putImageData(new ImageData(out.glow.data, c.width, c.height), 0, 0);
+          e.lamp = { canvas: c, margin: out.glow.margin };
+        }
         this.beastCache.set(job.key, e);
       }
       if (e) this.beastArt.set(a.id, e);
       else e = this.beastArt.get(a.id);
       if (!e) continue;
       const p = IsoMath.gridToIso(a.x, a.y);
-      drawables.push({ depth: a.x + a.y - 0.875, image: { canvas: e.canvas, x: Math.round(p.x - e.ox), y: Math.round(p.y - e.oy), W: e.W, H: e.H, alpha: Math.max(0, a.alpha) } });
+      const halo = e.lamp ? { canvas: e.lamp.canvas, x: Math.round(p.x - e.ox) - e.lamp.margin, y: Math.round(p.y - e.oy) - e.lamp.margin } : null;
+      drawables.push({ depth: a.x + a.y - 0.875, halo, image: { canvas: e.canvas, x: Math.round(p.x - e.ox), y: Math.round(p.y - e.oy), W: e.W, H: e.H, alpha: Math.max(0, a.alpha) } });
     }
+    this.squads = this.squads || new Squads();
+    const squad = this.squads.update(stopped ? 0 : Math.min(0.1, (this.frameScale || 1) / 60), { grid, crisis: sim.crisis, threats: sim.threats, actors: this.beasts.actors, now: sim.now, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
+    this.squadDots = squad.dots;
+    this.squadFloor = squad.floor;
+    for (const u of squad.units) {
+      const key = `squad|${squadKey(u.art, night, 2)}|${u.flip ? 1 : 0}`;
+      let e = this.pieceCache.get(key);
+      if (!e) {
+        const art = squadArt(u.art, night, 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = art.w;
+        canvas.height = art.h;
+        const data = new ImageData(art.w, art.h);
+        for (let y = 0; y < art.h; y++) for (let x = 0; x < art.w; x++) {
+          const from = (y * art.w + (u.flip ? art.w - 1 - x : x)) * 4;
+          data.data.set(art.data.subarray(from, from + 4), (y * art.w + x) * 4);
+        }
+        canvas.getContext('2d').putImageData(data, 0, 0);
+        e = { canvas, ox: u.flip ? art.w / art.S - art.ox : art.ox, oy: art.oy, W: art.w / art.S, H: art.h / art.S };
+        this.pieceCache.set(key, e);
+      }
+      const p = IsoMath.gridToIso(u.x, u.y);
+      drawables.push({ depth: u.sky ? 9000 + u.sky : u.ground ? u.x + u.y - 1 : u.x + u.y - 0.125, image: { canvas: e.canvas, x: p.x - e.ox, y: p.y - (u.lift || 0) - e.oy, W: e.W, H: e.H, alpha: u.alpha } });
+    }
+    if (squad.bang && game && game.audio && game.audio.playSalvo) game.audio.playSalvo();
     const beat = Math.floor(this.animationTick * 0.9);
     for (const piece of threatPieces(sim.threats)) {
       const frame = piece.ground ? (beat + piece.v) % 4 : piece.v === 0 ? beat % 2 : 0;
@@ -2135,25 +2186,6 @@ export class Renderer {
       ctx.globalAlpha = Math.max(0, p.alpha);
       ctx.drawImage(f.canvas, p.x - f.ox * scale, p.y - f.oy * scale, f.W * scale, f.H * scale);
       ctx.restore();
-    }
-  }
-
-  renderAtmosphericOverlay(ctx, disasters, w, h) {
-    if (!disasters) return;
-
-    if (disasters.activeDisaster && disasters.activeDisaster.type === 'heatwave') {
-      const pulse = 0.2 + Math.sin(this.animationTick * 2) * 0.08;
-      ctx.fillStyle = `rgba(249, 115, 22, ${pulse})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    if (disasters.warning) {
-      const flash = Math.sin(this.animationTick * 10) > 0;
-      if (flash) {
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
-        ctx.lineWidth = 10;
-        ctx.strokeRect(0, 0, w, h);
-      }
     }
   }
 

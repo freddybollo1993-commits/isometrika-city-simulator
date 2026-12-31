@@ -100,12 +100,16 @@ export class BuildingCard {
       const left = Math.max(0, building.construction.start + building.construction.days - this.game.simTime());
       chips.push(`<i class="warn">🏗️ En obras ${pct}% · ${left < 1 ? 'menos de 1 día' : days(Math.ceil(left))}</i>`);
     } else if (building.closed) chips.push(`<i class="neg">${building.closed.kind === 'permanent' ? '🚫 Clausura definitiva' : '🔒 Clausurado'}</i>`);
+    else if (building.ruined) chips.push('<i class="neg">🧱 En ruinas: hay que rehacerlo</i>');
+    else if (building.evicted) chips.push('<i class="neg">🚪 Vacía hasta repararla</i>');
+    else if (building.shut) chips.push('<i class="neg">🔒 Cerrado por daños</i>');
     else if (building.suspended) chips.push('<i class="warn">⏸ En ahorro</i>');
     else {
       const hours = hoursText(def.id, this.game.getDayProgress(), { variant: building.variant, gx, gy });
       chips.push(hours ? `<i class="${hours.open ? 'pos' : ''}">${hours.open ? '▶' : '🌙'} ${hours.text}</i>` : '<i class="pos">▶ Operando</i>');
     }
-    if (building.damage > 0) chips.push(`<i class="neg">🏚️ Daño ${Math.round(building.damage)}%</i>`);
+    const { damage = 0 } = this.game.grid.getTile(gx, gy) || {};
+    if (damage > 0) chips.push(`<i class="neg">🏚️ Daño ${Math.round(damage)}% · lo arregla ${isPublic ? 'el Estado' : 'la empresa'}</i>`);
     if (def.category !== 'utility' && (ld.power || ld.water)) {
       const ok = !sim.hasPowerOutage && !sim.hasWaterShortage;
       chips.push(`<i class="${ok ? 'pos' : 'neg'}">${ok ? '⚡💧 Conectado' : '⚠️ Sin luz o agua'}</i>`);
@@ -145,6 +149,7 @@ export class BuildingCard {
         }
       }
       if (ld.powerSupply) tiles.push(this._tile('⚡', 'Genera', `${ld.powerSupply} MW`, 'pos'));
+      if (ld.storage) tiles.push(this._tile('🔋', 'Guarda', `${Math.round(sim.battery || 0)} de ${sim.batteryMax || ld.storage} MW`, 'pos')); // entre todas las de la ciudad
       if (ld.waterSupply) tiles.push(this._tile('💧', 'Bombea', `${ld.waterSupply} kL`, 'pos'));
       if (ld.foodCapacity) tiles.push(this._tile('🌾', 'Alimenta', `${ld.foodCapacity} hab`, 'pos'));
       if (def.supplies) tiles.push(this._tile(def.supplies === 'materials' ? '⛏️' : '⚙️', 'Produce', def.supplies === 'materials' ? 'Materias primas' : 'Componentes', 'pos'));

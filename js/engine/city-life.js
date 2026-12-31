@@ -1156,7 +1156,9 @@ export class CityLife {
           if (wx < view.x0 - 6 || wx > view.x1 + 6 || wy < view.y0 - 2 || wy > view.y1 + 12) continue;
           want++;
           if (shown++ >= room) continue;
-          this._person(this._slot(n++), p, X, Y, wx, wy, life, sprite, depth(p.fixed ? (ly / 8) + (p.flat ? 0 : 0.6) : p.u + p.v));
+          const z = depth(p.fixed ? (ly / 8) + (p.flat ? 0 : 0.6) : p.u + p.v);
+          this._person(this._slot(n++), p, X, Y, wx, wy, life, sprite, z);
+          if (street && street.heads && !p.flat && !p.fixed && !p.hidden) street.heads.push({ x: wx, y: wy, z: z / 4, seed: p.id * 131 + 7, alpha: sprite.alpha * p.alpha, flip: p.id % 2 === 0 });
         }
         if (lot.match) {
           const { ball, type } = lot.match;

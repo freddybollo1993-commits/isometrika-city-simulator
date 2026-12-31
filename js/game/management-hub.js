@@ -2,16 +2,13 @@
  * PANTALLA GESTIÓN: mantenimiento e inspector, decretos, ciencia, y riesgos y mapa.
  */
 
-import { Calendar } from './calendar.js';
+import { PHENOMENA } from './phenomena.js';
 import { CONFIG } from './config.js';
-import { FullscreenHub, money, toneOf, days } from './fullscreen-hub.js';
+import { FullscreenHub, money, days } from './fullscreen-hub.js';
 import { InspectionSection } from './inspection-section.js';
 
-const DISASTER_INFO = {
-  earthquake: { icon: '🌋', name: 'Terremoto' },
-  flood: { icon: '🌊', name: 'Marejada' },
-  heatwave: { icon: '🔥', name: 'Ola de calor' },
-};
+/** Lo que puede traer cada estación. */
+const SEASON_RISK = { spring: ['storm', 'flood', 'tornado'], summer: ['heatwave', 'tornado'], autumn: ['hurricane', 'flood'], winter: ['blizzard', 'earthquake'] };
 
 export class ManagementHub extends FullscreenHub {
   constructor(game, ui, icons) {
@@ -62,8 +59,11 @@ export class ManagementHub extends FullscreenHub {
       if (res.ok) chime();
       toast(res.ok ? `🔬 +${res.points} puntos de ciencia (la Empresa paga ${money(res.cost)})` : `⚠️ ${res.reason}`);
     } else if (action === 'repair') {
-      const res = sim.repairAllCity();
-      toast(res.success ? `🛡️ ${res.count} edificios reparados por ${money(res.cost)}` : `⚠️ ${res.reason}`);
+      const res = sim.repairs.urgent();
+      toast(res.success ? `🛠️ ${res.count} obras terminadas por ${money(res.cost)}` : `⚠️ ${res.reason}`);
+    } else if (action === 'help') {
+      const res = sim.repairs.help();
+      toast(res.success ? `🤝 Las empresas reciben ${money(res.cost)}` : `⚠️ ${res.reason}`);
     } else if (action === 'expand') {
       const res = sim.buyExpansion(btn.dataset.shared === 'true');
       if (res.ok) chime();
@@ -80,7 +80,7 @@ export class ManagementHub extends FullscreenHub {
     const cost = active.reduce((acc, p) => acc + p.costPerTick, 0);
     const net = (sim.economy.stateBreakdown || {}).netCashflow || 0;
     const line = (p) => this.row({
-      icon: p.icon || '📜', title: p.name, sub: (p.effects || []).map(([t, dir]) => `${dir === 'up' ? '▲' : '▼'} ${t.replace('%repair%', sim.difficulty.repair)}`).join(' · '),
+      icon: p.icon || '📜', title: p.name, sub: (p.effects || []).map(([t, dir]) => `${dir === 'up' ? '▲' : '▼'} ${t}`).join(' · '),
       value: `${money(p.costPerTick)}/día`, state: p.active ? 'on' : '',
       actions: [{ do: 'policy', id: p.id, label: p.active ? 'Retirar' : 'Aprobar', alt: p.active ? 'alt' : '' }],
     });
@@ -123,40 +123,27 @@ export class ManagementHub extends FullscreenHub {
     ]);
   }
 
-  _damage() {
-    const { grid } = this.game;
-    let count = 0;
-    let cost = 0;
-    for (let gy = 0; gy < grid.size; gy++) {
-      for (let gx = 0; gx < grid.size; gx++) {
-        const t = grid.tiles[gy][gx];
-        if (t && t.building && t.building.isRoot && t.damage > 0) {
-          count++;
-          cost += Math.round(t.damage * 1.5);
-        }
-      }
-    }
-    return { count, cost };
-  }
-
   _risk(s) {
     const { simulation: sim, disasters, grid } = this.game;
-    const damage = this._damage();
-    const pressure = Math.round(disasters.pressure || 0);
-    const season = sim.season || Calendar.seasonForDay(sim.day);
-    const weights = Object.entries(season.disasterWeights).sort((a, b) => b[1] - a[1]);
-    const total = weights.reduce((acc, [, w]) => acc + w, 0) || 1;
+    const { repairs } = sim;
+    const damage = repairs.pending();
+    const owed = damage.public.count + damage.roads.count;
+    const fund = sim.policies.emergencyReliefFund.active;
+    const wait = repairs.insuredSince === null ? 10 : Math.max(0, 10 - (sim.day - repairs.insuredSince));
+    const season = sim.season;
     const now = disasters.activeDisaster;
     const warn = disasters.warning;
-    const past = disasters.history.slice(-3).reverse();
+    const next3 = sim.weather.forecast();
+    const past = disasters.history.slice(0, 4);
+    const likely = SEASON_RISK[season.id].map((type) => ({ type, ...PHENOMENA[type] }));
     const side = grid.unlockedSize;
     const next = grid.nextExpansion();
     const cost = sim.expansionCost();
     const eco = sim.economy;
     return this.section(s, {
-      value: now ? 'Ahora' : warn ? days(warn.countdown) : `${pressure}%`, meta: now ? now.name : warn ? `para: ${warn.disaster.name}` : 'riesgo de catástrofe', ratio: now || warn ? 1 : pressure / 100,
-      tone: now || warn ? 'neg' : toneOf(pressure < 40, pressure < 75),
-      tip: damage.count ? 'Repara lo dañado antes de que llegue otra.' : `En ${season.name.toLowerCase()} lo más probable: ${DISASTER_INFO[weights[0][0]].name.toLowerCase()}.`,
+      value: now ? now.icon : warn ? days(warn.countdown) : next3.map((d) => d.icon).join(' '), meta: now ? `${now.name}, en curso` : warn ? `para: ${warn.disaster.name}` : 'los próximos tres días', ratio: now || warn ? 1 : 0,
+      tone: now || warn ? 'neg' : 'pos',
+      tip: owed + damage.private.count ? 'Repara lo dañado antes de que llegue otro.' : `Aviso con ${grid.hasActiveSeismicRadar() ? '6 días, gracias al radar' : '3 días; con un radar serían 6'}.`,
     }, [
       this.group('Terreno', `${side}×${side} casillas`),
       next ? this.row({
@@ -168,12 +155,23 @@ export class ManagementHub extends FullscreenHub {
       }) : this.row({ icon: '🏆', title: 'Mapa al tamaño máximo', tone: 'pos' }),
       this.group('Daños'),
       this.row({
-        icon: '🛠️', title: 'Edificios dañados', sub: damage.count ? 'Lo paga el Estado' : 'Ninguno', value: damage.count, tone: damage.count ? 'neg' : 'pos',
-        actions: damage.count ? [{ do: 'repair', label: `Reparar ${money(damage.cost)}` }] : [],
+        icon: '🏛️', title: 'Edificios públicos y calles', value: owed, tone: owed ? 'neg' : 'pos',
+        sub: !owed ? 'Sin daños' : fund ? `Lo arregla el Estado poco a poco: ${money(damage.public.cost + damage.roads.cost)}` : 'Nadie lo arregla: falta el Fondo de Contingencia',
+        actions: owed ? [{ do: 'repair', label: `Urgente ${money(repairs.urgentCost())}`, disabled: eco.stateFunds < repairs.urgentCost() }] : [],
+      }),
+      this.row({
+        icon: '💼', title: 'Edificios de empresas', value: damage.private.count, tone: damage.private.count ? 'neg' : 'pos',
+        sub: !damage.private.count ? 'Sin daños' : repairs.aid ? `Con tu ayuda van el doble de rápido: ${money(damage.private.cost)}` : `Los arreglan las empresas: ${money(damage.private.cost)}`,
+        actions: damage.private.count && !repairs.aid ? [{ do: 'help', label: `Ayudar ${money(repairs.helpCost())}`, disabled: eco.stateFunds < repairs.helpCost() }] : [],
+      }),
+      this.row({
+        icon: '🧾', title: 'Seguro contra catástrofes', tone: repairs.insured ? 'pos' : 'info', value: repairs.insuranceOn ? (repairs.insured ? 'Cubre' : `En ${days(wait)}`) : '—',
+        sub: `Paga la mitad de los daños. ${money(CONFIG.POLICIES.disasterInsurance.costPerTick)} al día el Estado y otro tanto las empresas`,
+        actions: [{ do: 'policy', id: 'disasterInsurance', label: repairs.insuranceOn ? 'Retirar' : 'Contratar', alt: repairs.insuranceOn ? 'alt' : '' }],
       }),
       this.group(`Qué puede pasar en ${season.name.toLowerCase()}`),
-      ...weights.map(([type, w]) => this.row({ icon: DISASTER_INFO[type].icon, title: DISASTER_INFO[type].name, value: `${Math.round((w / total) * 100)}%`, ratio: w / total, tone: 'warn' })),
-      ...(past.length ? [this.group('Últimas catástrofes'), ...past.map((h) => this.row({ icon: (DISASTER_INFO[h.type] || {}).icon || '⚠️', title: h.name, value: `Día ${h.day}` }))] : []),
+      ...likely.map((p) => this.row({ icon: p.icon, title: p.name, sub: `Te protegen: ${p.defense.charAt(0).toLowerCase()}${p.defense.slice(1)}`, actions: [{ do: 'build', id: p.build, label: 'Construir', alt: 'alt' }] })),
+      ...(past.length ? [this.group('Últimos fenómenos'), ...past.map((h) => this.row({ icon: h.icon || '⚠️', title: h.name, sub: h.hits ? `${h.hits} dañados${h.ruins ? ` · ${h.ruins} derrumbes` : ''}${h.saved ? ` · ${h.saved} salvados por tus defensas` : ''}` : 'Sin daños', value: `Día ${h.day}` }))] : []),
     ]);
   }
 }

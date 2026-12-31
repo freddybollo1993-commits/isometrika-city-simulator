@@ -1021,9 +1021,15 @@ export class Game {
     this.renderer.frameScale = step;
     const dayProgress = this.getDayProgress();
     followSun(this.simulation.day); // en verano oscurece más tarde y en invierno antes
+    const news = this.simulation.advance(dayProgress); // equipos que llegan a su hora
+    if (news.length && this.ui) {
+      this.simulation.recalculateCapacities();
+      this.ui.updateHUD(this.simulation, this.research);
+      this.ui.tellThreats(news);
+    }
 
     // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
-    this.traffic.update(this.grid, dt, this.simulation.population, dayProgress);
+    this.traffic.update(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street));
     this.grid.vehicles = this.traffic.vehicles;
     this.grid.junctions = this.traffic.junctions;
     this.audio.update(this, dayProgress);

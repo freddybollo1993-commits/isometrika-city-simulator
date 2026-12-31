@@ -7,7 +7,7 @@
 import { variantAt, designOf } from '../../game/config.js';
 import { hasPlan, openDrive, parkingPlan } from './parking-plan.js';
 import { sun, isDark, darkness, isShut, closing } from '../../game/hours.js';
-import { seasonLook, seasonPhase, DAYS_PER_YEAR } from '../../game/calendar.js';
+import { seasonLook, lookPhase } from '../../game/calendar.js';
 import { hash01 } from './pixel-canvas.js';
 import { stage, openStage, collectLife } from './life-kit.js';
 import { renderHouse } from './house-art.js';
@@ -39,6 +39,7 @@ import { renderCityHall } from './cityhall-art.js';
 import { renderTerminal } from './terminal-art.js';
 import { renderRadar, renderDike } from './infra-art.js';
 import { renderTower, renderSocial } from './tower-art.js';
+import { renderRod, renderBattery } from './shield-art.js';
 import { renderSolar, renderPowerPlant, renderWaterTower, renderWaterPlant } from './utility-art.js';
 import { renderRoad } from './road-art.js';
 import { WILD_KINDS } from './landscape.js';
@@ -51,7 +52,8 @@ export const PIXEL_ART_IDS = new Set(['residential_tiny', 'residential_low', 'co
   'deco_plaza', 'deco_park', 'deco_botanical', 'deco_lamp', 'recreation_zone',
   'service_cityhall', 'transit_bus_terminal', 'service_seismic_radar', 'service_barrier',
   'residential_high', 'residential_social',
-  'utility_power_solar', 'utility_power_plant', 'utility_water_tower', 'utility_water_plant', 'road']);
+  'utility_power_solar', 'utility_power_plant', 'utility_water_tower', 'utility_water_plant',
+  'utility_lightning_rod', 'utility_battery', 'road']);
 
 export const DETAIL_LEVELS = [1, 2, 4]; // Estándar (1/32 de casilla), Alto (1/64) y Ultra (1/128)
 // Tope por defecto: Ultra. La densidad real sigue al zoom y solo se usa en lo que está a la vista;
@@ -73,9 +75,7 @@ export function siteStage(building) {
  * las imágenes horneadas se reutilizan entre fotogramas.
  */
 export function seasonState(day, dayProgress) {
-  // La ciudad se funda en primavera sin invierno previo: el primer año empieza ya verde, sin restos de nieve
-  const thaw = day && day <= DAYS_PER_YEAR ? 0.1 : 0;
-  const raw = seasonLook(day ? Math.max(thaw, seasonPhase(day, dayProgress)) : 0.375);
+  const raw = seasonLook(day ? lookPhase(day, dayProgress) : 0.375);
   const lawn = seasonLook(Math.round(raw.phase * 40) / 40).lawn;
   return {
     look: {
@@ -200,6 +200,8 @@ export function pixelJob(building, def, dayProgress, look, S) {
     return { kind: 'road', params: { ...common, rotation: 0, mask: building.roadMask || 0, bridge: building.bridgeMask || 0, cuts: building.cuts || '', lit: !!building.lit, seed: 37 + common.lot * 131 } };
   }
   if (def.id === 'utility_power_solar') return { kind: 'solar', params: { ...common, kind: variant } };
+  if (def.id === 'utility_lightning_rod') return { kind: 'rod', params: { ...common, kind: variant } };
+  if (def.id === 'utility_battery') return { kind: 'battery', params: { ...common, kind: variant } };
   if (def.id === 'utility_power_plant') return { kind: 'powerplant', params: { ...common, kind: variant } };
   if (def.id === 'utility_water_tower') return { kind: 'watertower', params: { ...common, kind: variant } };
   if (def.id === 'utility_water_plant') return { kind: 'waterplant', params: { ...common, kind: variant } };
@@ -306,9 +308,9 @@ export function renderPixelJob(job) {
   }
 }
 
-const LIFELESS = new Set(['road', 'wildtree', 'lamp']);
+const LIFELESS = new Set(['road', 'wildtree', 'lamp', 'rod', 'battery']);
 
-const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry']);
+const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone', 'dike', 'solar', 'quarry', 'rod', 'battery']);
 
 /** Suelos y obras: sin el paso de luz de los edificios (la obra ya envuelve a uno iluminado). */
 const UNLIT = new Set(['road', 'site', 'wildtree', 'lamp', 'zone']);
@@ -361,6 +363,8 @@ function drawArt(job) {
   if (job.kind === 'dike') return renderDike(job.params);
   if (job.kind === 'tower') return renderTower(job.params);
   if (job.kind === 'social') return renderSocial(job.params);
+  if (job.kind === 'rod') return renderRod(job.params);
+  if (job.kind === 'battery') return renderBattery(job.params);
   if (job.kind === 'solar') return renderSolar(job.params);
   if (job.kind === 'powerplant') return renderPowerPlant(job.params);
   if (job.kind === 'watertower') return renderWaterTower(job.params);

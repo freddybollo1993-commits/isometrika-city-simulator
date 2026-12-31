@@ -94,6 +94,21 @@ export const TOUCH = {
     mix(out, throat(d, r, { f: (t) => c(t) * (1 + 0.05 * Math.sin(6.283 * 23 * t)), jitter: 0.06, rough: 0.8, breath: 0.5, soft: 0.15, amp: (t) => e(t) * (0.7 + 0.3 * Math.sin(6.283 * 23 * t)), formants: [[open, 2.5, 1.3], [(t) => open(t) * 2.1, 3, 0.8], [2600, 3, 0.3], [190, 1.5, 0.8]] }), 0, 1);
     return out;
   },
+  salvo(r) { // el asalto, a media distancia: ráfagas secas y, a veces, un cañonazo
+    const out = blank(2.2);
+    const shot = (at, f, vel, dur) => {
+      puff(out, at, { dur, a: 0.001, f: (t) => f * Math.exp(-t * 14) + 260, q: 0.6, vel, r });
+      tick(out, at, { f: f * 1.5, dur: 0.004, vel: vel * 0.5, r });
+    };
+    for (let at = 0.01, n = 0; n < 3; n++, at += r.in(0.2, 0.36)) for (let i = 0; i < 3 + n % 2; i++, at += r.in(0.075, 0.095)) shot(at, r.in(1500, 2100), r.in(0.55, 0.9), 0.11);
+    if (r.in(0, 1) < 0.55) {
+      const at = r.in(0.3, 0.8);
+      shot(at, 700, 1.6, 0.5);
+      strike(out, at, loose(BODIES.drum(58, 0.45), r, 0.03), { vel: 1.4, contact: 0.004, r });
+      grains(out, r, { from: at + 0.2, to: at + 1.1, rate: (t) => 90 * (at + 1.2 - t), lo: 500, hi: 2200, len: [0.004, 0.014], vel: 0.5, q: 2 });
+    }
+    return out;
+  },
   earthquake(r) { // crujido de la tierra y la ciudad que tintinea
     const d = 3.6;
     const out = blank(d);

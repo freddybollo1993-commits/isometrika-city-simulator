@@ -10,10 +10,19 @@
 import { CREATURES, ACTIONS, K } from './pixel/creature-model.js';
 
 const KIND = { sea: 'sea', beast: 'bear', mutant: 'mutant', colossus: 'colossus', plague: 'plague' };
+/** Dibujo que le toca a una amenaza: infectada (X), quimera o alfa (A). */
+export function kindOf(t) {
+  if (t.look === 'chimera') return 'chimera';
+  const base = KIND[t.look || t.type];
+  return base && base + (t.look ? 'X' : t.form === 3 ? 'A' : '');
+}
+/** Dibujo de los restos de una criatura. */
+export const remainsKind = (kind) => (kind === 'chimera' ? 'chimeraR' : `${KIND[kind] || 'bear'}R`);
 const PACE = 0.55; // casillas por segundo de una criatura de escala 1
 const TURN = 0.2; // segundos por cada octavo de vuelta
 const DEEP = 7; // casillas mar adentro donde queda del todo sumergida
-const BODY = { sea: 1.7, bear: 1, mutant: 0.9, colossus: 0.8, plague: 0 }; // medio cuerpo, en casillas
+export const BODY = { sea: 1.7, bear: 1, mutant: 0.9, colossus: 0.8, plague: 0, chimera: 1.2 }; // medio cuerpo, en casillas
+const girth = (kind) => (/R$/.test(kind) ? 0.9 : BODY[kind.replace(/[AX]$/, '')]);
 
 /** Lo que hace junto a un edificio: [acción, segundos por ciclo, ciclos]. */
 const SCRIPT = [['slam', 1.1, 2], ['idle', 2.4, 1], ['roar', 1.5, 1], ['idle', 2.4, 1]];
@@ -57,7 +66,7 @@ export class CreatureActors {
    * @returns {object[]} actores visibles: { id, kind, x, y, heading, action, frame, scale, sub, alpha }
    */
   update(dt, world) {
-    const { grid, threats, crisis } = world;
+    const { grid, threats, crisis, remains } = world;
     const seen = new Set();
     const want = (id, kind, size, x, y, extra = {}) => {
       seen.add(id);
@@ -67,6 +76,7 @@ export class CreatureActors {
         a = { id, kind, x: at.x, y: at.y, heading: extra.heading === undefined ? 1 : extra.heading, turn: 0, walked: 0, clock: 0, action: 'idle', frame: 0, alpha: 1, sub: 0, leaving: false };
         this.actors.set(id, a);
       }
+      a.kind = kind; // puede evolucionar
       a.scale = CREATURES[kind].size[size];
       a.target = { x, y, stand: !!extra.stand };
       a.lurk = !!extra.lurk;
@@ -76,31 +86,42 @@ export class CreatureActors {
 
     if (crisis && crisis.point) {
       const { gx } = crisis.point;
+      const big = crisis.form === 3 ? 'seaA' : 'sea';
       const shore = grid.shoreRow(gx);
       const c = crisis.creature;
       if (crisis.phase === 'signs' && crisis.stage >= 2) {
         // Avistamiento: nada de un lado a otro frente a la playa, con el lomo asomando
         const old = this.actors.get('crisis');
         const side = old && old.side ? old.side : 1;
-        want('crisis', 'sea', crisis.size, gx + side * 7, shore + DEEP + 2, { from: { x: gx - 7, y: shore + DEEP + 2 }, lurk: true, heading: 0 });
+        want('crisis', big, crisis.size, gx + side * 7, shore + DEEP + 2, { from: { x: gx - 7, y: shore + DEEP + 2 }, lurk: true, heading: 0 });
         const a = this.actors.get('crisis');
         a.side = Math.abs(a.x - (gx + side * 7)) < 0.4 ? -side : side;
       } else if (c) {
-        want('crisis', 'sea', crisis.size, c.x, c.y, { from: { x: gx + 0.5, y: shore + DEEP + 2 }, stand: true, heading: 6, calm: !!(crisis.response && crisis.response.id === 'quarantine') });
+        want('crisis', big, crisis.size, c.x, c.y, { from: { x: gx + 0.5, y: shore + DEEP + 2 }, stand: true, heading: 6, calm: !!(crisis.response && crisis.deployed !== false && crisis.response.id === 'quarantine') });
       }
     }
     for (const t of (threats && threats.active) || []) {
-      const kind = KIND[t.type];
-      if (!kind || (kind === 'plague' && t.health <= 0)) continue;
+      const kind = kindOf(t);
+      const pods = t.type === 'plague';
+      if (!kind || (pods && t.health <= 0)) continue;
       const from = t.origin === 'sea' && t.daysFree < 1 ? { x: t.x, y: grid.shoreRow(Math.floor(t.x)) + 5 } : undefined;
-      want(`t${t.id}`, kind, t.size, t.x, t.y, { from, stand: kind !== 'plague', calm: !!t.quarantine });
+      want(`t${t.id}`, kind, t.size, t.x, t.y, { from, stand: !pods, calm: !!t.quarantine });
       // las pequeñas criaturas marinas son crías de la gran sombra
-      if (kind === 'sea') this.actors.get(`t${t.id}`).scale *= 0.62;
+      if (kind.startsWith('sea')) this.actors.get(`t${t.id}`).scale *= 0.62;
     }
+
+    // Los restos no se ven hasta que la criatura vencida acaba de caer
+    const alive = new Set(((threats && threats.active) || []).map((t) => `t${t.id}`));
+    if (crisis && crisis.phase !== 'balance') alive.add('crisis');
+    const falling = [...this.actors.values()].filter((q) => q.id[0] !== 'r' && !alive.has(q.id) && q.alpha > 0.35);
+    for (const r of (remains && remains.list) || []) if (r.kind !== 'wreck' && !falling.some((q) => Math.hypot(q.x - r.x, q.y - r.y) < 3)) want(`r${r.id}`, remainsKind(r.kind), r.size, r.x, r.y, { stand: true });
+
+    // La que acaba de neutralizar un equipo aguanta en pantalla hasta que termina el asalto (squads.js)
+    for (const s of (threats && threats.strikes) || []) if (!s.done) seen.add(`t${s.threat}`);
 
     const out = [];
     for (const [id, a] of this.actors) {
-      if (!seen.has(id)) this._leave(a, grid, dt);
+      if (!seen.has(id)) this._leave(a, grid, dt, world);
       if (a.alpha <= 0) {
         this.actors.delete(id);
         continue;
@@ -111,10 +132,22 @@ export class CreatureActors {
     return out;
   }
 
-  /** Ya no está en la simulación: la gran criatura vuelve al mar; las demás se desvanecen. */
-  _leave(a, grid, dt) {
+  /** Ya no está en la simulación: la que escapa se va andando (la grande, al mar); las vencidas se desvanecen. */
+  _leave(a, grid, dt, { threats, crisis }) {
     a.lurk = false;
-    if (a.id !== 'crisis') {
+    if (((threats && threats.fled) || []).some((f) => `t${f.id}` === a.id)) {
+      if (!a.leaving) { // sale corriendo por donde está más cerca el borde
+        const [w, e, n] = [a.x - grid.unlockedMin, grid.unlockedMin + grid.unlockedSize - a.x, a.y - grid.unlockedMin];
+        const m = Math.min(w, e, n);
+        a.target = { x: m === w ? a.x - w - 8 : m === e ? a.x + e + 8 : a.x, y: m === n ? a.y - n - 8 : a.y, stand: false };
+        a.gone = 0;
+      }
+      a.leaving = true;
+      if ((a.gone += dt) > 7) a.alpha -= dt / 1.5;
+      return;
+    }
+    const beaten = crisis && crisis.phase === 'balance' && crisis.result && !crisis.result.byRegion;
+    if (a.id !== 'crisis' || beaten) {
       a.alpha -= dt / 1.2;
       return;
     }
@@ -133,7 +166,7 @@ export class CreatureActors {
       const key = `${Math.floor(x)},${Math.floor(y)}`;
       if (a.spotKey !== key) {
         a.spotKey = key;
-        a.spot = standBy(grid, x, y, BODY[a.kind] * a.scale, a);
+        a.spot = standBy(grid, x, y, girth(a.kind) * a.scale, a);
       }
       ({ x, y, face } = a.spot);
     }
@@ -181,8 +214,9 @@ export class CreatureActors {
     } else a.turn = 0;
     // profundidad: casillas mar adentro → cuánto cuerpo queda bajo el agua (en pasos, para reutilizar imágenes)
     const out = a.y - grid.shoreRow(Math.max(0, Math.min(grid.size - 1, Math.floor(a.x))));
-    const sub = a.kind === 'sea' ? Math.max(0, Math.min(1, (out + 0.6) / DEEP)) : 0;
+    const sub = /^sea[AX]?$/.test(a.kind) ? Math.max(0, Math.min(1, (out + 0.6) / DEEP)) : 0;
     a.sub = Math.round(sub * 6) / 6;
+    if (a.hurt > 0) a.hurt -= dt; // destello al recibir un cañonazo (squads.js)
   }
 }
 

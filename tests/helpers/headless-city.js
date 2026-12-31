@@ -16,7 +16,7 @@ import { Simulation } from '../../js/game/simulation.js';
 import { setupInitialTown } from '../../js/game/initial-town.js';
 
 const silentAudio = new Proxy({}, { get: () => () => {} });
-const stillCamera = new Proxy({}, { get: () => () => {} });
+export const stillCamera = new Proxy({}, { get: () => () => {} });
 
 export function seedRandom(seed = 12345) {
   let s = seed >>> 0;
@@ -30,18 +30,19 @@ export function seedRandom(seed = 12345) {
   };
 }
 
-export function createCity({ seed = 12345, disasters = false, threats = false, crisis = false } = {}) {
+export function createCity({ seed = 12345, disasters = false, threats = false, crisis = false, weather = disasters } = {}) {
   seedRandom(seed);
   const grid = new Grid();
   const corporations = new CorporationsManager();
   const research = new ResearchManager();
   const disasterSystem = new DisasterSystem();
-  if (!disasters) disasterSystem.update = () => {};
+  if (!disasters) disasterSystem.update = () => [];
 
   const sim = new Simulation(grid, corporations, research, disasterSystem, silentAudio);
   grid.simulation = sim;
   // Las criaturas solo aparecen si la prueba las pide (las pruebas de economía miden la ciudad sin ellas)
   sim.threats.enabled = threats;
+  sim.weather.enabled = weather; // y el tiempo de cada día
   sim.crisis.enabled = crisis; // igual la gran crisis: solo en sus pruebas
   sim.isPaused = false;
   sim.speed = 1;

@@ -16,7 +16,7 @@ const render = (id, { live = true, time = 0.35, look = summer, ...extra } = {}) 
 const run = (lot, secs, each = () => {}) => { for (let t = 0; t < secs; t += 1 / 30) { lot.update(1 / 30); each(lot); } };
 /** Pisa una celda transitable, o la roza al salir de donde estaba parado. */
 const onFloor = (lot, p) => [[0, 0], [0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07]].some(([a, b]) => lot._cell(p.u + a, p.v + b) >= 0);
-const IDS = Object.keys(CONFIG.BUILDINGS).filter((id) => PIXEL_ART_IDS.has(id) && !['road', 'recreation_zone', 'deco_lamp'].includes(id));
+const IDS = Object.keys(CONFIG.BUILDINGS).filter((id) => PIXEL_ART_IDS.has(id) && !['road', 'recreation_zone', 'deco_lamp', 'utility_lightning_rod', 'utility_battery'].includes(id));
 
 test('vida: en cada edificio hay gente que se mueve o cambia de gesto, sin salirse de lo transitable', () => {
   for (const id of IDS) {

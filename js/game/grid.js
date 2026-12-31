@@ -92,9 +92,15 @@ export class Grid {
   decorate() {
     for (const row of this.tiles) {
       for (const t of row) {
-        t.deco = t.building ? null : landscapeAt(t.gx, t.gy, t.terrain, { size: this.size, sea: this.shoreRow(t.gx) - t.gy, seed: this.worldSeed || 0 });
+        this.redecorate(t.gx, t.gy);
       }
     }
+  }
+
+  /** Devuelve a una casilla el árbol, la roca o el claro que le toca por la semilla. */
+  redecorate(gx, gy) {
+    const t = this.getTile(gx, gy);
+    if (t) t.deco = t.building ? null : landscapeAt(gx, gy, t.terrain, { size: this.size, sea: this.shoreRow(gx) - gy, seed: this.worldSeed || 0 });
   }
 
   getTile(gx, gy) {
@@ -596,7 +602,7 @@ export class Grid {
     for (let gy = 0; gy < this.size; gy++) {
       for (let gx = 0; gx < this.size; gx++) {
         const tile = this.tiles[gy][gx];
-        if (tile && tile.building && tile.building.isRoot && tile.damage > maxDamage) {
+        if (tile && tile.building && tile.building.isRoot && tile.building.id !== 'road' && tile.damage > maxDamage) {
           maxDamage = tile.damage;
           worst = { gx, gy, building: tile.building, damage: tile.damage };
         }

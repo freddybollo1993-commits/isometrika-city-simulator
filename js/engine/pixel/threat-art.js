@@ -16,7 +16,7 @@ const BUBBLE = hex('#eaff9a');
 
 const cache = new Map();
 
-/** @param {'ooze'|'barrierU'|'barrierV'|'dike'} kind @param {number} v variante @param {number} frame */
+/** @param {'ooze'|'barrierU'|'barrierV'|'corner'|'dike'} kind @param {number} v variante @param {number} frame */
 export function threatPiece(kind, v, frame, S) {
   const key = `${kind}|${v}|${frame}|${S}`;
   if (!cache.has(key)) cache.set(key, { canvas: paint(kind, v, frame, S), ox: OX, oy: OY, W, H, S });
@@ -37,18 +37,41 @@ function paint(kind, v, frame, S) {
     pc.outline(0.5);
     return pc;
   }
-  const alongU = kind === 'barrierU';
+  if (kind === 'corner') return corner(pc, v, frame);
+  barrier(pc, kind === 'barrierU', v, frame);
+  pc.outline(0.5);
+  return pc;
+}
+
+/** Esquina del cerco: dos medios tramos que se encuentran. v: 0 norte, 1 este, 2 oeste, 3 sur. */
+function corner(pc, v, frame) {
+  const [u, w] = [v & 1, v >> 1]; // hacia dónde sale cada brazo
+  // los dos brazos salen de un solo poste; en los lados el de atrás va en sombra, para no confundir los tablones
+  const side = u !== w;
+  const armU = () => barrier(pc, true, 1, frame, u ? [0.04, 0.5] : [0.5, 0.96], side && !!u);
+  const armV = () => barrier(pc, false, 1, frame, w ? [0.04, 0.5] : [0.5, 0.96], side && !!w);
+  const mast = () => { pc.box(0.36, 0.64, 0.36, 0.64, 0, 1.4, ramp('#6b7280')); pc.box(0.43, 0.57, 0.43, 0.57, 1.4, 9.6, ramp('#4b5563')); };
+  const back = [u && armU, w && armV].filter(Boolean);
+  for (const draw of back) draw();
+  mast();
+  if (!u) armU();
+  if (!w) armV();
+  pc.outline(0.5);
+  return pc;
+}
+
+/** `arm`: media valla de una esquina, sin postes propios; true si va detrás (en sombra). */
+function barrier(pc, alongU, v, frame, [from, to] = [0.04, 0.96], arm = null) {
   const at = (l0, l1, d0, d1, z0, z1, rp, fn) => (alongU ? pc.box(l0, l1, d0, d1, z0, z1, rp, fn) : pc.box(d0, d1, l0, l1, z0, z1, rp, fn));
-  const white = ramp('#f4f1e6');
-  const amber = ramp('#f0b323');
+  const white = ramp(arm ? '#bdbab4' : '#f4f1e6');
+  const amber = ramp(arm ? '#b98718' : '#f0b323');
   const post = ramp('#6b7280');
   const stripe = (face) => (u, w, z) => ((((alongU ? u : w) * 22.63 + z) % 5) < 2.5 ? amber : white)[face];
-  for (const l of [0.12, 0.8]) at(l, l + 0.08, 0.36, 0.64, 0, 1.4, post), at(l, l + 0.08, 0.46, 0.54, 1.4, 8.5, post);
-  for (const z of [3.2, 6.4]) at(0.04, 0.96, 0.44, 0.56, z, z + 2.2, white, { left: stripe('left'), right: stripe('right'), top: stripe('light') });
+  if (arm === null) for (const l of [from + 0.08, to - 0.16]) at(l, l + 0.08, 0.36, 0.64, 0, 1.4, post), at(l, l + 0.08, 0.46, 0.54, 1.4, 8.5, post);
+  for (const z of [3.2, 6.4]) at(from, to, 0.44, 0.56, z, z + 2.2, white, { left: stripe('left'), right: stripe('right'), top: stripe('light') });
   if (v === 0) { // baliza
     at(0.42, 0.56, 0.44, 0.56, 8.6, 11, ramp(frame % 2 ? '#ff5a3c' : '#a32a1c'));
   }
-  pc.outline(0.5);
   return pc;
 }
 
@@ -104,13 +127,27 @@ export function threatPieces(threats) {
     // Cada tramo comprado añade una fila de tres bloques a lo largo de la playa
     for (let i = 0; i < crisis.prep.wall * 3; i++) out.push({ kind: 'dike', v: i % 3, x: gx - 4 + i, y: gy - 1 });
   }
+  if (crisis && crisis.phase === 'active' && crisis.response && crisis.response.id === 'quarantine' && crisis.creature.arrived) {
+    const { grid } = threats;
+    fence(out, Math.floor(crisis.creature.x), Math.floor(crisis.creature.y), cordonRadius(crisis.size), (x, y) => {
+      const t = grid.getTile(x, y);
+      return !!t && t.terrain !== 'water' && !t.building; // ni en la calle ni sobre los edificios
+    });
+  }
   return out;
 }
 
-function fence(out, cx, cy, r) {
-  for (let i = -r; i <= r; i++) {
+/** Radio del cerco de la gran criatura: su zona cerrada y sitio para que ella quepa dentro. */
+export const cordonRadius = (size) => size + 4;
+
+/** Cerco cuadrado de radio r. Con `free` solo se ponen las vallas en las casillas que cumple. */
+function fence(out, cx, cy, r, free = null) {
+  const corners = [[-r, -r], [r, -r], [-r, r], [r, r]].map(([dx, dy], v) => ({ kind: 'corner', v, x: cx + dx, y: cy + dy }));
+  out.push(...(free ? corners.filter((p) => free(p.x, p.y)) : corners));
+  for (let i = 1 - r; i < r; i++) {
     const v = (i + r) % 4;
-    out.push({ kind: 'barrierU', v, x: cx + i, y: cy - r }, { kind: 'barrierU', v, x: cx + i, y: cy + r },
-      { kind: 'barrierV', v, x: cx - r, y: cy + i }, { kind: 'barrierV', v, x: cx + r, y: cy + i });
+    const ring = [{ kind: 'barrierU', v, x: cx + i, y: cy - r }, { kind: 'barrierU', v, x: cx + i, y: cy + r },
+      { kind: 'barrierV', v, x: cx - r, y: cy + i }, { kind: 'barrierV', v, x: cx + r, y: cy + i }];
+    out.push(...(free ? ring.filter((p) => free(p.x, p.y)) : ring));
   }
 }

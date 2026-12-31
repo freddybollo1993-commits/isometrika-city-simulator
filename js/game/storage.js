@@ -92,6 +92,7 @@ export class StorageManager {
         this.simulation.deserialize(data.simulation);
       }
       this.grid.deserialize(data.grid);
+      if (this.simulation && this.simulation.disasters && this.simulation.disasters.restore) this.simulation.disasters.restore(); // bosque quemado, fuegos
       this.research.deserialize(data.research);
       // Los inquilinos se guardan con los vecinos: cada vivienda del mapa recupera su lista
       const citizens = this.simulation && this.simulation.citizens;

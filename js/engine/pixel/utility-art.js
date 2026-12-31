@@ -24,7 +24,7 @@ import { createParkKit } from './park-kit.js';
 
 export const UTILITY_LOT_DESIGNS = ['Sencillo', 'Con focos', 'Con jardín', 'Con señales'];
 
-function setup(o, w, top) {
+export function setup(o, w, top) {
   const S = o.S || 1;
   const W = 32 * w + 8;
   const H = 16 * w + top + 6;
@@ -70,7 +70,7 @@ function fence(c, fa, la, fb, lb) {
     });
   }
 }
-function fenceRing(c, f0, f1, l0, l1, gate) {
+export function fenceRing(c, f0, f1, l0, l1, gate) {
   fence(c, f0, l0, f0, l1);
   fence(c, f0, l0, f1, l0);
   fence(c, f0, l1, f1, l1);
@@ -83,7 +83,7 @@ function fenceRing(c, f0, f1, l0, l1, gate) {
   }
 }
 /** Transformador sobre losa: cuba con radiadores, depósito de aceite y tres aisladores. */
-function transformer(c, f, l, s = 0.17) {
+export function transformer(c, f, l, s = 0.17) {
   const { kit, sk, ck } = c;
   sk.contactBox(f - s * 1.3, f + s * 1.3, l - s * 1.3, l + s * 1.3, 0.25);
   kit.prop(f, l, () => {
@@ -315,7 +315,7 @@ function cableDrum(c, f, l) {
   });
 }
 /** Cartel de peligro sobre un poste (lote «con señales»). */
-function warnSign(c, f, l) {
+export function warnSign(c, f, l) {
   const { kit, body, S, rich } = c;
   kit.prop(f, l, () => {
     const [x, y] = kit.at(f, l);

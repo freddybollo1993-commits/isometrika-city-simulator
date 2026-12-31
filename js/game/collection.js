@@ -5,6 +5,7 @@
 
 import { CONFIG } from './config.js';
 import { PIXEL_ART_IDS } from '../engine/pixel/pixel-buildings.js';
+import { kindOf, remainsKind } from '../engine/creatures.js';
 
 const STORAGE_KEY = 'isometrika_collection_v1';
 const RATING_ORDER = ['overwhelmed', 'damaged', 'safe'];
@@ -13,7 +14,12 @@ const RATING_ORDER = ['overwhelmed', 'damaged', 'safe'];
 export const collectionIds = () => [...PIXEL_ART_IDS].filter((id) => id !== 'road' && id !== 'recreation_zone' && CONFIG.BUILDINGS[id]);
 
 /** Criaturas de la galería: id de su dibujo → nombre. Se descubren al aparecer en la ciudad. */
-export const CREATURE_NAMES = { sea: 'Criatura marina', bear: 'Fauna salvaje', mutant: 'Mutante', colossus: 'Coloso fuera de control', plague: 'Plaga de laboratorio' };
+export const CREATURE_NAMES = {
+  sea: 'Criatura marina', bear: 'Fauna salvaje', mutant: 'Mutante', colossus: 'Coloso fuera de control', plague: 'Plaga de laboratorio',
+  seaA: 'Criatura marina alfa', bearA: 'Fauna salvaje alfa', mutantA: 'Mutante alfa', colossusA: 'Coloso alfa', plagueA: 'Plaga alfa',
+  chimera: 'Quimera', seaX: 'Criatura marina infectada', bearX: 'Fauna infectada', mutantX: 'Mutante infectado', colossusX: 'Coloso infectado',
+  seaR: 'Restos marinos', bearR: 'Restos de fauna', mutantR: 'Restos de mutante', colossusR: 'Restos de coloso', plagueR: 'Restos de plaga', chimeraR: 'Restos de quimera',
+};
 
 export class Collection {
   constructor(storage = typeof localStorage === 'undefined' ? null : localStorage) {
@@ -42,10 +48,11 @@ export class Collection {
   }
 
   /** Apunta lo que hay terminado en la ciudad y las criaturas a la vista. Devuelve los edificios nuevos. */
-  record(grid, crisis = null, threats = null) {
+  record(grid, crisis = null, threats = null, remains = null) {
     const known = this.creatures.size;
-    for (const t of (threats && threats.active) || []) this.creatures.add(t.type === 'beast' ? 'bear' : t.type);
-    if (crisis && crisis.creature) this.creatures.add('sea');
+    for (const t of (threats && threats.active) || []) this.creatures.add(kindOf(t));
+    if (crisis && crisis.creature) this.creatures.add(crisis.form === 3 ? 'seaA' : 'sea');
+    for (const r of (remains && remains.list) || []) this.creatures.add(remainsKind(r.kind));
     const fresh = [];
     for (const row of grid.tiles) {
       for (const tile of row) {

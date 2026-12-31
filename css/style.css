@@ -216,6 +216,11 @@ html, body {
   align-items: flex-start;
 }
 
+button.day-display-group { border: 0; background: none; padding: 6px 4px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.day-forecast { margin-left: 4px; padding-left: 6px; border-left: 1px solid rgba(255, 255, 255, 0.25); letter-spacing: 2px; opacity: 0.85; }
+.day-forecast i { font-style: normal; font-size: 0.68rem; }
+@media (max-width: 820px) { .day-forecast { display: none; } }
+
 .day-text {
   font-size: 0.76rem;
   font-weight: 800;
@@ -1649,11 +1654,39 @@ html, body {
 }
 .threat-btn small { display: block; color: var(--text-muted); font-weight: 400; }
 .threat-btn b { white-space: nowrap; color: #fca5a5; }
+.threat-btn.gain b { color: #86efac; }
 .threat-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.threat-btn[aria-disabled="true"] { opacity: 0.6; }
+.threat-btn em { display: block; color: #fde68a; font-style: normal; }
+.threat-force {
+  display: flex; justify-content: space-between; margin: 6px 0; padding: 4px 8px; border-radius: 8px; font-weight: 700;
+  background: linear-gradient(90deg, rgba(220, 38, 38, 0.75) var(--k), rgba(51, 65, 85, 0.7) var(--k));
+}
 .threat-btn:not(:disabled):active { transform: scale(0.98); }
 /* Con el plan de acción abierto la alerta sobra (y en el móvil quedaría encima del panel) */
 body.threat-panel-open .alert-banner { display: none; }
+.alert-banner.gain { background: #dcfce7; color: #14532d; border: 1px solid #22c55e; animation: none; }
 .alert-banner.clickable .alert-content span { white-space: nowrap; }
+
+/* ---------- El tiempo ---------- */
+.weather-panel { border-color: rgba(250, 204, 21, 0.55); }
+.weather-panel .threat-actions + .threat-actions { margin-top: 8px; }
+.weather-facts { display: grid; gap: 4px; margin: 0 0 8px; font-weight: 700; }
+.weather-fx { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.weather-fx li { display: flex; gap: 6px; align-items: baseline; }
+.weather-fx b { margin-left: auto; white-space: nowrap; }
+.weather-fx .good b { color: #86efac; }
+.weather-fx .bad b { color: #fca5a5; }
+.loss-table { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 12px; margin: 8px 0; align-items: baseline; }
+.loss-table i { font-style: normal; font-size: 0.68rem; color: var(--text-muted); text-align: right; }
+.loss-table b { text-align: right; white-space: nowrap; }
+.loss-table .neg { color: #fca5a5; }
+.loss-table .pos { color: #86efac; }
+.weather-days { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+.weather-days li { display: grid; gap: 2px; padding: 6px 4px; border-radius: 10px; background: rgba(51, 65, 85, 0.7); }
+.weather-days span { font-size: 1.3rem; }
+.weather-days b { font-size: 0.68rem; line-height: 1.15; }
+.weather-days small { color: var(--text-muted); }
 
 /* ---------- La gran crisis ---------- */
 .crisis-panel { border-color: rgba(56, 189, 248, 0.65); }

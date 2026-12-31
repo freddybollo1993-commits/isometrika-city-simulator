@@ -123,6 +123,70 @@ function stump(g, seed, v = 0) {
   grassTuft(g, CX - 9, BASE + 3, seed);
 }
 
+/** Árbol quemado: tronco negro partido, muñones y brasas apagadas al pie. */
+function snag(g, seed, v) {
+  for (let j = -6; j <= 6; j++) for (let i = -23; i <= 23; i++) { // cerco de ceniza
+    const d = Math.hypot(i / 23, j / 6) + (hash01((i + 64) >> 2, j + 9, seed) - 0.5) * 0.5;
+    if (d < 1) g.set(CX + i, BASE - 2 + j, hex(d < 0.55 ? '#4a4648' : '#6b6562'));
+  }
+  const t = toneRamp(hex('#5d5350'));
+  const tall = [48, 36, 56][v];
+  const lean = [3, -5, 1][v];
+  for (let i = 0; i <= tall; i++) {
+    const k = i / tall;
+    const half = 5.5 * (1 - k * 0.62) + (i < 4 ? 2 : 0);
+    const x = CX + lean * k * k * 2;
+    for (let q = -Math.round(half); q <= half; q++) {
+      if (i > tall - 6 && hash01(q, seed, 71) * 6 < i - (tall - 6)) continue; // punta astillada
+      const crack = (q + (i >> 2) * 3 + 40) % 5 === 0;
+      g.set(x + q, BASE - 3 - i, t[crack ? 0 : q < -half * 0.4 ? 3 : q > half * 0.35 ? 1 : 2]);
+    }
+  }
+  for (const [at, dx, dy] of [[[0.5, -14, -12], [0.68, 12, -10], [0.85, -7, -9]], [[0.6, 13, -11]], [[0.42, 15, -9], [0.6, -13, -14], [0.8, 9, -10]]][v]) {
+    const [x, y] = [CX + lean * at * at * 2, BASE - 3 - tall * at];
+    g.line(x, y, x + dx, y + dy, t[2], 3);
+    g.line(x + dx, y + dy, x + dx * 1.35, y + dy * 1.7, t[1], 1);
+  }
+  for (let k = 0; k < 16; k++) { // ceniza y rescoldos
+    const [x, y] = [CX + (hash01(k, seed, 72) - 0.5) * 42, BASE - 3 + (hash01(k, seed, 73) - 0.4) * 9];
+    g.rect(Math.round(x), Math.round(y), 2 + (k % 3), 1, k % 5 === 0 ? hex('#c8642c') : t[k % 3]);
+  }
+}
+
+/** Lo que deja un huracán en la arena: cajas, un barril, un trozo de casco y redes. */
+function wreck(g, seed, v) {
+  const wood = toneRamp(hex('#a9744a'));
+  const old = toneRamp(hex('#8c7f70'));
+  // costillas de una barca partida
+  if (v === 1) { // un mástil roto con su vela
+    for (let i = 0; i < 40; i++) g.rect(CX - 24 + (i >> 3), BASE - 8 - i, 4, 1, wood[i % 13 === 0 ? 0 : 2]);
+    for (let j = 0; j < 22; j++) for (let i = 0; i < 20 - j * 0.6 - (j % 5 === 0 ? 3 : 0); i++) g.set(CX - 15 + i + (j >> 3), BASE - 45 + j + (i >> 2), hex(j % 8 < 3 ? '#c9503c' : i > 12 ? '#cfd3d8' : '#f3f1ea'));
+  } else for (let k = 0; k < 3; k++) {
+    const x = CX - 38 + k * 13;
+    const h = (v ? [15, 27, 20] : [24, 19, 13])[k];
+    for (let i = 0; i < h; i++) { const q = Math.round(x + Math.sin(i / 8) * 4); g.rect(q, BASE - 8 - i + (k >> 1), 5, 1, old[2]); g.set(q, BASE - 8 - i + (k >> 1), old[4]); g.set(q + 4, BASE - 8 - i + (k >> 1), old[0]); }
+  }
+  for (let i = 0; i < 44; i++) for (let j = 0; j < 7; j++) g.set(CX - 42 + i, BASE - 8 + (i >> 3) + j, (j === 3 || (i + j * 5) % 17 === 0) ? old[0] : old[j < 2 ? 3 : 2]);
+  // caja con zuncho
+  const crate = (x, y, s) => {
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
+      const edge = i < 2 || j < 2 || i > s - 3 || j > s - 3;
+      g.set(x + i, y - s + j, edge ? wood[3] : Math.abs(i - j) < 2 ? wood[3] : wood[(i + j) % 6 === 0 ? 0 : 1]);
+    }
+    for (let i = 0; i < s; i++) for (let k = 0; k < 5; k++) g.set(x + i + k, y - s - 1 - (k >> 1) - (k & 1), wood[4]);
+    for (let j = 0; j < s; j++) for (let k = 0; k < 5; k++) g.set(x + s + k, y - s + j - (k >> 1), wood[1]);
+  };
+  if (v === 2) { crate(CX + 14, BASE - 1, 13); crate(CX - 2, BASE - 10, 11); } else crate(CX + 6, BASE - 2, 17);
+  if (v === 0) crate(CX + 13, BASE - 21, 12);
+  // barril tumbado
+  const red = toneRamp(hex(['#c9503c', '#3b7fc0', '#d59b2e'][v]));
+  for (let j = -7; j <= 7; j++) for (let i = 0; i < 20; i++) if (Math.abs(j) < 7.5 - (i < 2 || i > 17 ? 1 : 0)) g.set(CX - 14 + i, BASE + j - 4, i === 5 || i === 14 ? hex('#3b4252') : red[j < -4 ? 4 : j < -1 ? 3 : j < 4 ? 2 : 1]);
+  g.oval(CX + 6, BASE - 4, 3, 7, red[1]);
+  // red y flotadores
+  for (let i = 0; i < 22; i++) for (let j = 0; j < 8; j++) if ((i + j) % 4 === 0 || (i - j + 40) % 4 === 0) if ((i - 11) ** 2 / 121 + (j - 4) ** 2 / 16 < 1) g.set(CX + 28 + i, BASE - 8 + j, hex('#4f8a7a'));
+  for (const [x, y] of [[30, -6], [40, -2], [47, -5]]) { g.oval(CX + x, BASE + y, 3, 3, hex('#f08a3c')); g.set(CX + x - 1, BASE + y - 1, hex('#ffd9b0')); }
+}
+
 function rocks(g, look, seed, v, beach) {
   const c = beach ? hex('#a39a8c') : ROCK;
   if (v === 0) { boulder(g, CX - 6, BASE - 4, 19, 17, seed, c); boulder(g, CX + 16, BASE, 10, 9, seed + 1, c); boulder(g, CX - 24, BASE + 1, 6, 5, seed + 2, c); }
@@ -271,7 +335,7 @@ function foam(ground, x, y, rx, seed) {
   }
 }
 
-const FLIPS = new Set(['log', 'driftwood', 'stump', 'rocks', 'searock', 'palm', 'flowers', 'reeds']); // también se dibujan en espejo
+const FLIPS = new Set(['log', 'snag', 'driftwood', 'stump', 'rocks', 'searock', 'palm', 'flowers', 'reeds']); // también se dibujan en espejo
 
 /** Dibuja `name` con los pies en el punto lógico (x, y). `v` (0–2) elige la forma. */
 export function drawScenery(ground, body, x, y, name, seed, v, look) {
@@ -295,6 +359,8 @@ export function drawScenery(ground, body, x, y, name, seed, v, look) {
   else if (name === 'log') log(g, seed, false, v);
   else if (name === 'driftwood') log(g, seed, true, v);
   else if (name === 'stump') stump(g, seed, v);
+  else if (name === 'snag') snag(g, seed, v);
+  else if (name === 'wreck') wreck(g, seed, v);
   else if (name === 'rocks') rocks(g, look, seed, v, false);
   else if (name === 'searock') rocks(g, look, seed, v, true);
   else if (name === 'flowers') { g.soft = 0.38; flowers(g, look, seed, v); } // contorno suave: a lo lejos se enmarañaba
@@ -314,7 +380,7 @@ export function drawScenery(ground, body, x, y, name, seed, v, look) {
 
   if (name === 'searock' || name === 'buoy') foam(ground, x, y + (name === 'buoy' ? -2 : 0), name === 'buoy' ? 19 : 36, seed);
   else {
-    const rx = ({ palm: 26, log: 24, driftwood: 24, stump: 14, rocks: 25, boat: 38, parasol: 26 }[name] || 0) * (S / 4);
+    const rx = ({ palm: 26, log: 24, driftwood: 24, stump: 14, snag: 17, wreck: 42, rocks: 25, boat: 38, parasol: 26 }[name] || 0) * (S / 4);
     for (let j = -rx / 2; j <= rx / 2; j++) {
       for (let i = -rx; i <= rx; i++) {
         if ((i / rx) ** 2 + (j / (rx / 2)) ** 2 <= 1) ground.setPhys(Math.round(x * S + i + rx * 0.2), Math.round(y * S + j), [27, 32, 56, 62]);

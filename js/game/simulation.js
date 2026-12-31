@@ -17,11 +17,17 @@ import { MissionSystem } from './missions.js';
 import { ThreatSystem } from './threats.js';
 import { CrisisSystem } from './crisis.js';
 import { RecoverySystem } from './recovery.js';
+import { RepairSystem, REPAIR } from './repairs.js';
+import { RemainsSystem } from './remains.js';
+import { WeatherSystem } from './weather.js';
 import { money } from './format.js';
 import { levelDataOf } from './config.js';
 
 /** Datos del último día cerrado que enseñan las pantallas. */
 const VIEWS = ['happinessBreakdown', 'securityBreakdown', 'pollutionSources', 'serviceCoverage', 'migration', 'lastIncome', 'lastExpenses', 'netCashflow'];
+
+/** Ventas al aire libre: son las que más notan el mal tiempo. */
+const OPEN_AIR = new Set(['commercial_stall', 'commercial_market', 'commercial_gastronomy']);
 
 export class Simulation {
   constructor(grid, corporations, research, disasters, audio, economy = null) {
@@ -29,6 +35,9 @@ export class Simulation {
     this.corporations = corporations;
     this.research = research;
     this.disasters = disasters;
+    disasters.sim = this; // los fenómenos fuertes actúan sobre toda la ciudad
+    this.weather = new WeatherSystem(this); // el tiempo de cada día
+    this.battery = 0; // electricidad guardada en las baterías
     this.audio = audio;
     this.economy = economy || new EconomySystem(CONFIG.SIMULATION.INITIAL_FUNDS);
     this.citizens = new CitizenManager(this.grid, this.economy);
@@ -80,6 +89,8 @@ export class Simulation {
     this.missions = new MissionSystem(this);
     this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
     this.crisis = new CrisisSystem(this); // la gran crisis anunciada
+    this.remains = new RemainsSystem(this); // lo que dejan las criaturas vencidas
+    this.repairs = new RepairSystem(this); // quién arregla lo que se rompe, el seguro y las pérdidas
     this.recovery = new RecoverySystem(this); // salida de una ciudad en quiebra o abandonada
     this.quiet = false; // avanzando días de prueba: sin avisos en pantalla
   }
@@ -117,6 +128,8 @@ export class Simulation {
     let totalWaterDemand = 0;
     let totalBuildings = 0;
     const isPioneerPhase = this.population < 20;
+    const sky = this.weather.effects();
+    let storage = 0;
 
     for (let gy = 0; gy < this.grid.size; gy++) {
       for (let gx = 0; gx < this.grid.size; gx++) {
@@ -158,12 +171,12 @@ export class Simulation {
 
         if (def.category === 'utility') {
           if (def.utilityType === 'power') {
-            totalPowerSupply += (levelData.powerSupply || 0) * opEff;
+            totalPowerSupply += (levelData.powerSupply || 0) * opEff * (def.solarPanels ? sky.solar : 1);
           } else if (def.utilityType === 'water') {
-            totalWaterSupply += (levelData.waterSupply || 0) * opEff;
-          }
+            totalWaterSupply += (levelData.waterSupply || 0) * opEff * sky.water;
+          } else if (levelData.storage) storage += levelData.storage * opEff;
         } else if (def.category === 'residential') {
-          if (!b.closed && !b.construction && !b.ruined) totalHousing += (levelData.capacity || 0);
+          if (!b.closed && !b.construction && !b.ruined && !b.evicted) totalHousing += (levelData.capacity || 0);
         } else if (def.category === 'commercial') {
           if (!isSuspended) commercialJobs += (levelData.jobs || 0);
         } else if (def.category === 'farm') {
@@ -177,10 +190,9 @@ export class Simulation {
 
     this.housingCapacity = totalHousing;
     this.commercialJobs = commercialJobs;
-    this.powerSupply = Math.round(totalPowerSupply);
-    this.powerDemand = Math.round(totalPowerDemand * this.season.powerDemand);
+    this._balancePower(totalPowerSupply, totalPowerDemand * this.season.powerDemand * sky.power, storage, false);
     this.waterSupply = Math.round(totalWaterSupply);
-    this.waterDemand = Math.round(totalWaterDemand * this.season.waterDemand);
+    this.waterDemand = Math.round(totalWaterDemand * this.season.waterDemand * sky.thirst);
     this.powerRatio = this.powerDemand > 0 ? Math.min(1.0, this.powerSupply / this.powerDemand) : 1.0;
     this.waterRatio = this.waterDemand > 0 ? Math.min(1.0, this.waterSupply / this.waterDemand) : 1.0;
     this.hasPowerOutage = this.powerDemand > 0 && this.powerRatio < 0.95;
@@ -190,6 +202,25 @@ export class Simulation {
     }
     this.foodCapacity = farmFoodSupply;
     this.tileCount = totalBuildings;
+  }
+
+  /**
+   * Reparte la electricidad del día: lo que sobra carga las baterías y lo que falta sale de ellas.
+   * `close`: el día se cierra (se gasta o se guarda); si no, solo se mira.
+   */
+  _balancePower(supply, demand, storage, close) {
+    const made = supply * this.disasters.netShare;
+    this.batteryMax = Math.round(storage);
+    this.battery = Math.min(this.battery || 0, this.batteryMax);
+    const used = close ? 0 : (this.batteryUsed || 0); // al mirar a mitad del día, lo que ya dieron hoy sigue contando
+    const gap = Math.max(0, demand - made);
+    const give = Math.min(gap, this.battery + used);
+    if (close) {
+      this.battery = give > 0 ? this.battery - give : Math.min(this.batteryMax, this.battery + Math.max(0, made - demand) * 0.6);
+      this.batteryUsed = give;
+    }
+    this.powerSupply = Math.round(made + give);
+    this.powerDemand = Math.round(demand);
   }
 
   /**
@@ -255,12 +286,14 @@ export class Simulation {
   getCityDiagnostics() {
     // 0. Emergencia por catástrofe o daño estructural severo
     const damaged = this.grid.findDamagedBuilding ? this.grid.findDamagedBuilding() : null;
-    if (damaged) {
+    const own = damaged && this.getFundingType(CONFIG.BUILDINGS[damaged.building.id]) !== 'public';
+    const idle = damaged && !own && !(this.policies.emergencyReliefFund && this.policies.emergencyReliefFund.active);
+    if (damaged && (damaged.damage >= 60 || idle)) { // lo leve ya se arregla solo
       return {
         icon: '🚨',
         level: 'danger',
         label: 'Estructura Dañada',
-        text: `Edificio con ${Math.round(damaged.damage)}% de daño estructural. Toca para centrar la cámara y repararlo.`,
+        text: `Edificio con ${Math.round(damaged.damage)}% de daño. ${idle ? 'Nadie lo arregla: falta el Fondo de Contingencia.' : `Lo arregla ${own ? 'la empresa' : 'el Estado'} poco a poco.`} Toca para verlo.`,
         action: 'focus_damaged',
         gx: damaged.gx,
         gy: damaged.gy,
@@ -603,10 +636,22 @@ export class Simulation {
     return this.economy.ledger.transfer(payer, 'external', cost, 'Construcción y mejoras', { requireFunds: true }) > 0;
   }
 
+  /** Momento actual en días con decimales. */
+  get now() {
+    return this.day + (this.dayClock || 0);
+  }
+
+  /** Avanza dentro del día (0…1): los equipos en camino llegan a su hora. Devuelve los avisos. */
+  advance(progress) {
+    this.dayClock = progress;
+    return [...this.crisis.arrivals(), ...this.threats.arrivals(), ...this.disasters.advance()];
+  }
+
   tick(camera) {
     if (this.isPaused || this.speed === 0) return;
 
     this.day++;
+    this.dayClock = 0;
 
     // Saldos al abrir el día: el flujo neto diario se mide contra ellos en el libro contable
     const stateStartFunds = this.economy.stateFunds;
@@ -623,6 +668,10 @@ export class Simulation {
     if (previousSeason && previousSeason.id !== this.season.id) {
       this.events.push({ type: 'season', text: `${this.season.icon} Llega ${this.season.name.toLowerCase()}: ${this.season.summary}` });
     }
+    // El tiempo de hoy y los fenómenos fuertes, antes de contar nada
+    this.events.push(...this.disasters.update());
+    const sky = this.weather.effects();
+    let storage = 0;
     const newPhase = this.region.advance(this.day);
     if (newPhase) {
       this.events.push({ type: 'cycle', text: `${newPhase.icon} La región entra en ${newPhase.name.toLowerCase()}: ${newPhase.summary}` });
@@ -702,7 +751,7 @@ export class Simulation {
         const isSuspended = !!(b.suspended || b.closed || b.construction || b.ruined || b.lockdown);
         const opEff = isSuspended ? 0 : this.getBuildingEfficiency(tile, def, isPioneerPhase);
 
-        if (tile.damage > 20) damagedCount++;
+        if (tile.damage > 20 && def.id !== 'road') damagedCount++;
         if ((b.wear || 0) >= 60) {
           if (def.id === 'road') badRoads++;
           else wornBuildings++;
@@ -741,7 +790,7 @@ export class Simulation {
           roadCount++;
           roadUpkeep += bldgUpkeep;
         } else if (def.category === 'utility' || def.category === 'service' || def.id === 'transit_bus_terminal') {
-          if (def.id === 'service_barrier') {
+          if (def.id === 'service_barrier' || def.unstaffed) {
             publicUnstaffedUpkeep += bldgUpkeep;
           } else {
             publicStaffedUpkeep += bldgUpkeep;
@@ -765,14 +814,14 @@ export class Simulation {
         // PLANTAS Y GENERADORES DE SERVICIOS BÁSICOS
         if (def.category === 'utility') {
           if (def.utilityType === 'power') {
-            totalPowerSupply += (levelData.powerSupply || 0) * opEff;
+            totalPowerSupply += (levelData.powerSupply || 0) * opEff * (def.solarPanels ? sky.solar : 1);
           } else if (def.utilityType === 'water') {
-            totalWaterSupply += (levelData.waterSupply || 0) * opEff;
-          }
+            totalWaterSupply += (levelData.waterSupply || 0) * opEff * sky.water;
+          } else if (levelData.storage) storage += levelData.storage * opEff;
         }
 
         // VIVIENDAS (una clausurada no aloja a nadie)
-        if (def.category === 'residential' && !b.closed && !b.construction && !b.ruined) {
+        if (def.category === 'residential' && !b.closed && !b.construction && !b.ruined && !b.evicted) {
           const cap = (levelData.capacity || def.capacity || 4);
           totalHousing += cap;
           const taxRate = (levelData.tax || def.taxPerCapita || 2.2);
@@ -810,7 +859,9 @@ export class Simulation {
             privateActiveWorkers += activeW;
             privateCapacity += maxW;
             const rev = (levelData.revenue || def.revenuePerJob || 44.0);
-            const storeRevenue = activeW * rev * opEff * supplyMod * priceIndex;
+            const outdoor = OPEN_AIR.has(def.id) ? sky.street : sky.shops; // con lluvia nadie se sienta en la terraza
+            const cut = this.repairs.cutOff(gx, gy, b.size || def.size || 1) ? REPAIR.SHOP_ROAD : 1; // con la calle rota delante entra menos gente
+            const storeRevenue = activeW * rev * opEff * supplyMod * priceIndex * outdoor * cut;
             totalCommercialRevenue += storeRevenue;
             baseCommTax += storeRevenue;
 
@@ -853,7 +904,7 @@ export class Simulation {
             privateActiveWorkers += activeFarmW;
             privateCapacity += maxFarmW;
             const farmStaffRatio = maxFarmW > 0 ? Math.max(0.15, activeFarmW / maxFarmW) : 1.0;
-            const effectiveFood = Math.round((levelData.foodCapacity || 60) * opEff * ruralBonus * farmStaffRatio * this.season.farmYield);
+            const effectiveFood = Math.round((levelData.foodCapacity || 60) * opEff * ruralBonus * farmStaffRatio * this.season.farmYield * sky.farm * this.disasters.watered(gx, gy));
             farmFoodSupply += effectiveFood;
             // No sumar puestos de granjas a commercialJobs para evitar doble tributación comercial
             parkHappinessBonus += (levelData.happiness || 5);
@@ -910,10 +961,10 @@ export class Simulation {
     this.education = Math.min(100, Math.max(10, Math.round(15 + educationBoost + (researchGen * 0.2))));
 
     // 3. EQUILIBRIO DE SERVICIOS BÁSICOS (RATIOS DE SUMINISTRO VS DEMANDA)
-    this.powerSupply = Math.round(totalPowerSupply);
-    this.powerDemand = Math.round(totalPowerDemand);
+    // La estación y el tiempo mandan en el consumo, igual que en el HUD (recalculateCapacities)
+    this._balancePower(totalPowerSupply, totalPowerDemand * this.season.powerDemand * sky.power, storage, true);
     this.waterSupply = Math.round(totalWaterSupply);
-    this.waterDemand = Math.round(totalWaterDemand);
+    this.waterDemand = Math.round(totalWaterDemand * this.season.waterDemand * sky.thirst);
 
     this.powerRatio = this.powerDemand > 0 ? Math.min(1.0, this.powerSupply / this.powerDemand) : 1.0;
     this.waterRatio = this.waterDemand > 0 ? Math.min(1.0, this.waterSupply / this.waterDemand) : 1.0;
@@ -1050,9 +1101,13 @@ export class Simulation {
 
     const threatPenalty = this.threats.happinessPenalty();
     if (threatPenalty > 0) addHappiness('🚨', 'Criaturas en la ciudad', -threatPenalty);
+    const shows = this.remains.happiness();
+    if (shows > 0) addHappiness('🦴', 'Exposición de restos', shows);
+
+    for (const m of [...this.weather.moods(), ...this.disasters.happiness()]) addHappiness(m.icon, m.label, m.value);
 
     if (damagedCount > 0) {
-      addHappiness('🏚️', 'Edificios dañados', -Math.min(30, damagedCount * 2.5));
+      addHappiness('🏚️', 'Edificios dañados', -Math.min(12, damagedCount));
     }
     // Servicios cercanos (menos si están saturados) y exigencias vencidas
     for (const [id, value] of Object.entries(this.demands.happiness)) {
@@ -1172,7 +1227,7 @@ export class Simulation {
         logisticsCapacity,
         priceIndex,
         cycle: this.region.phase,
-        tourism: this.season.tourism,
+        tourism: this.season.tourism * sky.tourism,
         householdCitizens: Array.from(this.citizens.citizens.values()),
         stateStartFunds,
         corpStartFunds,
@@ -1183,47 +1238,18 @@ export class Simulation {
       this.netCashflow = ecoResult.netCashflow;
     }
 
-    // Fondo de contingencia
-    // Con la criatura en la ciudad las brigadas no pueden reparar
-    if (!this.crisis.isActive && this.policies.emergencyReliefFund && this.policies.emergencyReliefFund.active) {
-      const damaged = [];
-      for (let gy = 0; gy < this.grid.size; gy++) {
-        for (let gx = 0; gx < this.grid.size; gx++) {
-          const t = this.grid.tiles[gy][gx];
-          if (t && t.building && t.building.isRoot && t.damage > 0) {
-            damaged.push({ gx, gy });
-          }
-        }
-      }
-      this.economy.ledger.transfer('state', 'external', this.difficulty.repair * priceIndex * damaged.length, 'Reparaciones del fondo de contingencia');
-      for (const { gx, gy } of damaged) this.grid.repairTile(gx, gy, 14);
-    }
+    // Reparaciones: cada sector paga lo suyo
+    this.events.push(...this.repairs.update());
 
-    // 9. DESASTRES
-    this.disasters.update(
-      this.grid,
-      {
-        day: this.day,
-        population: this.population,
-        tileCount: this.tileCount,
-        pollution: this.pollution,
-        happiness: this.happiness,
-        seasonId: this.season.id,
-        disasterMult: this.difficulty.disasters,
-        calm: this.crisis.isActive, // durante la crisis no hay otras catástrofes
-      },
-      this.research,
-      this.audio,
-      camera
-    );
-
-    // 10. LA GRAN CRISIS: calendario de avisos
+    // 9. LA GRAN CRISIS: calendario de avisos
     this.events.push(...this.crisis.update(this.day));
 
     // AMENAZAS: criaturas del Instituto, de las zonas sin población o del mar
     this.events.push(...this.threats.update(this.day));
+    this.events.push(...this.remains.update(this.day));
 
     this.events.push(...this.recovery.update(this.day));
+    this.economy.repayRegion();
 
     // Cierre contable del día
     const householdsTotal = this.citizens.getTotalSavings();
@@ -1243,6 +1269,7 @@ export class Simulation {
 
     if (!this.quiet && this.events.length && typeof window !== 'undefined' && window.gameInstance && window.gameInstance.ui) {
       this.events.forEach((ev) => window.gameInstance.ui.showToast(ev.text));
+      if (window.gameInstance.ui.slowFor) window.gameInstance.ui.slowFor(this.events);
     }
 
   }
@@ -1310,35 +1337,6 @@ export class Simulation {
     }
   }
 
-  repairAllCity() {
-    let repairCost = 0;
-    const damagedTiles = [];
-
-    for (let gy = 0; gy < this.grid.size; gy++) {
-      for (let gx = 0; gx < this.grid.size; gx++) {
-        const t = this.grid.tiles[gy][gx];
-        if (t && t.building && t.building.isRoot && t.damage > 0) {
-          damagedTiles.push({ gx, gy, damage: t.damage });
-          repairCost += Math.round(t.damage * 1.5);
-        }
-      }
-    }
-
-    if (damagedTiles.length === 0) {
-      return { success: false, reason: 'No hay estructuras dañadas en el municipio' };
-    }
-
-    if (!this.economy.ledger.transfer('state', 'external', repairCost, 'Reparaciones de estructuras', { requireFunds: true })) {
-      return { success: false, reason: `Fondos insuficientes. Se requieren ${repairCost}` };
-    }
-    damagedTiles.forEach((d) => {
-      this.grid.repairTile(d.gx, d.gy, 100);
-    });
-
-    this.audio.playBuild();
-    return { success: true, count: damagedTiles.length, cost: repairCost };
-  }
-
   togglePolicy(policyId) {
     if (this.policies[policyId]) {
       this.policies[policyId].active = !this.policies[policyId].active;
@@ -1369,6 +1367,10 @@ export class Simulation {
       missions: this.missions.serialize(),
       threats: this.threats.serialize(),
       crisis: this.crisis.serialize(),
+      remains: this.remains.serialize(),
+      disasters: this.disasters.serialize(),
+      battery: Math.round(this.battery || 0),
+      repairs: this.repairs.serialize(),
       recovery: this.recovery.serialize(),
       sponsored: this.sponsored,
       views: Object.fromEntries(VIEWS.map((k) => [k, this[k]])),
@@ -1406,6 +1408,12 @@ export class Simulation {
     this.missions.deserialize(data.missions);
     this.threats.deserialize(data.threats);
     this.crisis.deserialize(data.crisis);
+    this.remains.deserialize(data.remains);
+    this.disasters.deserialize(data.disasters);
+    this.repairs.deserialize(data.repairs);
+    this.battery = data.battery || 0;
+    this.batteryUsed = 0;
+    this.dayClock = 0;
     this.recovery.deserialize(data.recovery);
     this.season = Calendar.seasonForDay(this.day);
     this.citizens.priceIndex = this.region.priceIndex;

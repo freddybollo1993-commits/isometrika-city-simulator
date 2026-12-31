@@ -66,6 +66,8 @@ MODELS.dumper = { machine: 'dumper', HL: 8, HW: 4, wheels: [], r: 1, top: 7 };
 MODELS.mixer = { machine: 'mixer', span: [-8.6, 8.8, 3], HL: 9.4, HW: 3.4, wheels: [], r: 1, top: 8 };
 MODELS.logtruck = { machine: 'logs', HL: 9, HW: 3.4, wheels: [], r: 1, top: 7 };
 MODELS.excavator = { machine: 'excavator', span: [-5.2, 4, 3.8], HL: 15, HW: 4.6, wheels: [], r: 1, top: 7 };
+MODELS.apc = { machine: 'apc', HL: 7.8, HW: 3.5, wheels: [], r: 1, top: 9 };
+MODELS.heli = { machine: 'heli', HL: 12.6, HW: 3.4, wheels: [], r: 1, top: 9 };
 
 const smax = (a, b, k) => { const h = Math.max(0, k - Math.abs(a - b)); return Math.max(a, b) + (h * h) / (4 * k); };
 const roundBox = (A, C, Z, a0, a1, hw, z0, z1, k = 0.5) => smax(smax(Math.max(a0 - A, A - a1), Math.abs(C) - hw, k), Math.max(z0 - Z, Z - z1), k);
@@ -163,6 +165,40 @@ function machineSolids(m, o) {
     slab('#3b4250', 3.4, 6.2, 1.6, 1.6, 4, 0.3);
     slab('#eab308', 5.6, 7, 7.2, 0.7, 3.2, 0.2, (A, C, Z, n) => (n[2] > 0.6 || Math.abs(((C + 40) % 2) - 1) < 0.85 ? null : -1.2));
     add('#eab308', (A, C, Z) => Math.max(Math.abs(Math.hypot(A - 7.7, Z - 2.7) - 1.35) - 0.3, Math.abs(C) - 7), (A, C) => (((C + 40) % 1.5) < 0.4 ? hex('#5b6472') : null)); // molinete
+  } else if (m.machine === 'apc') {
+    // blindado de ocho ruedas: casco con proa inclinada, torreta y cañón
+    for (const a of [5.1, 1.8, -1.8, -5.1]) wheels(a, 2.9, 1.5, 1.1, '#5b6472');
+    add('paint', (A, C, Z) => smax(roundBox(A, C, Z, -7.6, 7.6, 3.4, 1.9, 5.8, 0.5), (A - 7.6) * 0.5 + (Z - 3.4) * 0.8, 0.4), (A, C, Z, n, h) => {
+      if (Math.abs(n[1]) > 0.6) {
+        if (Math.abs(Z - 3.9) < 0.14) return -1.2;
+        if (A < -0.6 && A > -3.4 && Z > 4.2 && Z < 5.2) return Math.abs(A + 2) < 0.15 ? -1.2 : -0.5; // portón
+        if (A > 3.4 && A < 4.6 && Z > 4.5 && Z < 5.1) return hex('#1f2733'); // mirilla
+      }
+      if (n[0] > 0.3 && Math.abs(C) > 0.5 && Math.abs(C) < 2.1 && Z > 4.4 && Z < 5.1) return h.night && h.lights ? hex('#ffe08a') : hex('#1f2733');
+      return Math.sin(A * 0.9 + C * 0.5) + Math.sin(Z * 1.3 - A * 0.5 + 2) > 1.05 ? shade(hex('#5d683a'), n[2] > 0.6 ? 1.15 : 0.9) : null; // camuflaje
+    }, 0.4);
+    slab('paint', -2.8, 1.8, 1.8, 5.6, 7.6, 0.7, (A, C, Z, n) => (n[2] > 0.6 && Math.hypot(A + 1.4, C) < 0.75 ? -1.2 : null));
+    add('#333a28', tube([1.4, 0, 6.8], [7.4, 0, 7.3], 0.38), null, 0);
+    add('#333a28', tube([6.7, 0, 7.24], [7.5, 0, 7.3], 0.6), null, 0);
+    add('#6b7280', tube([-2.4, -1.2, 7.4], [-2.9, -1.2, 9], 0.16), null, 0);
+    lamp(7.2, 2.6, 3.2);
+  } else if (m.machine === 'heli') {
+    // cabina acristalada, cola con su deriva, patines y mástil; el rotor va aparte (squad-art.js)
+    add('paint', (A, C, Z) => (Math.hypot((A - 0.6) / 5.4, C / 2.3, (Z - 4.6) / 2.4) - 1) * 2, (A, C, Z, n, h) => {
+      if (A > 2.2 && Z > 4) return Math.abs(C) < 0.16 || Math.abs(A - 3.2) < 0.14 ? hex('#1f2733') : h.glass((Z - 4) / 2.6, A);
+      if (Math.abs(n[1]) > 0.5 && A > -1.6 && A < 1.4 && Z > 3.2 && Z < 5.8) return A < -1.35 || A > 1.15 || Z > 5.55 ? -1.1 : hex('#262c33'); // portón abierto
+      return n[2] < -0.2 ? -0.6 : null;
+    });
+    add('paint', tube([-3.4, 0, 5.2], [-11.4, 0, 6.2], 0.78), (A) => (Math.abs(A + 8.6) < 0.4 ? hex('#f2c230') : null));
+    slab('paint', -12.3, -10.8, 0.3, 5.8, 9, 0.2);
+    slab('paint', -10.6, -9.4, 2, 6, 6.4, 0.1);
+    slab('#3b4250', -1.6, 1.8, 1.1, 6.6, 7.7, 0.4);
+    add('#2b313b', tube([0.2, 0, 7.4], [0.2, 0, 8.6], 0.35), null, 0);
+    for (const c of [-1, 1]) {
+      add('#2b313b', tube([-3, c * 2.1, 1], [3.8, c * 2.1, 1], 0.28), null, 0);
+      for (const a of [-1.4, 2]) add('#2b313b', tube([a, c * 2.1, 1], [a, c * 1.2, 2.8], 0.2), null, 0);
+      add('#4b5563', tube([-0.6, c * 2.7, 3.4], [2, c * 2.7, 3.4], 0.55), (A) => (A > 1.7 ? hex('#1f2430') : null), 0); // lanzacohetes
+    }
   } else if (m.machine === 'dumper') {
     wheels(4.4, 2.9, 2.1, 1.6, '#e5e7eb');
     wheels(-3.8, 2.9, 2.1, 1.8, '#e5e7eb');

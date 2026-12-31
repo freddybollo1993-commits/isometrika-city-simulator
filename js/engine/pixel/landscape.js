@@ -10,7 +10,7 @@ import { hash01 } from './pixel-canvas.js';
 import { wildness, blooming, smooth } from './ground-hd.js';
 
 /** Dibujos sueltos del mapa; el orden es el número de especie de trees-hd.js. */
-export const WILD_KINDS = ['oak', 'pine', 'birch', 'bush', 'pines', 'young', 'palm', 'log', 'rocks', 'flowers', 'stump', 'boat', 'parasol', 'searock', 'buoy', 'reeds', 'pond', 'driftwood'];
+export const WILD_KINDS = ['oak', 'pine', 'birch', 'bush', 'pines', 'young', 'palm', 'log', 'rocks', 'flowers', 'stump', 'boat', 'parasol', 'searock', 'buoy', 'reeds', 'pond', 'driftwood', 'snag', 'wreck'];
 
 /** Los que mece la brisa (las boyas, el oleaje). */
 const SWAY = new Set(['oak', 'pine', 'birch', 'pines', 'young', 'palm', 'flowers', 'reeds', 'buoy']);

@@ -8,7 +8,7 @@
 import { CONFIG, DESIGNS } from './config.js';
 import { CRISIS } from './crisis-config.js';
 import { collectionIds, CREATURE_NAMES } from './collection.js';
-import { renderCreature, ACTIONS } from '../engine/pixel/creature-model.js';
+import { renderCreature, ACTIONS, CREATURES } from '../engine/pixel/creature-model.js';
 import { pixelJob, renderPixelJob, seasonState } from '../engine/pixel/pixel-buildings.js';
 import { VEHICLES, WALKERS, WALK_FRAMES, renderVehicle } from '../engine/pixel/vehicle-art.js';
 import { renderPortrait } from '../engine/pixel/walker-portrait.js';
@@ -39,7 +39,7 @@ export class CollectionHub {
   }
 
   open() {
-    this.collection.record(this.game.grid, this.game.simulation.crisis, this.game.simulation.threats);
+    this.collection.record(this.game.grid, this.game.simulation.crisis, this.game.simulation.threats, this.game.simulation.remains);
     this.item = null;
     this.el.hidden = false;
     this._grid();
@@ -190,7 +190,7 @@ export class CollectionHub {
       this.rotations.length > 1 ? `<button class="col-btn" data-act="turn">${this._turnLabel()}</button>` : '',
       this.rotations.length > 1 ? `<button class="col-btn" data-act="spin">${view.spin ? '⏸ Parar' : '▶ Girar solo'}</button>` : '',
       item.type === 'walker' ? '' : `<button class="col-btn" data-act="night">${view.night ? '☀️ Día' : '🌙 Noche'}</button>`,
-      item.type === 'creature' && item.id !== 'plague' ? `<button class="col-btn" data-act="action">🐾 ${ACTION_NAMES[view.action]}</button>` : '',
+      item.type === 'creature' && !CREATURES[item.id].still ? `<button class="col-btn" data-act="action">🐾 ${ACTION_NAMES[view.action]}</button>` : '',
       levels > 1 ? `<button class="col-btn" data-act="level">⬆️ Nivel ${view.level}/${levels}</button>` : '',
       designs && designs.length > 1 ? `<button class="col-btn" data-act="variant">🎨 ${designs[view.variant].name}</button>` : '',
       def ? `<button class="col-btn" data-act="lot">🌳 Entorno ${view.lot + 1}/4</button>` : '',

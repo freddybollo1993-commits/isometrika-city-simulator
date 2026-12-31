@@ -40,6 +40,7 @@ function contribution(def) {
   if (l.capacity) return def.floors ? `+${l.capacity} plazas · ${def.floors[0]} ${def.floors[0] === 1 ? 'piso' : 'pisos'}` : `+${l.capacity} plazas`;
   if (l.powerSupply) return `+${l.powerSupply} MW`;
   if (l.waterSupply) return `+${l.waterSupply} kL`;
+  if (l.storage) return `Guarda ${l.storage} MW`;
   if (l.foodCapacity) return `+${l.foodCapacity} raciones`;
   if (l.logisticsCapacity) return `+$${l.logisticsCapacity} logística`;
   if (def.supplies === 'materials') return 'Materias primas';

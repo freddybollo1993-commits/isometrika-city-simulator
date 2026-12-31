@@ -31,7 +31,6 @@ export const CONFIG = {
     INITIAL_SECURITY: 80,
     INITIAL_POLLUTION: 5,
     WORKFORCE_RATIO: 0.65,
-    BASE_DISASTER_INTERVAL_TICKS: 75,
   },
 
   // Umbrales de densidad poblacional requerida para construir cada unidad de edificio
@@ -72,6 +71,8 @@ export const CONFIG = {
     service_police: { minPop: 18, popPerUnit: 30 }, // Drenaje $38/d: 1 policía ($22) + $16 upkeep (financiado por ~18 hab)
     service_fire: { minPop: 18, popPerUnit: 30 }, // Drenaje $38/d: 1 bombero ($22) + $16 upkeep (financiado por ~18 hab)
     service_school: { minPop: 20, popPerUnit: 35 }, // Drenaje $41/d: 1 instructor ($23) + $18 upkeep (financiado por ~20 hab)
+    utility_lightning_rod: { minPop: 12, popPerUnit: 15 },
+    utility_battery: { minPop: 15, popPerUnit: 25 },
     service_seismic_radar: { minPop: 25, popPerUnit: 45 }, // Drenaje $40/d: 1 operador ($22) + $18 upkeep
     service_cityhall: { minPop: 28, maxTotal: 1 }, // Sede de alcaldía (drenaje $57/d, amortizada a partir de 28 hab)
     service_research: { minPop: 35, popPerUnit: 55 }, // Drenaje $89/d: 2 investigadores ($54) + $35 upkeep
@@ -752,7 +753,7 @@ export const CONFIG = {
         2: { cost: 7200, upkeep: 65, researchPoints: 40, jobs: 4, power: 28, water: 11 },
         3: { cost: 11800, upkeep: 105, researchPoints: 75, jobs: 7, power: 45, water: 17 },
       },
-      maxBonus: 'Observatorio Sísmico y Satelital: Aviso con 15s de anticipación ante catástrofes.',
+      maxBonus: 'Observatorio Satelital: el cuádruple de puntos de ciencia que el primer nivel.',
       description: 'Da puntos de ciencia para mitigar catástrofes y optimizar industrias (2 a 7 científicos).',
       colorTop: '#e0e7ff',
       colorLeft: '#c7d2fe',
@@ -798,6 +799,51 @@ export const CONFIG = {
       colorLeft: '#64748b',
       colorRight: '#475569',
       floodDefense: true,
+    },
+
+    // === DEFENSAS CONTRA EL TIEMPO ===
+    utility_lightning_rod: {
+      id: 'utility_lightning_rod',
+      name: 'Pararrayos',
+      category: 'utility',
+      utilityType: 'shield',
+      height: 34,
+      cost: 400,
+      upkeep: 4,
+      jobs: 0,
+      unstaffed: true,
+      radius: 7,
+      levels: {
+        1: { cost: 400, upkeep: 4, radius: 7, jobs: 0, power: 0, water: 0 },
+        2: { cost: 700, upkeep: 7, radius: 10, jobs: 0, power: 0, water: 0 },
+        3: { cost: 1200, upkeep: 12, radius: 14, jobs: 0, power: 0, water: 0 },
+      },
+      maxBonus: 'Punta ionizante: el doble de alcance que la sencilla.',
+      description: 'Atrae los rayos de su alrededor y los lleva a tierra: sin daños, fuegos ni apagones.',
+      colorTop: '#cbd5e1',
+      colorLeft: '#94a3b8',
+      colorRight: '#b45309',
+    },
+    utility_battery: {
+      id: 'utility_battery',
+      name: 'Baterías de la red',
+      category: 'utility',
+      utilityType: 'storage',
+      height: 14,
+      cost: 800,
+      upkeep: 8,
+      jobs: 0,
+      unstaffed: true,
+      levels: {
+        1: { cost: 800, upkeep: 8, storage: 120, jobs: 0, power: 0, water: 0 },
+        2: { cost: 1500, upkeep: 14, storage: 260, jobs: 0, power: 0, water: 0 },
+        3: { cost: 2600, upkeep: 24, storage: 480, jobs: 0, power: 0, water: 0 },
+      },
+      maxBonus: 'Módulos de estado sólido: guardan cuatro veces más que el primer armario.',
+      description: 'Guarda la electricidad que sobra y la da cuando falta: días de lluvia, ventiscas o apagones.',
+      colorTop: '#e2e8f0',
+      colorLeft: '#94a3b8',
+      colorRight: '#16a34a',
     },
 
     // === NATURALEZA Y ELEMENTOS DECORATIVOS ===
@@ -902,7 +948,7 @@ export const CONFIG = {
       name: 'Red de Sensores Sísmicos',
       category: 'disaster',
       costRP: 80,
-      description: 'Alerta temprana ante terremotos. Reduce el daño estructural en un 40%.',
+      description: 'Refuerza los edificios: los terremotos hacen un 40% menos de daño.',
       icon: '📡',
       unlocked: false,
     },
@@ -911,7 +957,7 @@ export const CONFIG = {
       name: 'Muros Inteligentes contra Marejadas',
       category: 'disaster',
       costRP: 130,
-      description: 'Sistemas automáticos de bombeo y compuertas. Reduce el avance de las marejadas en un 50%.',
+      description: 'Bombeo y compuertas automáticas: la marejada y las inundaciones cubren la mitad de terreno.',
       icon: '🌊',
       unlocked: false,
     },
@@ -929,7 +975,7 @@ export const CONFIG = {
       name: 'Red Térmica Subterránea',
       category: 'disaster',
       costRP: 220,
-      description: 'Evita colapsos de energía durante olas de calor y reduce el riesgo de incendios un 60%.',
+      description: 'En las olas de calor se gasta mucha menos luz y el fuego avanza a la mitad de velocidad.',
       icon: '❄️',
       unlocked: false,
     },
@@ -947,7 +993,7 @@ export const CONFIG = {
       name: 'Satélites Geoingenieriles',
       category: 'disaster',
       costRP: 450,
-      description: 'Dispersa la radiación y reduce a la mitad la severidad de todas las anomalías climáticas.',
+      description: 'Reduce a la mitad la fuerza de los fenómenos del tiempo: tormentas, calor, huracanes, inundaciones, tornados y ventiscas.',
       icon: '🛰️',
       unlocked: false,
     },
@@ -989,11 +1035,21 @@ export const CONFIG = {
       id: 'emergencyReliefFund',
       icon: '🧯',
       short: 'Reparación automática',
-      effects: [['Repara daños cada día', 'up'], ['+$%repair% al día por edificio dañado', 'down']],
+      effects: [['Repara lo público y las calles cada día', 'up'], ['Cada obra se paga aparte', 'down']],
       name: 'Fondo de Contingencia Municipal',
-      description: 'Cada día repara un poco los edificios dañados. Cuesta más mientras haya reparaciones.',
+      description: 'Cuadrillas que reparan poco a poco los edificios públicos y las calles. Cada obra cuesta según el edificio. En pleno fenómeno no salen. Lo privado lo arreglan las empresas.',
       active: true,
       costPerTick: 25,
+    },
+    disasterInsurance: {
+      id: 'disasterInsurance',
+      icon: '🧾',
+      short: 'Seguro contra catástrofes',
+      effects: [['Paga la mitad de los daños', 'up'], ['Empieza a cubrir a los 10 días', 'down']],
+      name: 'Seguro contra Catástrofes',
+      description: 'Cuando pasa un fenómeno fuerte, paga la mitad de las reparaciones del Estado y de las empresas. La cuota se paga a medias. Tarda 10 días en empezar a cubrir.',
+      active: false,
+      costPerTick: 6,
     },
     biosafety: {
       id: 'biosafety',
@@ -1130,6 +1186,7 @@ const BUILDING_SIZES = {
   supply_quarry: 5, supply_components: 3,
   service_police: 3, service_fire: 3, service_hospital: 5, service_school: 3, service_university: 6,
   service_seismic_radar: 2, service_research: 4, service_cityhall: 5, service_barrier: 2,
+  utility_lightning_rod: 1, utility_battery: 2,
   deco_plaza: 2, deco_park: 2, deco_botanical: 5, deco_lamp: 1,
 };
 
@@ -1356,6 +1413,16 @@ export const DESIGNS = {
     { name: 'Balsas circulares', walls: ['#e2e8f0', '#4a9a8a', '#3f8f9a'] },
     { name: 'Compacta cubierta', walls: ['#86c995', '#cbd5e1', '#4a9a8a'] },
     { name: 'Filtros ultravioleta', walls: ['#f1f5f9', '#7c3aed', '#1e3a8a'] },
+  ],
+  utility_lightning_rod: [
+    { name: 'Mástil de cobre', walls: ['#d6d0c4', '#94a3b8', '#b45309'] },
+    { name: 'Torre de celosía', walls: ['#d6d0c4', '#cbd5e1', '#dc2626'] },
+    { name: 'Aguja de cristal', walls: ['#d6d0c4', '#67e8f9', '#1e3a8a'] },
+  ],
+  utility_battery: [
+    { name: 'Armarios blancos', walls: ['#d1d5db', '#f1f5f9', '#16a34a'] },
+    { name: 'Contenedor de litio', walls: ['#d1d5db', '#2563eb', '#f1f5f9'] },
+    { name: 'Tanques de flujo', walls: ['#d1d5db', '#7c3aed', '#f59e0b'] },
   ],
   service_cityhall: [
     { name: 'Palacio de piedra', walls: ['#d9d0bd', '#c9bfa8', '#4b5563'] },

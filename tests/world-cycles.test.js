@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Calendar, SEASONS, DAYS_PER_YEAR } from '../js/game/calendar.js';
+import { Calendar, DAYS_PER_YEAR } from '../js/game/calendar.js';
 import { RegionalEconomy, CYCLE_PHASES } from '../js/game/regional-economy.js';
 import { createCity, runDays } from './helpers/headless-city.js';
 
@@ -12,16 +12,6 @@ test('el año tiene 4 estaciones de 30 días que se repiten', () => {
   assert.equal(Calendar.seasonForDay(91).id, 'winter');
   assert.equal(Calendar.seasonForDay(DAYS_PER_YEAR + 1).id, 'spring');
   assert.equal(Calendar.info(121).year, 2);
-});
-
-test('el tipo de desastre respeta la estación (sin olas de calor en invierno)', () => {
-  for (let i = 0; i < 200; i++) {
-    assert.notEqual(Calendar.pickDisasterType(100, i / 200), 'heatwave');
-  }
-  const summerHeat = Array.from({ length: 100 }, (_, i) => Calendar.pickDisasterType(40, i / 100))
-    .filter((t) => t === 'heatwave').length;
-  assert.ok(summerHeat > 50, 'en verano domina el calor');
-  assert.equal(SEASONS.length, 4);
 });
 
 test('el ciclo regional es determinista, respeta duraciones y protege la fundación', () => {

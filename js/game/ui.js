@@ -23,6 +23,9 @@ import { CloudHub } from './cloud-hub.js';
 import { MissionsHub } from './missions-hub.js';
 import { ThreatPanel } from './threat-panel.js';
 import { CrisisPanel } from './crisis-panel.js';
+import { WeatherPanel } from './weather-panel.js';
+import { WEATHERS } from './weather.js';
+import { days } from './format.js';
 import { Collection } from './collection.js';
 import { CollectionHub } from './collection-hub.js';
 import { TitleScene } from '../engine/title-scene.js';
@@ -38,6 +41,8 @@ export const BUILDING_ICONS = {
   utility_power_plant: '⚡',
   utility_water_tower: '🗼',
   utility_water_plant: '💧',
+  utility_lightning_rod: '⚡',
+  utility_battery: '🔋',
   residential_tiny: '🏠',
   residential_low: '🏡',
   residential_high: '🏢',
@@ -83,6 +88,8 @@ export class UIManager {
     this.financeHud = new FinanceHUD(game, this);
     this.threatPanel = new ThreatPanel(game, this);
     this.crisisPanel = new CrisisPanel(game, this);
+    this.weatherPanel = new WeatherPanel(game, this);
+    document.getElementById('btn-weather').addEventListener('click', () => this.weatherPanel.toggle());
     this.collection = new Collection();
     this.collectionHub = new CollectionHub(game, this.collection);
     const btnCollection = document.getElementById('btn-menu-collection');
@@ -629,14 +636,27 @@ export class UIManager {
       this.elDayProgressBar.style.width = `${pct}%`;
     }
     const clock = `${Math.floor(hourOf(progress))}:00`;
-    if (this.elClock && clock !== this._clock) {
+    const kind = this.game.simulation.weather.now;
+    if (this.elClock && (clock !== this._clock || kind !== this._skyKind)) {
       this._clock = clock;
+      this._skyKind = kind;
       const night = isDark(progress);
-      const { season } = this.game.simulation;
       this.elClock.textContent = clock;
       this.elClock.classList.toggle('night', night);
-      this.elSky.textContent = night ? '🌙' : season ? season.icon : '';
+      this.elSky.textContent = night && kind === 'clear' ? '🌙' : WEATHERS[kind].icon;
     }
+  }
+
+  /** Los próximos días, junto al reloj. */
+  _showForecast(sim) {
+    const list = sim.weather.forecast();
+    const icons = list.map((d) => d.icon).join('');
+    if (icons === this._forecast) return;
+    this._forecast = icons;
+    const el = document.getElementById('stat-forecast');
+    if (el) el.innerHTML = list.map((d) => `<i>${d.icon}</i>`).join('');
+    const btn = document.getElementById('btn-weather');
+    if (btn) btn.title = `Pronóstico: ${list.map((d) => `día ${d.day}, ${d.name.toLowerCase()}`).join(' · ')}`;
   }
 
   /**
@@ -775,7 +795,7 @@ export class UIManager {
   checkRecovery(sim) {
     const rec = sim.recovery;
     if (!rec.attention || this.isTitleOpen() || this.isFullscreenOpen() || this.dialog.isOpen) return;
-    if (this.threatPanel.isOpen() || this.crisisPanel.isOpen()) return; // primero, el plan de acción
+    if (this.threatPanel.isOpen() || this.crisisPanel.isOpen() || this.weatherPanel.isOpen()) return; // primero, el plan de acción
     const what = rec.attention;
     rec.attention = null;
     if (what === 'broke') this.openRecovery();
@@ -1045,45 +1065,75 @@ export class UIManager {
     this.updateDisasterBanner(sim.disasters, sim);
     if (this.threatPanel) this.threatPanel.refresh();
     if (this.crisisPanel) this.crisisPanel.refresh();
+    if (this.weatherPanel) this.weatherPanel.refresh();
+    this._showForecast(sim);
     this.checkRecovery(sim);
-    if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats);
+    if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats, sim.remains);
+  }
+
+  /** Avisos de equipos que llegan en mitad del día (los del cierre del día los enseña la simulación). */
+  tellThreats(events) {
+    if (this.game.simulation.quiet) return;
+    for (const e of events.filter((q) => ['threat', 'crisis', 'weather'].includes(q.type)).slice(-3)) this.showToast(e.text);
+    this.slowFor(events);
+  }
+
+  /** Un aviso serio devuelve el juego a la velocidad normal: a 4x el alcalde no llegaría a decidir. */
+  slowFor(events) {
+    if (this.game.simulation.speed > 1 && events.some((e) => e.alert)) this.game.setSpeed(1);
   }
 
   updateDisasterBanner(disasters, sim) {
     if (!this.elAlertBanner) return;
     // Las criaturas tienen prioridad: la alerta abre el plan de acción (el tiempo sigue corriendo)
     const threats = sim && sim.threats ? sim.threats.active : [];
-    this.elAlertBanner.onclick = threats.length ? () => this.threatPanel.open() : null;
-    this.elAlertBanner.classList.toggle('clickable', threats.length > 0);
+    const remains = sim && sim.remains ? sim.remains.list : [];
+    const beasts = threats.length > 0 || remains.length > 0;
+    const act = beasts || !!(disasters && disasters.current);
+    this.elAlertBanner.onclick = beasts ? () => this.threatPanel.open() : act ? () => this.weatherPanel.open() : null;
+    this.elAlertBanner.classList.toggle('clickable', act);
 
     if (threats.length) {
       const t = threats[0];
       const more = threats.length > 1 ? ` y ${threats.length - 1} más` : '';
-      const state = t.health > 0 ? `${t.daysFree} d libre${t.quarantine ? ' · en cuarentena' : ''}` : 'neutralizada: falta limpiar';
+      const d = sim.threats.describe(t);
+      const state = t.health <= 0 ? 'neutralizada: falta limpiar' : d.eta ? `equipo en ${d.eta}` : `${t.daysFree} d libre${t.quarantine ? ' · en cuarentena' : ''}`;
       this.elAlertBanner.className = 'alert-banner danger active clickable';
       this.elAlertBanner.innerHTML = `
         <span class="alert-icon">🚨</span>
         <div class="alert-content">
-          <strong>¡${t.icon} ${t.name.toUpperCase()}${more}!</strong>
+          <strong>¡${t.icon} ${d.name.toUpperCase()}${more}!</strong>
           <span>${state} · Toca para actuar</span>
         </div>
       `;
-    } else if (disasters && disasters.warning) {
-      this.elAlertBanner.className = 'alert-banner warning active';
+    } else if (remains.length) {
+      const r = remains[0];
+      this.elAlertBanner.className = 'alert-banner gain active clickable';
       this.elAlertBanner.innerHTML = `
-        <span class="alert-icon">⚠️</span>
+        <span class="alert-icon">${r.title ? r.icon : '🦴'}</span>
         <div class="alert-content">
-          <strong>¡ALERTA TEMPRANA DETECTADA!</strong>
-          <span>${disasters.warning.disaster.name} inminente en <strong>${disasters.warning.countdown}s</strong></span>
+          <strong>${sim.remains.titleOf(r)}</strong>
+          <span>Se estropean en ${days(sim.remains.daysLeft(r))} · Toca para decidir</span>
+        </div>
+      `;
+    } else if (disasters && disasters.warning) {
+      const { disaster: e, countdown } = disasters.warning;
+      this.elAlertBanner.className = 'alert-banner warning active clickable';
+      this.elAlertBanner.innerHTML = `
+        <span class="alert-icon">${e.icon}</span>
+        <div class="alert-content">
+          <strong>${e.name} en ${days(countdown)}</strong>
+          <span>${e.choice ? 'Ciudad preparada · Toca para verlo' : 'Toca para prepararte'}</span>
         </div>
       `;
     } else if (disasters && disasters.activeDisaster) {
-      this.elAlertBanner.className = 'alert-banner danger active';
+      const e = disasters.activeDisaster;
+      this.elAlertBanner.className = 'alert-banner danger active clickable';
       this.elAlertBanner.innerHTML = `
-        <span class="alert-icon">🚨</span>
+        <span class="alert-icon">${e.icon}</span>
         <div class="alert-content">
-          <strong>¡CATÁSTROFE EN CURSO!</strong>
-          <span>${disasters.activeDisaster.name} (${disasters.activeDisaster.remainingTicks}s restantes)</span>
+          <strong>${e.name}</strong>
+          <span>${e.remainingTicks > 1 ? `Quedan ${days(e.remainingTicks)}` : 'Último día'} · ${e.hits ? `${e.hits} ${e.hits === 1 ? 'edificio dañado' : 'edificios dañados'}` : 'Sin daños por ahora'}</span>
         </div>
       `;
     } else if (sim && sim.hasPowerOutage && sim.hasWaterShortage) {

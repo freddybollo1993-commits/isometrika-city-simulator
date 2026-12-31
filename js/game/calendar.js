@@ -1,8 +1,8 @@
 /**
  * CALENDARIO Y ESTACIONES DEL AÑO
  * Año de 120 días dividido en cuatro estaciones de 30 días.
- * Cada estación modula la agricultura, la demanda de energía y agua, el turismo,
- * el coste de construir y el tipo de desastre más probable.
+ * Cada estación modula la agricultura, la demanda de energía y agua, el turismo y
+ * el coste de construir. El tiempo de cada día (weather.js) y los fenómenos fuertes (disasters.js) también dependen de ella.
  */
 
 export const DAYS_PER_YEAR = 120;
@@ -18,9 +18,8 @@ export const SEASONS = [
     waterDemand: 1.05,
     tourism: 1.0,
     constructionCost: 1.0,
-    disasterWeights: { earthquake: 1, flood: 3, heatwave: 0.5 },
     grassTint: null,
-    summary: 'Siembra y temporales: más riesgo de marejadas.',
+    summary: 'Siembra, lluvias y tormentas eléctricas.',
   },
   {
     id: 'summer',
@@ -31,9 +30,8 @@ export const SEASONS = [
     waterDemand: 1.3,
     tourism: 1.35,
     constructionCost: 1.0,
-    disasterWeights: { earthquake: 1, flood: 0.5, heatwave: 3 },
     grassTint: ['#a3c47e', '#99bb75', '#adcd88'],
-    summary: 'Temporada turística alta; refrigeración y riego disparan la demanda.',
+    summary: 'Temporada turística alta; refrigeración y riego disparan la demanda. Olas de calor y tornados.',
   },
   {
     id: 'autumn',
@@ -44,9 +42,8 @@ export const SEASONS = [
     waterDemand: 1.0,
     tourism: 0.95,
     constructionCost: 1.0,
-    disasterWeights: { earthquake: 1, flood: 1.5, heatwave: 0.5 },
     grassTint: ['#b9b06f', '#c2a865', '#a9a86e'],
-    summary: 'Cosecha máxima: buen momento para exportar alimentos.',
+    summary: 'Cosecha máxima para exportar alimentos. Es la época de los huracanes.',
   },
   {
     id: 'winter',
@@ -57,9 +54,8 @@ export const SEASONS = [
     waterDemand: 0.9,
     tourism: 0.7,
     constructionCost: 1.10,
-    disasterWeights: { earthquake: 1, flood: 0.3, heatwave: 0 },
     grassTint: ['#d7e2e6', '#cfdbe0', '#e1eaee'],
-    summary: 'Cosechas bajas, calefacción y obras un 10 % más caras.',
+    summary: 'Cosechas bajas, calefacción y obras un 10 % más caras. Puede haber ventiscas.',
   },
 ];
 
@@ -84,21 +80,6 @@ export class Calendar {
       nextSeason: SEASONS[(SEASONS.indexOf(season) + 1) % SEASONS.length],
     };
   }
-
-  /**
-   * Elige el tipo de desastre según los pesos de la estación (rnd ∈ [0, 1)).
-   */
-  static pickDisasterType(day, rnd) {
-    const weights = Calendar.seasonForDay(day).disasterWeights;
-    const entries = Object.entries(weights).filter(([, w]) => w > 0);
-    const total = entries.reduce((s, [, w]) => s + w, 0);
-    let acc = rnd * total;
-    for (const [type, w] of entries) {
-      acc -= w;
-      if (acc < 0) return type;
-    }
-    return entries[entries.length - 1][0];
-  }
 }
 
 // =============================================================================
@@ -117,6 +98,11 @@ const smooth = (x) => {
 /** Fase del año (0–1): el día 1 abre la primavera. `dayProgress` es la fracción del día en curso. */
 export function seasonPhase(day, dayProgress = 0) {
   return ((Math.max(1, day) - 1 + dayProgress) % DAYS_PER_YEAR) / DAYS_PER_YEAR;
+}
+
+/** Fase del año para el aspecto y el sonido: la ciudad se funda sin invierno previo, así que el primer año empieza ya sin nieve. */
+export function lookPhase(day, dayProgress = 0) {
+  return Math.max(day && day <= DAYS_PER_YEAR ? 0.1 : 0, seasonPhase(day, dayProgress));
 }
 
 // Color del césped en el punto puro de cada estación (primavera, verano, otoño, invierno)

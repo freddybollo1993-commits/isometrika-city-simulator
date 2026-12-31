@@ -21,6 +21,7 @@ import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { TerrainHD } from './terrain-hd.js';
 import { AmbientLife } from './ambient-life.js';
+import { WeatherLayers } from './weather-pixi.js';
 import { CityLife } from './city-life.js';
 import { StreetLight } from './street-light.js';
 import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
@@ -32,6 +33,8 @@ import { landingZone } from './threat-markers.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderCreature } from './pixel/creature-model.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
+import { Squads } from './squads.js';
+import { squadArt, squadKey } from './pixel/squad-art.js';
 import { Renderer } from './renderer.js';
 import { placementFades, showsGhost, FADE } from './occlusion.js';
 
@@ -178,14 +181,20 @@ export class PixiRenderer {
     this.pieceTex = new Map();
     this.creatures = new CreatureActors();
     this.creatureSprites = new Map();
+    this.squads = new Squads(); // equipos que responden a las criaturas
+    this.squadSprites = new Map();
+    this.squadTex = new Map();
+    this.squadFloor = new Graphics(); // mangueras tendidas
+    this.squadDots = new Graphics(); // agua, humo y polvo de los equipos
+    this.squadLines = new Graphics(); // trazadoras y fogonazos: brillan de noche
     this.creatureCache = new Map(); // de la más antigua a la más reciente
     this.creatureBytes = 0;
     this.floodSprites = [];
     this.fireSprites = [];
     this.agentSprites = []; // coches y peatones: van en objectLayer, ordenados con los edificios
     this.agentCache = new Map(); // clave de figura → { texture, ox, oy, S }
-    this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.hazardLayer, this.objectLayer, this.floodLayer, this.fxLayer,
-      this.effectLayer, this.ghostLayer, this.particleLayer);
+    this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.hazardLayer, this.squadFloor, this.objectLayer, this.floodLayer, this.fxLayer,
+      this.effectLayer, this.ghostLayer, this.squadDots, this.particleLayer);
     this.screenFx = new Graphics();
     // Noche: el cielo multiplica la ciudad y encima se suman los halos de ventanas, farolas y faros
     this.nightSky = new Graphics();
@@ -204,8 +213,10 @@ export class PixiRenderer {
     const lit = new Container();
     this.streetLight = new StreetLight({ shade, lit }, { Sprite, Texture });
     this.streetLayers = [shade, lit];
-    this.lightWorld.addChild(shade, this.glowLayer, lit, this.ambientLayer); // luciérnagas y copos, por encima de la oscuridad
+    this.lightWorld.addChild(shade, this.glowLayer, lit, this.squadLines, this.ambientLayer); // disparos, luciérnagas y copos, por encima de la oscuridad
     this.app.stage.addChild(this.world, this.nightSky, this.lightWorld, this.screenFx);
+    this.weather = new WeatherLayers(this, this.app.stage);
+    this.heads = []; // quien anda por la calle, para darle un paraguas
 
     this._bakeSharedTextures();
     this.terrain = new TerrainBaker((r) => this._showTerrain(r));
@@ -701,7 +712,7 @@ export class PixiRenderer {
   /** Brisa: los árboles a la vista se mecen, cada uno a su ritmo. */
   _swayTrees(camera) {
     if (camera.zoom < 1) return; // de lejos no se aprecia
-    const step = Math.floor(performance.now() / 420);
+    const step = Math.floor(performance.now() / (this.gust > 0.3 ? 210 : 420)); // con viento fuerte, el doble de deprisa
     for (const [key, obj] of this.objects) {
       if (key[0] !== 't' || obj.still || !obj.entry || !obj.entry.pixel) continue;
       const [gx, gy] = key.slice(1).split(',').map(Number);
@@ -1083,6 +1094,7 @@ export class PixiRenderer {
       this.creatureCache.delete(k);
       this.creatureBytes -= old.bytes;
       old.texture.destroy(true);
+      if (old.glow) old.glow.destroy(true);
     }
   }
 
@@ -1095,7 +1107,7 @@ export class PixiRenderer {
     const S = this.detailS;
     const stopped = sim.isPaused || sim.speed === 0;
     const actors = this.creatures.update(stopped ? 0 : this.frameScale / 60, {
-      grid, threats: sim.threats, crisis: sim.crisis, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
+      grid, threats: sim.threats, crisis: sim.crisis, remains: sim.remains, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
     });
     const alive = new Set();
     let waiting = [...this.pending.keys()].filter((k) => k.startsWith('k|')).length;
@@ -1129,7 +1141,7 @@ export class PixiRenderer {
         const out = renderCreature(jobs[0].params);
         const texture = Texture.from(out.canvas.toCanvas());
         texture.source.scaleMode = 'nearest';
-        this._keepCreature(jobs[0].key, { texture, ox: out.ox, oy: out.oy, S: out.S });
+        this._keepCreature(jobs[0].key, { texture, ox: out.ox, oy: out.oy, S: out.S, glow: this._glowTexture(out.glow), glowMargin: out.glow ? out.glow.margin : 0 });
       }
       if (!s.art) continue;
       const p = IsoMath.gridToIso(a.x, a.y);
@@ -1137,14 +1149,34 @@ export class PixiRenderer {
       s.scale.set(1 / s.art.S);
       s.position.set(Math.round((p.x - s.art.ox) * s.art.S) / s.art.S, Math.round((p.y - s.art.oy) * s.art.S) / s.art.S);
       s.zIndex = (a.x + a.y - 1) * 4 + 0.5;
+      // Ojos, lava y esporas lucen de noche por encima de la oscuridad
+      const lit = s.art.glow && this.glowLayer.visible;
+      if (lit && !s.lamp) {
+        s.lamp = new Sprite(s.art.glow);
+        s.lamp.blendMode = 'add';
+        this.glowLayer.addChild(s.lamp);
+      }
+      if (s.lamp) {
+        s.lamp.visible = !!lit;
+        if (lit) {
+          if (s.lamp.texture !== s.art.glow) s.lamp.texture = s.art.glow;
+          this._softenGlow(s.art.glow);
+          s.lamp.alpha = s.alpha;
+          s.lamp.position.set(s.position.x - s.art.glowMargin, s.position.y - s.art.glowMargin);
+          s.lamp.zIndex = s.zIndex + 0.05;
+        }
+      }
       // el golpe levanta polvo
       if (a.action === 'slam' && a.frame === 5 && s.lastFrame !== 5) {
         for (let i = 0; i < 7; i++) this._spawnParticle(p.x + (Math.random() - 0.5) * 30 * a.scale, p.y + 6 * a.scale + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 0.9, -0.25 - Math.random() * 0.3, 3 + Math.random() * 3, 0.55, 0xb8a98c);
       }
+      s.tint = a.hurt > 0 ? 0xffd2c4 : 0xffffff;
       s.lastFrame = a.frame;
     }
+    this._drawSquads(grid, sim, stopped, night, S);
     for (const [id, s] of this.creatureSprites) {
       if (alive.has(id)) continue;
+      if (s.lamp) s.lamp.destroy();
       s.destroy();
       this.creatureSprites.delete(id);
     }
@@ -1178,6 +1210,75 @@ export class PixiRenderer {
     }
     for (let i = ooze; i < this.oozeSprites.length; i++) this.oozeSprites[i].visible = false;
     for (let i = fence; i < this.fenceSprites.length; i++) this.fenceSprites[i].visible = false;
+  }
+
+  /** Equipos de asalto, limpieza y cuarentena: figuras, vehículos, trazadoras y humo (squads.js). */
+  _drawSquads(grid, sim, stopped, night, S) {
+    const { units, dots, floor, bang } = this.squads.update(stopped ? 0 : Math.min(0.1, this.frameScale / 60), {
+      grid, crisis: sim.crisis, threats: sim.threats, actors: this.creatures.actors, now: sim.now, daySeconds: (window.gameInstance.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
+    });
+    const alive = new Set();
+    let made = 0;
+    for (const u of units) {
+      alive.add(u.id);
+      let s = this.squadSprites.get(u.id);
+      if (!s) {
+        s = new Sprite(Texture.EMPTY);
+        (u.ground ? this.hazardLayer : this.objectLayer).addChild(s);
+        this.squadSprites.set(u.id, s);
+      }
+      const key = squadKey(u.art, night, S);
+      let e = this.squadTex.get(key);
+      if (!e && made < 2) { // pocas imágenes nuevas por fotograma; mientras, sigue la anterior
+        made++;
+        const art = squadArt(u.art, night, S);
+        const c = document.createElement('canvas');
+        c.width = art.w;
+        c.height = art.h;
+        c.getContext('2d').putImageData(new ImageData(art.data, art.w, art.h), 0, 0);
+        e = { texture: Texture.from(c), ox: art.ox, oy: art.oy, w: art.w / art.S, S: art.S };
+        e.texture.source.scaleMode = 'nearest';
+        this.squadTex.set(key, e);
+      }
+      if (e) { s.texture = e.texture; s.art = e; }
+      if (!s.art) continue;
+      const { ox, oy, S: d } = s.art;
+      const p = IsoMath.gridToIso(u.x, u.y);
+      const flip = u.flip ? -1 : 1;
+      s.alpha = u.alpha;
+      s.scale.set(flip / d, 1 / d);
+      s.position.set(Math.round((p.x - ox * flip) * d) / d, Math.round((p.y - (u.lift || 0) - oy) * d) / d);
+      s.zIndex = u.sky ? 9000 + u.sky : (u.x + u.y - 0.125) * 4;
+    }
+    for (const [id, s] of this.squadSprites) {
+      if (alive.has(id)) continue;
+      s.destroy();
+      this.squadSprites.delete(id);
+    }
+    if (floor.length !== this.floorCount) { // solo cambia cuando se tiende o se recoge una manguera
+      this.floorCount = floor.length;
+      this.squadFloor.clear();
+      for (const color of new Set(floor.map((q) => q.color))) {
+        for (const q of floor) if (q.color === color) this.squadFloor.rect(q.x, q.y, q.w, q.h);
+        this.squadFloor.fill({ color });
+      }
+    }
+    for (const [g, glow] of [[this.squadDots, false], [this.squadLines, true]]) {
+      g.clear();
+      const byColor = new Map(); // un solo relleno por color
+      for (const q of dots) {
+        if (!!q.glow !== glow) continue;
+        if (!byColor.has(q.color)) byColor.set(q.color, []);
+        byColor.get(q.color).push(q);
+      }
+      for (const [color, list] of byColor) {
+        for (const q of list) g.rect(q.x, q.y, q.w, q.h);
+        g.fill({ color });
+      }
+    }
+    const v = this.view;
+    const audio = window.gameInstance && window.gameInstance.audio;
+    if (bang && audio && audio.playSalvo && v && bang.x > v.x0 && bang.x < v.x1 && bang.y > v.y0 && bang.y < v.y1) audio.playSalvo();
   }
 
   /** Hojas, copos, mariposas, luciérnagas, pájaros y destellos de ventana, solo de cerca. */
@@ -1270,6 +1371,7 @@ export class PixiRenderer {
       s.position.set(Math.round((a.x - e.ox) * e.S) / e.S, Math.round((a.y - e.oy) * e.S) / e.S);
       s.zIndex = a.z === undefined ? (a.px + a.py) * 4 - 0.5 : a.z; // justo antes de un edificio de la misma profundidad; en su parcela, delante
       s.alpha = a.alpha === undefined ? 1 : a.alpha;
+      if (a.kind === 'walker') this.heads.push({ x: a.x, y: a.y, z: s.zIndex / 4, seed: a.seed, alpha: s.alpha, flip: a.seed % 2 === 0 });
       if (e.px) this.streetLight.cast(s, e, () => e.px, { x: a.x, y: a.y, z: s.zIndex, size: a.kind === 'car' ? 1.7 : 1, self: a });
     });
     for (let i = lit; i < this.agentGlows.length; i++) this.agentGlows[i].visible = false;
@@ -1465,18 +1567,12 @@ export class PixiRenderer {
     this.ghostSprite.position.set(iso.x + entry.offX, iso.y + entry.offY);
   }
 
-  _drawScreenFx(disasters, dayProgress) {
+  _drawScreenFx(dayProgress) {
     const g = this.screenFx;
     g.clear();
     const w = this.app.screen.width;
     const h = this.app.screen.height;
 
-    if (disasters && disasters.activeDisaster && disasters.activeDisaster.type === 'heatwave') {
-      g.rect(0, 0, w, h).fill({ color: 0xf97316, alpha: 0.2 + Math.sin(this.animationTick * 2) * 0.08 });
-    }
-    if (disasters && disasters.warning && Math.sin(this.animationTick * 10) > 0) {
-      g.rect(5, 5, w - 10, h - 10).stroke({ color: 0xef4444, alpha: 0.75, width: 10 });
-    }
     const sky = skyTint(dayProgress);
     const night = (sky && sky.night) || 0;
     if (sky && !night) g.rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
@@ -1558,17 +1654,23 @@ export class PixiRenderer {
     this._drawEffects();
     this._drawGhost(grid, ghostState);
     this.streetLight.begin(this.detailS >= 4 && isNight(dayProgress) && !!this.view, this.objects, grid.vehicles || [], this.view);
+    this.heads.length = 0;
     this._drawVehicles(grid, dayProgress);
     this._drawSignals(grid, dayProgress);
     this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, [...this.creatures.actors.values()], this.streetLight, {
-      traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0,
+      traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0, heads: this.heads,
     });
     this.streetLight.end();
     this._drawCreatures(grid, dayProgress);
     this._updateParticles();
     this.qGrid = grid;
     this._updateAmbient(camera, dayProgress);
-    this._drawScreenFx(disasters, dayProgress);
+    this._drawScreenFx(dayProgress);
+    const sim = window.gameInstance && window.gameInstance.simulation;
+    const still = !sim || sim.isPaused || sim.speed === 0;
+    this.gust = this.weather.update(still ? 0 : Math.min(0.1, this.frameScale / 60), {
+      sim, grid, camera, width: this.app.screen.width, height: this.app.screen.height, hour: dayProgress, night: isNight(dayProgress), heads: this.heads,
+    }, this.screenFx).gust;
 
     this.app.render();
   }

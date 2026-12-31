@@ -12,7 +12,7 @@ export const DIFFICULTIES = {
     summary: 'Más capital, desgaste lento e inspector tolerante.',
     startFunds: 1.3, // capital inicial del Estado y de la Empresa
     upkeep: 0.85, // mantenimiento diario de los edificios
-    disasters: 0.7, // ritmo al que se acumula la presión de catástrofes
+    disasters: 0.7, // frecuencia de las criaturas y dureza de la gran crisis (los fenómenos fuertes: disasters.js)
     density: 0.85, // población exigida para cada edificio
     wear: 0.7, // velocidad de desgaste
     inspectionEvery: 30, // días entre visitas del inspector
@@ -21,8 +21,9 @@ export const DIFFICULTIES = {
     demandGrace: 45, // días para atender una exigencia ciudadana
     demandPenalty: 0.6,
     rewards: 1.25, // premios de las misiones
-    repair: 1, // $ al día por edificio dañado que cobra el Fondo de Contingencia
+    repair: 0.7, // precio de las reparaciones, del seguro y de los preparativos de las empresas
     expansion: 0.75, // precio de las ampliaciones del mapa
+    mutations: false, // las criaturas ni evolucionan ni se cruzan
   },
   normal: {
     id: 'normal',
@@ -40,7 +41,7 @@ export const DIFFICULTIES = {
     demandGrace: 30,
     demandPenalty: 1,
     rewards: 1,
-    repair: 2,
+    repair: 1,
     expansion: 1,
   },
   hard: {
@@ -59,7 +60,7 @@ export const DIFFICULTIES = {
     demandGrace: 20,
     demandPenalty: 1.4,
     rewards: 0.8,
-    repair: 4,
+    repair: 1.3,
     expansion: 1.3,
   },
 };
