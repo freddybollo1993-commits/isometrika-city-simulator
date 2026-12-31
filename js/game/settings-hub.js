@@ -13,6 +13,12 @@ import { openReport } from './report.js';
 import { recentErrors, gpuFailure, clearGpuFailure, ENGINES, engineName, engineChoice, resolveEngine, engineResults, getCurrentEngine } from './diagnostics.js';
 
 const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra' };
+const SOUND_NOTES = {
+  ok: '✅ El juego está sonando. Si no lo oyes: sube el volumen multimedia del teléfono, mira si el Bluetooth lo manda a unos auriculares o al coche, y comprueba que la pestaña no esté silenciada.',
+  blocked: '⚠️ El navegador no deja salir el sonido. Cierra la pestaña, abre el juego otra vez y toca la pantalla. Si sigue igual, mira en el candado de la dirección que el permiso de sonido esté activado.',
+  none: '⚠️ Este navegador no puede tocar el sonido del juego. Prueba con Chrome.',
+  muted: 'El sonido está apagado.',
+};
 const DETAIL_DEFAULT = () => 4; // el mismo que defaultDetail() del motor
 
 /** Mide cuánto tarda dibujar un edificio a cada densidad de detalle en este dispositivo (ms, mediana). */
@@ -200,6 +206,7 @@ export class SettingsHub {
           ${this._toggle('Limitar a 60 fps (ahorra batería)', 'fpscap', fpsCap)}
           ${this._toggle('Sonido', 'sound', sound)}
           ${sound ? this._volume('Música', 'music') + this._volume('Ambiente de la ciudad', 'ambient') : ''}
+          ${sound ? `<button class="st-btn" data-action="sound-test">${this.soundTesting ? '🔊 Escucha…' : '🔊 Probar sonido'}</button>${this.soundNote ? `<p class="st-note">${this.soundNote}</p>` : ''}` : ''}
           ${this._toggle('Pantalla completa', 'fullscreen', full)}
           <div class="st-row">
             <div class="st-lab">Detalle gráfico</div>
@@ -305,6 +312,14 @@ export class SettingsHub {
         ui.showToast(`⏱ Detalle gráfico recomendado y aplicado: ${DETAIL_NAMES[this.benchResult.best]}`);
         this.render();
       }, 60);
+      return;
+    } else if (action === 'sound-test') {
+      if (this.soundTesting) return;
+      this.soundTesting = true;
+      const test = game.audio.test(); // dentro del toque: solo así deja sonar el navegador
+      this.render();
+      test.then((r) => { this.soundNote = SOUND_NOTES[r]; }, () => { this.soundNote = SOUND_NOTES.blocked; })
+        .then(() => { this.soundTesting = false; this.render(); });
       return;
     } else if (action === 'sound') {
       if (yes === !!game.audio.muted) game.audio.toggleMute();

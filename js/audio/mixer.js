@@ -29,7 +29,7 @@ function yard(ctx) {
 
 export function createMixer(ctx) {
   const master = ctx.createGain();
-  master.gain.value = 1.8;
+  master.gain.value = 3; // pensado para el altavoz de un teléfono; de los picos se ocupa el limitador
   const low = ctx.createBiquadFilter();
   low.type = 'highpass';
   low.frequency.value = 95; // lo que un teléfono no puede dar
@@ -66,6 +66,7 @@ export function createMixer(ctx) {
   return {
     ctx,
     master,
+    out: limit,
     bus,
     wet,
     /** Volumen de un grupo, de 0 a 1, sin saltos. */

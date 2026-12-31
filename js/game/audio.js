@@ -27,20 +27,70 @@ const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, eart
 
 const volume = (key) => { const v = Preferences.get(key); return Number.isFinite(v) ? v : 1; };
 
+/** Si el motor se cierra a medio despertar, la promesa falla: no pasa nada, ya hay otro. */
+const quiet = () => null;
+
 export class AudioManager {
   constructor() {
     this.ctx = null;
     this.muted = Preferences.get('sound') === false;
     this.last = {};
     this._next = 0;
+    this.rebuilt = 0;
     if (typeof window === 'undefined' || !window.addEventListener) return;
-    const wake = () => { this.touched = performance.now(); this.ensureContext(); };
-    for (const e of ['pointerup', 'touchend', 'keydown']) window.addEventListener(e, wake, { capture: true, passive: true });
+    const wake = () => { this.touched = performance.now(); this._revive(); this.ensureContext(); };
+    for (const e of ['pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(e, wake, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.visibilityState === 'hidden') this.ctx.suspend();
-      else if (!this.muted) this.ctx.resume();
+      this._beat = null;
+      if (document.visibilityState === 'hidden') this.ctx.suspend().catch(quiet);
+      else if (!this.muted) this.ctx.resume().catch(quiet);
     });
+  }
+
+  /**
+   * Hay móviles que dejan el motor colgado al cambiar de altavoz o de auriculares: dice que suena, pero su reloj no
+   * avanza. Si entre dos toques el reloj no se ha movido, se tira y se hace otro.
+   */
+  _revive() {
+    if (!this.ctx || this.muted) return;
+    const [wall, time] = [performance.now(), this.ctx.currentTime];
+    if (!this._beat) { this._beat = { wall, time }; return; }
+    if (wall - this._beat.wall < 1500) return;
+    const stuck = time - this._beat.time < 0.05;
+    this._beat = { wall, time };
+    if (!stuck || this.rebuilt >= 5) return;
+    this.rebuilt++;
+    this._beat = null;
+    this.studio.close();
+    this.touches.close();
+    this.ctx.close().catch(quiet);
+    Object.assign(this, { ctx: null, mixer: null, last: {}, _next: 0, hushed: undefined });
+  }
+
+  /**
+   * Prueba para Ajustes: toca unas campanas y mide si salen. Devuelve 'muted', 'none' (este navegador no puede),
+   * 'blocked' (no lo deja sonar) o 'ok' (suena: si no se oye, es el volumen del teléfono o por dónde sale).
+   */
+  async test() {
+    if (this.muted) return 'muted';
+    this.ensureContext();
+    if (!this.ctx) return 'none';
+    const meter = this.ctx.createAnalyser();
+    meter.fftSize = 2048;
+    this.mixer.out.connect(meter);
+    const x = new Float32Array(meter.fftSize);
+    let peak = 0;
+    let rung = false;
+    for (let i = 0; i < 30; i++) {
+      const buffer = !rung && this.ctx.state === 'running' && this.touches.ready('mission');
+      if (buffer) { this.mixer.play('alert', buffer, this.ctx.currentTime + 0.02, { vol: 0.9, room: 0.2 }); rung = true; }
+      await new Promise((r) => setTimeout(r, 60));
+      meter.getFloatTimeDomainData(x);
+      for (const v of x) peak = Math.max(peak, Math.abs(v));
+    }
+    this.mixer.out.disconnect(meter);
+    return rung && peak > 0.02 ? 'ok' : 'blocked';
   }
 
   /** Enciende el motor (solo funciona dentro de un toque) o lo despierta si el sistema lo durmió. */
@@ -65,14 +115,15 @@ export class AudioManager {
         return;
       }
     }
-    if (this.ctx.state !== 'running' && document.visibilityState !== 'hidden') this.ctx.resume();
+    if (this.ctx.state !== 'running' && document.visibilityState !== 'hidden') this.ctx.resume().catch(quiet);
   }
 
   toggleMute() {
     this.muted = !this.muted;
+    this._beat = null;
     Preferences.set('sound', !this.muted);
     if (!this.muted) this.ensureContext();
-    else if (this.ctx) this.ctx.suspend();
+    else if (this.ctx) this.ctx.suspend().catch(quiet);
     return this.muted;
   }
 

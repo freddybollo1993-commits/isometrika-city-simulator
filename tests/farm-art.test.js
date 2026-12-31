@@ -4,6 +4,9 @@ import { renderFarm, cropState } from '../js/engine/pixel/farm-art.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS, seasonState } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG, DESIGNS } from '../js/game/config.js';
+import { Grid } from '../js/game/grid.js';
+import { setupInitialTown } from '../js/game/initial-town.js';
+import { refreshAccess } from '../js/engine/road-access.js';
 
 const SPRING = seasonLook(0.12);
 const SUMMER = seasonLook(0.38);
@@ -94,4 +97,25 @@ test('la granja entra en el pixel art de los motores', () => {
   const b = fm({ level: 2, S: 2 });
   assert.equal(b.comp.pw, a.comp.pw * 2);
   assert.equal(b.body.topRow(), a.body.topRow());
+});
+
+test('los brotes se ven desde el primer día', () => {
+  const look = seasonState(1, 0.1).look;
+  for (const kind of [0, 2]) {
+    const { ground } = fm({ kind, S: 4, season: look, access: 'a' });
+    let green = 0;
+    for (let i = 0; i < ground.data.length; i += 4) if (ground.data[i] === 0x8f && ground.data[i + 1] === 0xd4 && ground.data[i + 2] === 0x5f) green++;
+    assert.ok(green > 300, `granja ${kind}: ${green}`);
+  }
+});
+
+test('la acera solo sale con la calle delante; al costado, el camino de tierra va a buscarla', () => {
+  const [f, a, b, n] = ['f', 'a', 'b', 'n'].map((access) => fm({ access }).ground);
+  assert.ok(same(f, fm().ground), 'sin saber la calle, con acera');
+  for (const [x, y] of [[f, a], [f, n], [a, b], [a, n]]) assert.ok(!same(x, y));
+  const grid = new Grid();
+  const { items } = setupInitialTown(grid);
+  refreshAccess(grid);
+  const [, gx, gy] = items.find(([id]) => id === 'farm_organic');
+  assert.equal(grid.getTile(gx, gy).building.access, 'a', 'la del pueblo tiene la calle al costado');
 });

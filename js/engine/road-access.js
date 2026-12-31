@@ -67,7 +67,7 @@ export function accessOf(grid, b, def) {
   const sides = sidesOf(b, size);
   let front = 0;
   for (let i = 0; i < size; i++) if (roadAt(grid, ...sides.f.at(i + 0.5))) front++;
-  if (!plan) return { plan: null, mode: '', closed: 0, front };
+  if (!plan) return { plan: null, mode: '', closed: 0, front, beside: ['a', 'b'].find((key) => roadAt(grid, ...sides[key].at(0))) };
   const lane = (key, l) => { const [x, y, c] = sides[key].at(l); return laneFor(grid, x, y, sides[key].side, c); };
   // de frente: cada entrada por su sitio
   let closed = 0;
@@ -133,6 +133,10 @@ export function refreshAccess(grid) {
         if (r !== (b.rotation || 0)) b.rotation = r;
       }
       const way = accessOf(grid, b, def);
+      if (b.id === 'farm_organic') { // sin plazas, pero su camino de tierra busca la calle
+        const track = way.front ? 'f' : way.beside || 'n';
+        if (b.access !== track) b.access = track;
+      }
       if (!way.plan) continue;
       const access = way.mode + (way.closed ? `:${way.closed}` : '');
       if (b.access !== access) b.access = access;

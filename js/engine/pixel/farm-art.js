@@ -13,11 +13,15 @@
  *   Nivel 1: casa, granero y unos campos · Nivel 2: granero grande, silo, pívot de riego y segundo
  *   tractor · Nivel 3: invernaderos hidropónicos, cámara frigorífica con placas solares y camión
  *   refrigerado, y drones fumigando.
+ *
+ * La acera solo se dibuja si la calle pasa por delante (road-access.js). Con la calle al costado, el camino de tierra
+ * dobla y sale hacia ella; sin calle, acaba en la valla.
  */
 
 import { PixelCanvas, hex, shade, ramp, hash01, mix } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
 import { drawWildTree } from './trees-hd.js';
+import { drawLivestock } from './livestock-art.js';
 import { createLotKit, WOOD, PAVE, SNOW, STEEL, LEAF_STOPS, lerpStops } from './lot-kit.js';
 
 export const FARM_LOT_DESIGNS = ['Estanque', 'Colmenas', 'Molino', 'Puesto de venta'];
@@ -55,6 +59,7 @@ export function renderFarm(o) {
   const look = o.season || { snow: 0, cover: 1, tint: 0, lawn: [127, 192, 130] };
   const front = (o.rotation || 0) % 2 === 0 ? 'u' : 'v';
   const crop = cropState(look);
+  const way = (o.access || 'f')[0]; // la calle: 'f' delante, 'a' o 'b' al costado, 'n' en ninguna parte
   const lit = !o.suspended && !o.closed;
   const on = night && lit;
   const working = lit && !night;
@@ -178,7 +183,17 @@ export function renderFarm(o) {
     if (wear >= 50 && n < (wear >= 75 ? 0.25 : 0.12)) return; // malas hierbas y calvas
     if (crop.winter) return;
     const g = crop.grow;
-    if (g < 0.12 && fd.type !== 'pasture') { dot(x * S, y * S - 1, hx('#7fc75a')); return; } // brotes
+    if (g < 0.2) { // brotes: dos hojitas por mata, que se ven como una línea verde en cada surco
+      if (n > 0.86) return;
+      const [X, Y, r] = [Math.round(x * S), Math.round(y * S), Math.max(1, Math.round((0.4 + 1.6 * g + (STEP[fd.type] > 0.12 ? 0.35 : 0)) * S))];
+      for (let i = 0; i < r; i++) {
+        dot(X - 1 - i, Y - 1 - i, hx(i ? '#8fd45f' : '#5fa843'));
+        dot(X + i, Y - 1 - i, hx(i ? '#a9e276' : '#6dba4c'));
+        if (hd && r > 1) dot(X + i, Y - i, hx('#5fa843'));
+      }
+      dot(X, Y, hx('#4a8a38'));
+      return;
+    }
     switch (fd.type) {
       case 'lettuce':
         if (cut(fd, q, 0.55)) return;
@@ -248,7 +263,22 @@ export function renderFarm(o) {
   // de los campos del fondo a los de delante, y dentro de cada uno, fila a fila
   fields.sort((p, q) => p.f0 + p.l0 - (q.f0 + q.l0));
   for (const fd of fields) {
-    if (fd.type === 'meadow' || fd.type === 'pasture') { fl(fd.f0, fd.f1, fd.l0, fd.l1, meadow); continue; }
+    if (fd.type === 'meadow' || fd.type === 'pasture') {
+      fl(fd.f0, fd.f1, fd.l0, fd.l1, meadow);
+      if (crop.winter) continue;
+      const hay = fd.type === 'meadow' && crop.t < 0.4; // sin segar todavía
+      const n = Math.round((fd.f1 - fd.f0) * (fd.l1 - fd.l0) * (hay ? 46 : 9));
+      for (let i = 0; i < n; i++) {
+        const [x, y] = at(fd.f0 + 0.06 + hash01(i, 11, seed + 81) * (fd.f1 - fd.f0 - 0.12), fd.l0 + 0.06 + hash01(i, 12, seed + 81) * (fd.l1 - fd.l0 - 0.12));
+        const tall = hay ? 1.4 + hash01(i, 13, seed + 81) * 1.4 : 1;
+        for (const [dx, k] of [[-0.6, 0.7], [0, 1], [0.6, 0.8]]) stalk(x + dx, y, tall * k, hx('#5f9e45'), hx('#8cc463'), dx);
+        if (hay && hash01(i, 14, seed + 81) < 0.4) {
+          const c = hx(['#f6f2ea', '#f2c230', '#e0584f', '#a88be0'][Math.floor(hash01(i, 15, seed + 81) * 4)]);
+          for (let q = 0; q < Math.max(1, S / 2) ** 2; q++) dot(Math.round(x * S) + (q % Math.max(1, S / 2)), Math.round((y - tall) * S) - 1 - Math.floor(q / Math.max(1, S / 2)), c);
+        }
+      }
+      continue;
+    }
     if (fd.type === 'orchard') { fl(fd.f0, fd.f1, fd.l0, fd.l1, meadow); continue; }
     const rs = ROW[fd.type];
     if (CANOPY[fd.type]) { const c = mix(hx(CANOPY[fd.type][0]), hx(CANOPY[fd.type][1]), crop.ripe); fd.canopy = [c, shade(c, 0.85)]; }
@@ -276,8 +306,20 @@ export function renderFarm(o) {
       return hash01(x >> 1, y, seed + 50) < 0.05 ? hx('#a7cdee') : hx('#4a86b8');
     });
   }
-  fl(5.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
-  fl(w - 0.05, w, 0, w, () => hx('#e9edf2'));
+  if (way === 'f') {
+    fl(5.72, w, 0, w, pave(PAVE, (u, v) => (lOf(u, v) * 3) % 1 < 0.07, 0.9));
+    fl(w - 0.05, w, 0, w, () => hx('#e9edf2'));
+  } else if (way !== 'n') {
+    // la calle queda al costado: el camino dobla junto a la valla y sale hacia ella
+    const [la, lb] = way === 'a' ? [0, 3.15] : [2.75, w];
+    fl(5.66, 5.98, la, lb, (u, v, z, x, y) => {
+      const f = fOf(u, v);
+      if (snowAt(x, y, 0.8)) return SNOW.light;
+      if (Math.abs(f - 5.75) < 0.03 || Math.abs(f - 5.9) < 0.03) return dirt.dark;
+      if ((f < 5.69 || f > 5.95) && hash01(x, y, seed + 15) < 0.5) return null; // borde comido por la hierba
+      return hash01(x, y, seed + 14) < 0.15 ? dirt.light : dirt.mid;
+    });
+  }
   kit.apron();
 
   // -------------------------------------------------------------------------
@@ -615,6 +657,7 @@ export function renderFarm(o) {
   });
   const cow = (f, l, i) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (hd) { drawLivestock(ground, body, x, y, { kind: 'cow', seed: seed + i, left: i % 4 === 0 }); return; }
     const brown = i % 3 === 2;
     const c1 = brown ? hx('#8b5a2b') : hx('#f8fafc');
     const dk = hx('#1f2937');
@@ -628,6 +671,7 @@ export function renderFarm(o) {
   });
   const sheep = (f, l, i) => prop(f, l, () => {
     const [x, y] = at(f, l);
+    if (hd) { drawLivestock(ground, body, x, y, { kind: 'sheep', seed: seed + i, left: i % 4 === 1 }); return; }
     const dir = i % 2 ? 1 : -1;
     body.rect(x - 2, y - 4, 4, 2, hx('#f1f5f9'));
     body.rect(x - 1, y - 5, 2, 1, hx('#ffffff'));
@@ -780,11 +824,19 @@ export function renderFarm(o) {
     railFence(P0.f0, P0.l0, P0.f1, P0.l0);
     railFence(P0.f1, P0.l0, P0.f1, P0.l1);
     railFence(P0.f0, P0.l1, P0.f1 - 0.6, P0.l1);
+    // cancela al camino, con su aspa
+    prop(P0.f1 - 0.3, P0.l1, () => {
+      const [ga, gb] = [P0.f1 - 0.56, P0.f1 - 0.04];
+      for (const z of [1, 2.4, 3.8]) body.line(...at(ga, P0.l1, z), ...at(gb, P0.l1, z), WOOD.light);
+      body.line(...at(ga, P0.l1, 1), ...at(gb, P0.l1, 3.8), WOOD.mid);
+      for (const f of [ga, gb]) { const [x, y] = at(f, P0.l1); body.rect(x, y - 5, 1, 5, WOOD.dark); }
+    });
     prop(2.6, 2.3, () => box(2.5, 2.7, 2.15, 2.45, 0, 2, STEEL, { top: (u, v, z, x, y) => (look.snow > 0.55 ? hx('#dbeafe') : hx('#60a5fa')) }));
     const herd = crop.winter ? 3 : tier2 ? 8 : 6;
-    for (let i = 0; i < herd; i++) {
-      const f = P0.f0 + 0.35 + hash01(i, 1, seed + 76) * (P0.f1 - P0.f0 - 0.7);
-      const l = P0.l0 + 0.3 + hash01(i, 2, seed + 76) * (P0.l1 - P0.l0 - 0.6);
+    const [nf, nl] = tier2 ? [4, 2] : [3, 2];
+    for (let i = 0; i < herd; i++) { // cada uno en su trozo de prado, para que no se amontonen
+      const f = P0.f0 + 0.3 + ((i % nf) + 0.25 + hash01(i, 1, seed + 76) * 0.5) * ((P0.f1 - P0.f0 - 0.6) / nf);
+      const l = P0.l0 + 0.3 + ((Math.floor(i / nf) % nl) + 0.2 + hash01(i, 2, seed + 76) * 0.6) * ((P0.l1 - P0.l0 - 0.7) / nl);
       (i % 2 ? sheep : cow)(f, l, i);
     }
   }
@@ -894,7 +946,7 @@ export function renderFarm(o) {
   // Valla de troncos junto a la acera, con la entrada del camino
   railFence(5.62, 1.35, 5.62, 2.7);
   railFence(5.62, 3.2, 5.62, 5.9);
-  kit.lamp(5.6, 2.62, 16);
+  if (way === 'f') kit.lamp(5.6, 2.62, 16);
   if (on) lightPool(2.0, 1.2, 16, 0.25);
 
   kit.drawProps(() => true);

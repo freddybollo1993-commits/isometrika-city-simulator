@@ -37,13 +37,13 @@ export const CUES = {
 
   // --- animales e insectos ---
   dog: { fam: 'dog', from: (c) => c.places.house || c.places.park || c.places.farm || c.places.tower || null, w: 0.7, vol: 0.24, far: 0.3, rest: 28, then: [['dog', 2.6, 0.35]] },
-  rooster: { fam: 'farm', from: at('farm'), w: 1, vol: 0.27, far: 0.15, p: { dawn: 5, morning: 0.8 }, rest: 22, then: [['rooster', 3.2, 0.3]] },
-  hens: { fam: 'farm', from: at('farm'), w: 1.4, vol: 0.28, p: LIGHT, near: [0.25, 1], rest: 18 },
+  rooster: { fam: 'farm', from: at('farm'), w: 1.1, vol: 0.3, far: 0.15, p: { dawn: 5, morning: 1 }, rest: 15, then: [['rooster', 3.2, 0.3]] },
+  hens: { fam: 'farm', from: at('farm'), w: 2, vol: 0.34, p: LIGHT, near: [0.25, 1], rest: 10 },
   cicada: { fam: 'insect', from: (c) => ({ k: Math.max(c.woods, c.green * 0.6), x: null }), w: 1.5, vol: 0.1, far: 0.7, s: { summer: 1 }, p: { morning: 0.4, noon: 1.6, afternoon: 1.4 }, rest: 14 },
   cricket: { fam: 'insect', from: (c) => ({ k: c.green * (1 - c.snow), x: null }), w: 1, vol: 0.2, s: { spring: 0.7, summer: 1.2, autumn: 0.6 }, p: NIGHT, near: [0.3, 1], rest: 12 },
   bee: { fam: 'insect', from: (c) => c.places.garden || c.places.florist || c.places.farm || (c.green > 0.5 ? { k: c.green * 0.5, x: null } : null), w: 0.9, vol: 0.2, s: { spring: 1.2, summer: 0.8 }, p: { morning: 1, noon: 1, afternoon: 0.7 }, near: [0.45, 1], rest: 20 },
   frogs: { fam: 'frog', from: (c) => c.places.pond || c.places.garden || c.places.farm || null, w: 1.6, vol: 0.32, s: { spring: 1.4, summer: 0.9 }, p: { dusk: 1, night: 1.4 }, rest: 12 },
-  cowbell: { fam: 'farm', from: at('farm'), w: 0.9, vol: 0.28, p: { ...LIGHT, night: 0.3 }, rest: 16 },
+  cowbell: { fam: 'farm', from: at('farm'), w: 1.1, vol: 0.32, p: { ...LIGHT, night: 0.3 }, rest: 10 },
   tractor: { fam: 'engine', from: at('farm', true), w: 0.8, vol: 0.32, far: 0.4, s: { spring: 1.2, summer: 0.7, autumn: 1.3 }, p: { morning: 1, afternoon: 1 }, rest: 34 },
 
   // --- comercios ---
@@ -153,6 +153,7 @@ export function weigh(c, mood) {
     if (!place || place.k < 0.04 || (cue.open && place.open === false)) continue;
     let w = cue.w * s * p * Math.sqrt(place.k);
     if (cue.fam === 'bird') w *= mood.birds.has(id) ? 1.5 : 0.25;
+    if (place.open !== undefined) w *= 1 + 1.8 * place.k * c.near; // de cerca, manda el sitio que se mira
     if (cue.treat) w *= mood.treat === id ? 1 : 0;
     if (cue.wind) w *= mood.wind > 0.5 ? 1.6 : 0.2;
     if (cue.fam === 'home' || cue.fam === 'cafe') w *= 0.6 + 0.6 * c.near;
@@ -221,7 +222,8 @@ export class Director {
     const cue = CUES[id] || { fam: id, vol: VOL[id], rest: 5 };
     const x = place && place.x !== null && place.x !== undefined ? place.x * 0.75 + this.in(-0.12, 0.12) : this.in(-0.8, 0.8);
     const far = Math.min(0.92, (cue.far || 0) + 0.45 * (1 - c.near) * (cue.far ? 0.5 : 1) + (more.far || 0));
-    this._play(id, cue.take || id, t, { x, far, vol: cue.vol * this.in(0.75, 1.05) * (more.vol || 1), rate: this.in(0.97, 1.03), room: 0.32 });
+    const focus = place && place.open !== undefined ? 1 + 0.4 * place.k * c.near : 1;
+    this._play(id, cue.take || id, t, { x, far, vol: cue.vol * focus * this.in(0.75, 1.05) * (more.vol || 1), rate: this.in(0.97, 1.03), room: 0.32 });
     this.free[id] = t + cue.rest * this.in(0.8, 1.4);
     this.count[id] = (this.count[id] || 0) + 1;
     this.recent.unshift(id);

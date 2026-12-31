@@ -136,6 +136,34 @@ test('director: cada estación, cada hora y cada sitio suenan a lo suyo', () => 
   assert.ok(w({ places: place('works') }).nails && !w({ places: place('works'), part: 'night' }).nails, 'de noche no se martillea');
 });
 
+test('director: de cerca manda lo que se mira: la granja se oye más que el campo', () => {
+  const mood = dayMood(3, 'spring');
+  const share = (near, k) => {
+    const w = weigh(nowhere({ near, green: 0.8, woods: 0.3, places: { farm: { k, x: 0, open: true } } }), mood);
+    const all = Object.values(w).reduce((a, b) => a + b, 0);
+    return ['hens', 'rooster', 'cowbell', 'tractor'].reduce((s, id) => s + (w[id] || 0), 0) / all;
+  };
+  assert.ok(share(0.75, 1) > 0.5, 'granja a pantalla llena: ' + share(0.75, 1));
+  assert.ok(share(0.75, 1) > share(0.3, 0.3));
+});
+
+test('si el móvil deja el motor colgado, el siguiente toque lo cambia por otro', () => {
+  const a = Object.create(AudioManager.prototype);
+  let closed = 0;
+  const studio = { close() { closed++; } };
+  const ctx = { currentTime: 4, close: async () => { closed++; } };
+  Object.assign(a, { muted: false, ctx, rebuilt: 0, studio, touches: studio });
+  a._revive();
+  a._beat.wall -= 2000;
+  ctx.currentTime = 6;
+  a._revive();
+  assert.equal(a.ctx, ctx, 'el reloj avanza: se queda');
+  a._beat.wall -= 2000;
+  a._revive();
+  assert.equal(a.ctx, null);
+  assert.equal(closed, 3);
+});
+
 test('director: variado, sin repetirse y sin amontonarse', () => {
   for (const [scene, least] of [
     [{ green: 0.9, woods: 0.5, near: 0.6 }, 7],
