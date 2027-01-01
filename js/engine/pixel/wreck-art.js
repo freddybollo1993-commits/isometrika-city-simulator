@@ -274,13 +274,13 @@ export function wreck(out, tier, o) {
   }
   const tall = soft && H > 24; // torres y chimeneas: no se cortan, se inclinan
   const lofty = soft && (o.casters || []).some((c) => c[5] > 24); // depósito en alto
-  const slight = tier === 1 && (soft || H < 34); // en lo bajo las grietas no se ven de lejos: se rompe un poco de verdad
+  const slight = tier === 1 && (soft || H < 34 || (out.mesh && size <= 2)); // en lo bajo las grietas no se ven de lejos: se rompe un poco de verdad
   const span = Math.max(main[1] - main[0], main[3] - main[2]);
   const side = Math.floor(hash01(3, 7, seed) * 3); // esquina por la que cede: delante, a la derecha o a la izquierda
   const Q = [[main[1], main[3]], [main[1], main[2] + (main[3] - main[2]) * 0.2], [main[0] + (main[1] - main[0]) * 0.2, main[3]]][side];
   const far = (u, v) => Math.hypot(u - Q[0], v - Q[1]);
   // la cubierta cede hacia el lado que ve el jugador: primero un claro sin tejas y después un agujero
-  const hole = [main[0] + (main[1] - main[0]) * (side === 2 ? 0.7 : 0.44), main[2] + (main[3] - main[2]) * (side === 2 ? 0.44 : 0.7), clamp(span * (tier === 1 ? 0.17 : 0.21), 0.2, tier === 1 ? 0.38 : 0.5)];
+  const hole = [main[0] + (main[1] - main[0]) * (side === 2 ? 0.7 : 0.44), main[2] + (main[3] - main[2]) * (side === 2 ? 0.44 : 0.7), clamp(span * (tier === 1 ? (out.mesh ? 0.27 : 0.17) : 0.21), 0.2, tier === 1 ? 0.38 : 0.5)];
   const rough = (u, v) => Math.round((hash01(Math.floor(u * 9), Math.floor(v * 9), seed + 2) * 4 + hash01(Math.floor(u * 18), Math.floor(v * 18), seed + 4) * 2.4 - 3.2) / 1.75) * 1.75;
 
   /** Hasta qué altura queda en pie lo que hay en (u, v). */
@@ -400,8 +400,8 @@ export function wreck(out, tier, o) {
       }
       if (z > 5 && topAt(u, v)) { // tejas que faltan, polvo y manchas en la cubierta
         const lost = noise(Math.floor(u * 12) * 0.55, Math.floor(v * 12) * 0.55, seed + 32);
-        const bare = lost > [1, 0.8, 0.74, 0.7, 0.7][tier];
-        const k = bare ? 0.78 : noise(u * 7, v * 7, seed + 31) * 0.26 * (tier - 0.5);
+        const bare = lost > (out.mesh ? [1, 0.69, 0.58, 0.58, 0.6] : [1, 0.8, 0.74, 0.7, 0.7])[tier];
+        const k = bare ? 0.78 : noise(u * 7, v * 7, seed + 31) * 0.26 * (out.mesh ? 0.7 + tier * 0.7 : tier - 0.5);
         const c = bare ? (Math.floor((kind === 4 ? z : (u + v) * 16) / 1.4) % 2 ? [58, 46, 42] : [104, 78, 58]) : [96, 88, 82];
         for (let q = 0; q < 3; q++) data[i + q] += (c[q] - data[i + q]) * k;
       }
@@ -416,8 +416,8 @@ export function wreck(out, tier, o) {
     else if (m === RIM) for (let q = 0; q < 3; q++) data[i + q] = Math.min(255, data[i + q] * 1.14 + 6);
     else if (m === BARE) { const c = brickAt(a, z, kind === 1, seed + 33); for (let q = 0; q < 3; q++) data[i + q] = c[q]; }
     else if (m === LIP) for (let q = 0; q < 3; q++) data[i + q] = data[i + q] * 0.55 + 118 * (kind === 1 ? 0.55 : 0.36);
-    else if (tier > 1) {
-      const k = clamp(noise(a / 5, z / 9, seed + 34) * 0.42 * (tier - 1) - 0.1, 0, 0.5); // chorretones y polvo
+    else if (tier > 1 || out.mesh) {
+      const k = clamp(noise(a / 5, z / 9, seed + 34) * (out.mesh ? 0.22 + tier * 0.32 : 0.42 * (tier - 1)) - 0.1, 0, 0.5); // chorretones y polvo
       for (let q = 0; q < 3; q++) data[i + q] += ([104, 92, 82][q] * (kind === 1 ? 1 : 0.7) - data[i + q]) * k;
     }
   }

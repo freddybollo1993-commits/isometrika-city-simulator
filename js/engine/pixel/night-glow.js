@@ -69,18 +69,20 @@ const isBeam = (data, i) => data[i + 3] > 0 && data[i] === 255 && ((data[i + 1] 
  * @returns {{w:number, h:number, margin:number, data:Uint8ClampedArray}|null} halo a densidad 1, para sumar
  */
 export function nightGlow(layers) {
+  const isLamp = (layer, n) => layer.lights && layer.lights[n] === 1; // luz propia apuntada por mesh-kit.js
   if (!layers[0]) return null;
   const { pw, ph, S } = layers[0];
   const cols = Math.ceil(pw / S / CELL);
   const rows = Math.ceil(ph / S / CELL);
   const sum = new Float32Array(cols * rows * 6); // píxeles, x, y, r, g, b
   let found = 0;
-  for (const { data } of layers) {
+  for (const layer of layers) {
+    const { data } = layer;
     for (let y = 0; y < ph; y++) {
       for (let x = 0; x < pw; x++) {
         const i = (y * pw + x) * 4;
         if (data[i + 3] < 255) { if (isBeam(data, i)) found++; continue; }
-        if (data[i] < 120 || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])) continue;
+        if (layer.lights ? !isLamp(layer, i >> 2) : data[i] < 120 || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])) continue;
         const c = (Math.floor(y / S / CELL) * cols + Math.floor(x / S / CELL)) * 6;
         sum[c]++;
         sum[c + 1] += x / S;
@@ -130,7 +132,8 @@ export function nightGlow(layers) {
     }
   }
   // lo encendido recupera su color por encima de la oscuridad
-  for (const { data } of layers) {
+  for (const layer of layers) {
+    const { data } = layer;
     for (let y = 0; y < ph; y += 1) {
       for (let x = 0; x < pw; x += 1) {
         const i = (y * pw + x) * 4;
@@ -139,7 +142,7 @@ export function nightGlow(layers) {
           if (isBeam(data, i)) for (let k = 0; k < 3; k++) light[o + k] += (data[i + k] / 255) * (data[i + 3] / 255) * (0.8 / area);
           continue;
         }
-        if (data[i] < 120 || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])) continue;
+        if (layer.lights ? !isLamp(layer, i >> 2) : data[i] < 120 || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])) continue;
         for (let k = 0; k < 3; k++) light[o + k] += (data[i + k] / 255) * (0.5 / area);
       }
     }
@@ -169,7 +172,7 @@ export function nightGlow(layers) {
  * ventanas y escaparates a pie de calle. Lista de [x, y, potencia, alcance en casillas, r, g, b] desde el vértice.
  */
 function groundLights(body, layers) {
-  const { ox, oy, S, pw, ph, data, dep } = body;
+  const { ox, oy, S, pw, ph, data, dep, lights } = body;
   const out = [];
   for (const { lamps } of layers) for (const [x, y, drop] of lamps || []) out.push([x - ox, y + drop - oy, 0.95, 2.4, 255, 214, 140]);
   if (!dep) return out;
@@ -177,7 +180,7 @@ function groundLights(body, layers) {
   for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
     const n = y * pw + x;
     const i = n * 4;
-    if (data[i + 3] < 255 || data[i] < 120 || !(dep[n] > 0) || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])) continue;
+    if (data[i + 3] < 255 || !(dep[n] > 0) || (lights ? !lights[n] : data[i] < 120 || !LIT.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]))) continue;
     const gy = oy + dep[n] * 8;
     const z = gy - y / S;
     if (z < 0 || z > 13) continue; // los pisos altos no llegan a la acera

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderLogistics } from '../js/engine/pixel/logistics-art.js';
+import { renderLogistics } from '../js/engine/pixel/depot-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG, DESIGNS } from '../js/game/config.js';

@@ -19,6 +19,8 @@ import { contentBox } from './fine-kit.js';
 import { asLight } from '../atlas.js';
 import { nearMap } from './life-kit.js';
 import { paintIsland } from './title-art.js';
+import { BakeStore, pack } from './bake-store.js';
+import { ART_BUILD } from '../../version.js';
 
 const layer = (pc) => ({ w: pc.pw, h: pc.ph, buf: pc.data.buffer });
 /**
@@ -50,13 +52,13 @@ const sendFigure = (msg) => self.postMessage(msg, [msg.px, msg.big, msg.fit, ...
 /** Para el motor GPU, el halo llega ya como luz que se suma (atlas.js). */
 const light = (glow, gpu) => { if (glow && gpu) { glow.data = asLight(glow.data); glow.ready = true; } return glow; };
 
-self.onmessage = (e) => {
-  const { id, kind, params } = e.data;
+/** Dibuja un encargo. `send(mensaje, búferes)` entrega el resultado. */
+function bake({ id, kind, params, trim }, send) {
   try {
     if (kind === 'terrain') {
       // suelo de todo el mapa (terrain-baker.js)
       const t = paintMap(params.d, params.look);
-      self.postMessage({ id, terrain: t }, [t, ...t.around].map((i) => i.data.buffer));
+      send({ id, terrain: t }, [t, ...t.around].map((i) => i.data.buffer));
       return;
     }
     if (kind === 'figure') {
@@ -81,51 +83,97 @@ self.onmessage = (e) => {
     if (kind === 'grass') {
       const { d, look, cx, cy, S } = params; // trozo de césped de cerca (terrain-hd.js); null si no hay nada que pintar
       const g = paintGrassChunk(d, look, cx, cy, S);
-      self.postMessage({ id, grass: g && { w: g.w, h: g.h, data: g.data } }, g ? [g.data.buffer] : []);
+      send({ id, grass: g && { w: g.w, h: g.h, data: g.data } }, g ? [g.data.buffer] : []);
       return;
     }
     if (kind === 'island') {
       const t = paintIsland(params); // suelo de la portada (title-scene.js)
-      self.postMessage({ id, island: { w: t.w, h: t.h, originX: t.originX, originY: t.originY, buf: t.data.buffer } }, [t.data.buffer]);
+      send({ id, island: { w: t.w, h: t.h, originX: t.originX, originY: t.originY, buf: t.data.buffer } }, [t.data.buffer]);
       return;
     }
     if (kind === 'vehicle') {
       const v = renderVehicle(params);
       const agent = layer(new v.canvas.constructor(v.W, v.H, v.ox, v.oy, v.S)); // copia: el original se queda en la caché
       new Uint8ClampedArray(agent.buf).set(v.canvas.data);
-      const glow = light(params.night ? nightGlow([v.canvas]) : null, e.data.trim); // faros
-      self.postMessage({ id, agent, glow, ox: v.ox, oy: v.oy, S: v.S }, glow ? [agent.buf, glow.data.buffer] : [agent.buf]);
+      const glow = light(params.night ? nightGlow([v.canvas]) : null, trim); // faros
+      send({ id, agent, glow, ox: v.ox, oy: v.oy, S: v.S }, glow ? [agent.buf, glow.data.buffer] : [agent.buf]);
       return;
     }
     if (kind === 'creature') {
       const c = renderCreature(params);
       const agent = layer(c.canvas);
-      light(c.glow, e.data.trim);
-      self.postMessage({ id, agent, glow: c.glow, ox: c.ox, oy: c.oy, S: c.S }, c.glow ? [agent.buf, c.glow.data.buffer] : [agent.buf]);
+      light(c.glow, trim);
+      send({ id, agent, glow: c.glow, ox: c.ox, oy: c.oy, S: c.S }, c.glow ? [agent.buf, c.glow.data.buffer] : [agent.buf]);
       return;
     }
     const out = renderPixelJob({ kind, params }); // el mismo camino que el hilo principal: luz, daños y vecinos
     if (params.asGhost) { // vista previa de lo que se va a construir: una sola imagen con suelo y volumen
       const ghost = tight(out.comp);
-      self.postMessage({ id, ghost, ox: out.ox, oy: out.oy, S: out.S }, [ghost.buf]);
+      send({ id, ghost, ox: out.ox, oy: out.oy, S: out.S }, [ghost.buf]);
       return;
     }
-    const crop = (out.S >= 8 || e.data.trim) && kind !== 'wildtree' ? tight : layer; // los árboles se mecen sobre su lienzo entero
+    const crop = (out.S >= 8 || trim) && kind !== 'wildtree' ? tight : layer; // los árboles se mecen sobre su lienzo entero
     const body = crop(out.body);
     const ground = crop(out.ground);
-    const comp = (out.S < 8 && !e.data.trim) || params.comp ? layer(out.comp) : null; // el motor GPU la compone si hace falta
+    const comp = (out.S < 8 && !trim) || params.comp ? layer(out.comp) : null; // el motor GPU la compone si hace falta
     const { life } = out; // vecinos vivos del edificio (life-kit.js)
     const moved = [body.buf, ground.buf];
     if (comp) moved.push(comp.buf);
-    const glow = light(out.glow || null, e.data.trim); // halo de las luces (night-glow.js)
+    const glow = light(out.glow || null, trim); // halo de las luces (night-glow.js)
     if (glow) moved.push(glow.data.buffer);
     if (life) moved.push(life.nav.buffer);
     if (life && life.dep) {
       life.near = nearMap(life);
       moved.push(life.dep.buffer, life.near.buffer);
     }
-    self.postMessage({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints, life, glow }, moved);
+    send({ id, body, ground, comp, ox: out.ox, oy: out.oy, S: out.S, emitters: out.emitters, glints: out.glints, life, glow }, moved);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message ? err.message : err) });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Turnos: primero se entrega lo que ya está guardado de otra vez (bake-store.js) y luego se dibuja lo que falta
+// ---------------------------------------------------------------------------
+
+/** Lo que se guarda: lo de la ciudad. Las personas salen en un instante, y las criaturas y las vistas previas apenas se repiten. */
+const KEPT = (kind, params) => !['figure', 'walker', 'lit', 'creature'].includes(kind) && !params.asGhost;
+// en el ordenador del programador los dibujos cambian sin cambiar de versión: allí solo se guardan al probarlo
+const LOCAL = ART_BUILD === 'sin-sellar' || (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(self.location.hostname) && !ART_BUILD.startsWith('prueba'));
+const store = LOCAL ? null : new BakeStore(ART_BUILD);
+
+const todo = [];
+let looking = 0;
+let turn = false;
+const next = new MessageChannel(); // cede el paso entre dibujo y dibujo, para que entren los encargos nuevos
+next.port1.onmessage = () => {
+  turn = false;
+  if (looking || !todo.length) return;
+  const { job, key } = todo.shift();
+  bake(job, (msg, moved) => {
+    const copy = key && !store.off ? pack({ ...msg, id: 0 }) : null; // antes de entregar los búferes
+    self.postMessage(msg, moved);
+    if (copy) store.put(key, copy);
+  });
+  go();
+};
+function go() {
+  if (turn || looking || !todo.length) return;
+  turn = true;
+  next.port2.postMessage(0);
+}
+
+self.onmessage = async (e) => {
+  const job = e.data;
+  let key = null;
+  if (store && !store.off && KEPT(job.kind, job.params)) {
+    looking++;
+    try {
+      key = store.key(job.kind, job.params, job.trim);
+      const hit = await store.get(key);
+      if (hit) { self.postMessage({ ...hit.msg, id: job.id }, hit.moved); return; }
+    } catch { key = null; } finally { looking--; go(); }
+  }
+  todo.push({ job, key });
+  go();
 };

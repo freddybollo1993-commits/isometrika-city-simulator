@@ -45,7 +45,7 @@ export const MODELS = {
   sport: { HL: 7, HW: 3, belt: 3.25, r: 1.5, prof: [[-1, 3.3], [-0.92, 3.7], [-0.58, 4], [-0.24, 5.05], [0.02, 5], [0.42, 3.45], [0.84, 2.75], [1, 1.9]], posts: [-0.24], doors: [-0.24, 0.26], spoiler: true, stripe: true },
   classic: { HL: 6.8, HW: 2.85, belt: 4, r: 1.5, prof: [[-1, 2.4], [-0.86, 3.8], [-0.56, 4.3], [-0.4, 5.7], [-0.14, 6.25], [0.1, 6.1], [0.32, 4.4], [0.82, 4.1], [1, 3]], posts: [-0.12], doors: [-0.12, 0.28], chrome: true, roof: '#f6efdf', whitewall: true, round: true },
   wagon: { HL: 7, HW: 2.85, belt: 3.8, r: 1.4, prof: [[-1, 3.4], [-0.96, 4.1], [-0.84, 5.8], [-0.6, 6.05], [0.12, 6], [0.46, 4], [0.86, 3.5], [1, 2.8]], posts: [-0.5, -0.13], doors: [-0.42, -0.13, 0.24], rails: true, luggage: true },
-  van: { HL: 7.1, HW: 3, belt: 4.9, r: 1.5, prof: [[-1, 7.6], [-0.97, 8.4], [0.36, 8.5], [0.5, 8], [0.74, 5.1], [0.93, 4.5], [1, 3.2]], posts: [], doors: [-0.3, 0.24, 0.6], cargo: 0.26, clad: true },
+  van: { HL: 8, HW: 3, belt: 4.9, r: 1.5, prof: [[-1, 7.6], [-0.97, 8.4], [0.36, 8.5], [0.5, 8], [0.74, 5.1], [0.93, 4.5], [1, 3.2]], posts: [], doors: [-0.3, 0.24, 0.6], cargo: 0.26, clad: true },
   pickup: { HL: 7.1, HW: 2.95, belt: 4.3, r: 1.65, prof: [[-1, 4], [-0.08, 4], [-0.06, 5.9], [0.06, 6.7], [0.24, 6.6], [0.5, 4.5], [0.9, 4.1], [1, 3.2]], posts: [], doors: [-0.06, 0.32], bed: true, clad: true },
 };
 MODELS.taxi = { ...MODELS.sedan, sign: true };
@@ -69,6 +69,9 @@ MODELS.mixer = { machine: 'mixer', span: [-8.6, 8.8, 3], HL: 9.4, HW: 3.4, wheel
 MODELS.logtruck = { machine: 'logs', HL: 9, HW: 3.4, wheels: [], r: 1, top: 7 };
 MODELS.excavator = { machine: 'excavator', span: [-5.2, 4, 3.8], HL: 15, HW: 4.6, wheels: [], r: 1, top: 7 };
 MODELS.apc = { machine: 'apc', HL: 7.8, HW: 3.5, wheels: [], r: 1, top: 9 };
+// Dos ruedas: la moto sale en tres modelos y la bici en dos, según el color; el conductor va aparte
+MODELS.moto = { machine: 'moto', variants: 3, fine: true, span: [-3.3, 3.5, 0.7], HL: 4.2, HW: 1.7, wheels: [], r: 1, top: 6 };
+MODELS.bike = { machine: 'bike', variants: 2, fine: true, span: [-3.2, 3.2, 0.4], HL: 4, HW: 1.5, wheels: [], r: 1, top: 6 };
 MODELS.heli = { machine: 'heli', HL: 12.6, HW: 3.4, wheels: [], r: 1, top: 9 };
 
 const smax = (a, b, k) => { const h = Math.max(0, k - Math.abs(a - b)); return Math.max(a, b) + (h * h) / (4 * k); };
@@ -125,7 +128,78 @@ function machineSolids(m, o) {
     gravel: ['#a8adb4', (A, C, Z, n, h) => (h.grain < 0.25 ? -0.9 : h.grain > 0.8 ? 0.8 : 0)],
     sand: ['#dcbd7e', (A, C, Z, n, h) => (h.grain < 0.2 ? -0.5 : 0)],
   };
-  if (m.machine === 'tractor') {
+  /** Rueda fina: neumático, llanta y radios entre los que se ve el suelo. */
+  const spoked = (a, r, w, rim, spokes) => {
+    add('#1d2026', (A, C, Z) => hypot(hypot(A - a, Z - r) - r + w, C) - w, (A, C, Z) => (hypot(A - a, Z - r) < r - w * 1.45 ? hex(rim) : null), 0);
+    add('#aab4c0', (A, C, Z) => Math.max(hypot(A - a, Z - r) - r * 0.16, Math.abs(C) - w * 1.3), null, 1);
+    for (let i = 0; i < spokes; i++) { const t = (i / spokes) * Math.PI + 0.3; const [x, y] = [Math.cos(t) * (r - w), Math.sin(t) * (r - w)]; add('#c9d2dd', tube([a - x, 0, r - y], [a + x, 0, r + y], spokes > 3 ? 0.055 : 0.12), null, 0); }
+  };
+  /** Conductor: cadera, hombros, manos y pies; casco con visera en la moto. */
+  const rider = ({ hip, neck, hand, feet, knee, visor, pack }) => {
+    for (const c of [-1, 1]) {
+      const f = feet[c < 0 ? 0 : 1];
+      const k = knee[c < 0 ? 0 : 1];
+      add('trousers', tube([hip[0], c * 0.32, hip[1]], [k[0], c * 0.62, k[1]], 0.36), null, 0);
+      add('trousers', tube([k[0], c * 0.62, k[1]], [f[0], c * 0.6, f[1]], 0.27), null, 0);
+      add('#23262d', tube([f[0] - 0.15, c * 0.62, f[1] - 0.1], [f[0] + 0.5, c * 0.64, f[1] - 0.16], 0.25), null, 0);
+      const e = [(neck[0] + hand[0]) / 2 - 0.1, (neck[1] + hand[1]) / 2 - 0.5];
+      add('coat', tube([neck[0] - 0.1, c * 0.6, neck[1] - 0.35], [e[0], c * 0.95, e[1]], 0.28), null, 0);
+      add('coat', tube([e[0], c * 0.95, e[1]], [hand[0], c * hand[2], hand[1]], 0.23), null, 0);
+      add(visor ? '#23262d' : 'skin', (A, C, Z) => hypot(A - hand[0], C - c * hand[2], Z - hand[1]) - 0.28, null, 0);
+    }
+    add('coat', (A, C, Z) => { const p = tube([hip[0], 0, hip[1] + 0.25], [neck[0], 0, neck[1] - 0.45], 0.62); return p(A, C * 0.78, Z) * 0.85; }, (A, C, Z, n) => (Math.abs(C) < 0.1 && n[0] > 0.4 ? -1 : Math.abs((Z - hip[1]) / (neck[1] - hip[1]) - 0.55) < 0.07 && visor ? hex('#e8edf2') : null), 0.3);
+    add('skin', tube([neck[0], 0, neck[1] - 0.4], [neck[0] + 0.15, 0, neck[1] + 0.4], 0.27), null, 0);
+    const [ha, hz] = [neck[0] + 0.28, neck[1] + 0.85];
+    add(visor ? 'helmet' : 'skin', (A, C, Z) => hypot((A - ha) / 1.08, C, Z - hz) - 0.8, visor
+      ? (A, C, Z, n, h) => (A - ha > 0.32 && Math.abs(Z - hz - 0.02) < 0.34 ? (h.night ? hex('#22304a') : Z - hz > 0.14 ? hex('#9ccbec') : hex('#20304a')) : Math.abs(C) < 0.16 ? hex('#f4f6f8') : null)
+      : (A, C, Z, n) => (A - ha > 0.45 && Math.abs(Math.abs(C) - 0.3) < 0.13 && Math.abs(Z - hz) < 0.14 ? hex('#2a1c18') : A - ha < -0.1 && Z < hz + 0.3 ? hex('#4a2f20') : null), visor ? 1 : 0);
+    if (!visor) add('helmet', (A, C, Z) => Math.max(hypot((A - ha + 0.05) / 1.22, C, Z - hz - 0.12) - 0.86, hz + 0.2 - Z), (A, C) => (((C + 9.18) % 0.46) < 0.16 ? -1.7 : null), 0.9);
+    if (pack) add(pack, (A, C, Z) => { const t = (Z - hip[1]) / (neck[1] - hip[1]); return roundBox(A - (neck[0] - hip[0]) * t, C, Z, hip[0] - 1.25, hip[0] - 0.55, 0.6, hip[1] + 0.9, neck[1] - 0.25, 0.3); }, (A, C, Z) => (Math.abs(Z - hip[1] - 1.55) < 0.07 ? -1.4 : null), 0);
+  };
+  if (m.machine === 'moto') {
+    const v = o.variant || 0;
+    if (v === 1) { // escúter con baúl de reparto
+      for (const a of [-2.1, 2.2]) { spoked(a, 1.05, 0.36, '#c9d2dd', 3); add('#8f99a6', (A, C, Z) => Math.max(hypot(A - a, Z - 1.05) - 0.68, Math.abs(C) - 0.1)); }
+      add('paint', (A, C, Z) => roundBox(A, C, Z, -2.9, -0.4, 0.72 - Math.max(0, A + 1) * 0.1, 1.5, 3.1, 0.6), (A, C, Z, n) => (A < -2.55 && Z > 2 && Z < 2.6 ? hex('#e02b2b') : Math.abs(n[1]) > 0.6 && Math.abs(Z - 2.1) < 0.08 ? CHROME[3] : null));
+      slab('#31363f', -1, 1.6, 0.66, 0.9, 1.3, 0.15);
+      add('paint', (A, C, Z) => roundBox(A - (4.2 - Z) * 0.16, C, Z, 1.2, 1.75, 0.95, 1, 4.3, 0.35), (A, C, Z, n) => (n[0] > 0.4 && Math.abs(C) < 0.16 && Z > 1.6 && Z < 2.6 ? hex('#1f2430') : null));
+      add('paint', (A, C, Z) => Math.max(hypot(A - 2.2, Z - 1.05) - 1.38, 1.25 - Z, Math.abs(C) - 0.45));
+      slab('#23262d', -2.5, -0.5, 0.6, 3.1, 3.5, 0.3);
+      add('#cfd6df', tube([1.5, 0, 4.2], [1.2, 0, 4.9], 0.16)); add('#23262d', tube([1.1, -1.1, 4.95], [1.1, 1.1, 4.95], 0.13), null, 0);
+      lamp(1.75, 0, 4.1);
+      add('#8fc7e8', (A, C, Z) => roundBox(A + (Z - 5) * 0.35, C, Z, 1.55, 1.68, 0.7, 4.5, 6, 0.15), (A, C, Z) => (Math.abs(C) > 0.58 ? hex('#e6f4fb') : null));
+      add('#e8edf2', (A, C, Z) => roundBox(A, C, Z, -3.5, -1.95, 0.95, 3.4, 5.1, 0.25), (A, C, Z, n) => (Math.abs(Z - 4.65) < 0.07 ? -1.6 : Math.abs(n[1]) > 0.6 && hypot(A + 2.7, Z - 4.05) < 0.36 ? hex('#e0392b') : null));
+      rider({ hip: [-1, 3.55], neck: [-0.65, 6], hand: [0.95, 4.95, 0.9], feet: [[0.9, 1.5], [0.9, 1.5]], knee: [[0.85, 3.15], [0.85, 3.15]], visor: true });
+    } else {
+      const sport = v === 2;
+      for (const a of [-2.15, 2.35]) { spoked(a, 1.3, 0.34, sport ? '#3b424d' : '#c9d2dd', 3); add('#8f99a6', (A, C, Z) => Math.max(Math.abs(hypot(A - a, Z - 1.3) - 0.5) - 0.12, Math.abs(C) - 0.2)); }
+      for (const c of [-0.32, 0.32]) add('#d9c27a', tube([2.35, c, 1.3], [1.45, c, 4.1], 0.13));
+      add('#8f99a6', (A, C, Z) => roundBox(A, C, Z, -0.7, 1, 0.55, 1, 2.5, 0.25), (A, C, Z) => (((Z * 4) % 1) < 0.42 ? -1.5 : 0.3)); // motor con aletas
+      add('#2a2f38', tube([-2.15, 0.3, 1.3], [-0.3, 0.3, 1.8], 0.2), null, 0);
+      add('#cfd6df', tube([0.7, 0.55, 1.15], [-0.9, 0.62, 0.95], 0.17)); add('#aeb8c4', tube([-0.9, 0.66, 1], [-2.9, 0.72, 1.7], 0.28), (A) => (A < -2.75 ? hex('#1b1f26') : null));
+      add('paint', (A, C, Z) => (hypot((A - 0.55 - (Z - 3.1) * 0.3) / 1.2, C / 0.66, (Z - 3.1) / 0.72) - 1) * 0.6, (A, C, Z, n) => (Math.abs(n[1]) > 0.55 && Math.abs(Z - 3.1 - (A - 0.5) * 0.15) < 0.1 ? hex('#f4f6f8') : null), 1);
+      add('#23262d', (A, C, Z) => roundBox(A, C, Z - Math.max(0, -1.3 - A) * 0.45, -2.2, -0.35, 0.48, 2.75, 3.2, 0.25), null, 0);
+      add('paint', tube([-1.4, 0, 3], [-2.8, 0, 3.85], 0.34)); add('#ff4038', (A, C, Z) => hypot(A + 3.1, C, Z - 3.95) - 0.25, (A, C, Z, n, h) => (h.lights ? hex('#ff6a60') : null));
+      add('paint', (A, C, Z) => Math.max(Math.abs(hypot(A - 2.35, Z - 1.3) - 1.5) - 0.09, Math.abs(C) - 0.3, 1.9 - Z - (A - 2.35) * 0.4));
+      add('#23262d', tube([1.2, -1.05, 4.35], [1.45, 1.05, 4.35], 0.13), null, 0); for (const c of [-1, 1]) add('#aeb8c4', (A, C, Z) => hypot(A - 1.6, (C - c * 1.15) * 0.8, Z - 4.85) - 0.22);
+      if (sport) { add('paint', (A, C, Z) => smax(hypot((A - 1.9) / 1.35, C / 0.62, (Z - 3.45) / 0.85) * 0.8 - 0.8, 0, 0.01) * 0.7, (A, C, Z, n) => (n[0] > 0.3 && Z > 3.7 ? hex('#20304a') : null)); add('paint', (A, C, Z) => roundBox(A, C, Z - A * 0.25, 0.1, 1.7, 0.62, 1.1, 2.9, 0.3), (A, C, Z, n) => (Math.abs(n[1]) > 0.6 && Math.abs(Z - 2.2 - A * 0.5) < 0.16 ? hex('#f4f6f8') : null)); } else add('#dfe5ec', (A, C, Z) => hypot(A - 1.75, C, Z - 3.75) - 0.44, (A, C, Z, n, h) => (A > 1.95 ? (h.lights ? hex('#fffbe0') : hex('#ffffff')) : null));
+      rider(sport ? { hip: [-1.2, 3.55], neck: [0.35, 5.5], hand: [1.3, 4.4, 0.85], feet: [[-0.9, 1.65], [-0.9, 1.65]], knee: [[0.45, 2.95], [0.45, 2.95]], visor: true } : { hip: [-1, 3.55], neck: [-0.35, 5.95], hand: [1.3, 4.45, 0.9], feet: [[0.1, 1.45], [0.1, 1.45]], knee: [[0.65, 2.95], [0.65, 2.95]], visor: true, pack: '#3b4250' });
+    }
+  } else if (m.machine === 'bike') {
+    const v = o.variant || 0;
+    for (const a of [-1.95, 1.95]) spoked(a, 1.35, 0.14, '#9aa5b4', 5);
+    const t = (p, q, r = 0.13, tone = 'paint') => add(tone, tube([p[0], p[2] || 0, p[1]], [q[0], q[2] || 0, q[1]], r));
+    const [bb, seat, head, rear, fork] = [[-0.25, 1.15], [-0.8, 3.1], [1.25, 3.05], [-1.95, 1.35], [1.95, 1.35]];
+    t(bb, seat); t(bb, [1.35, 2.7]); t([-0.72, 2.85], head); t(bb, rear, 0.09); t([-0.72, 2.85], rear, 0.08); t([1.2, 3.35], fork, 0.1, '#c9d2dd');
+    add('#aab4c0', (A, C, Z) => Math.max(Math.abs(hypot(A - bb[0], Z - bb[1]) - 0.36) - 0.07, Math.abs(C - 0.15) - 0.06));
+    t([-0.25, 1.15, 0.2], [0.3, 0.75, 0.3], 0.07, '#4b5563'); t([-0.25, 1.15, -0.2], [-0.8, 1.55, -0.3], 0.07, '#4b5563');
+    add('#23262d', (A, C, Z) => (hypot((A + 0.95) / 0.62, C / (0.34 - Math.max(0, A + 0.9) * 0.2), (Z - 3.35) / 0.16) - 1) * 0.15, null, 0);
+    t([1.2, 3.35], [1.1, 3.95], 0.09, '#c9d2dd'); add('#23262d', tube([1.15, -0.85, 4], [1.15, 0.85, 4], 0.1), null, 0);
+    for (const a of [-1.95, 1.95]) add('paint', (A, C, Z) => Math.max(Math.abs(hypot(A - a, Z - 1.35) - 1.52) - 0.06, Math.abs(C) - 0.17, 1.7 - Z + (a < 0 ? 0 : 0.2)));
+    add('#ff4038', (A, C, Z) => hypot(A + 2.35, C, Z - 3) - 0.17, (A, C, Z, n, h) => (h.lights ? hex('#ff6a60') : null)); lamp(1.6, 0, 3.55);
+    if (v === 1) { add('#b98a52', (A, C, Z) => smax(roundBox(A, C, Z, 1.55, 2.75, 0.62, 3, 4.05, 0.15), -Math.max(1.72 - A, A - 2.58, Math.abs(C) - 0.46, 3.3 - Z), 0.05), (A, C, Z) => ((Math.floor(A * 4 + C * 4) + Math.floor(Z * 4)) % 2 ? -0.9 : 0.3), 0); for (const [a, c, col] of [[1.95, -0.2, '#e5533d'], [2.3, 0.2, '#6fae4a']]) add(col, (A, C, Z) => hypot(A - a, C - c, Z - 4) - 0.28, null, 0); }
+    rider({ hip: [-0.85, 3.6], neck: [0.05, 5.7], hand: [1.05, 4.1, 0.75], feet: [[-0.8, 1.7], [0.2, 0.95]], knee: [[0.5, 3.1], [0.5, 2.55]], visor: false, pack: v === 1 ? null : '#d9a441' });
+  } else if (m.machine === 'tractor') {
     wheels(-2.6, 2.7, 2.7, 1.5);
     wheels(3.9, 2.4, 1.6, 1.1);
     slab('#3b4250', -4, 5, 1.2, 1.6, 3, 0.2);
@@ -342,6 +416,12 @@ function solidsOf(m, o) {
   return { list, wheels };
 }
 
+/** Ropa de quien va en moto o en bici, distinta según el color del vehículo. */
+const riderWear = (k) => {
+  const of = (list, d) => toneRamp(hex(list[Math.floor(k / d) % list.length]));
+  return { coat: of(['#2f6fb5', '#e07a2f', '#3a9a68', '#c8402f', '#7c5cc4', '#3b4252'], 7), trousers: of(['#39465e', '#5b4a3c', '#2b3240', '#6b7280'], 11), helmet: of(['#e5b52f', '#d9402f', '#eef2f6', '#2f8f86', '#23283a'], 13), skin: of(['#e3b08a', '#c68a62', '#8d5a3b'], 5) };
+};
+
 /** Pinta el punto (A, C, Z) de normal n: devuelve el color ya sombreado. */
 function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
   const { m, paint, roofPaint, night, snow, wheels } = ctx;
@@ -367,6 +447,12 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (d > 0.95 && d < 1.2) return GLASS_SKY;
     return k > 0.66 ? GLASS_SKY : k > 0.3 ? mix(GLASS_MID, GLASS_SKY, 0.35) : k > 0.1 ? GLASS_MID : GLASS_LOW;
   };
+  /** Interior que se ve por la ventanilla o el parabrisas: volante, asientos y conductor. */
+  const seated = (x, z) => {
+    const q = hypot(x, (z - 1.15) * 0.95);
+    if (q < 0.5) return z > 1.25 || x < -0.28 ? hex(['#2b1d17', '#7a4f2a', '#3d3a40', '#b98a4e'][(ctx.hue >> 2) % 4]) : hex(['#e3b08a', '#c68a62', '#8d5a3b'][ctx.hue % 3]);
+    return z < 0.62 && Math.abs(x) < 0.78 ? hex(['#c8553d', '#3f6f9f', '#5f8f5a', '#e0c48a', '#7f5f9f'][(ctx.hue >> 1) % 5]) : null;
+  };
   const headlight = () => (ctx.lights ? hex('#fffbe0') : spec > 0.6 || Z > 3.1 ? hex('#ffffff') : hex('#dcecf8'));
   const tail = () => (ctx.lights ? hex('#ff5f57') : hex('#c81e1e'));
 
@@ -376,7 +462,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     const own = solid.look ? solid.look(A, C, Z, n, h) : null;
     if (Array.isArray(own)) return own;
     if (snowy && Z > 4) return SNOW[Math.round(2 + lit)];
-    return metal(solid.tone === 'paint' ? paint : toneRamp(hex(solid.tone)), solid.gloss, own || 0);
+    return metal(solid.tone === 'paint' ? paint : ctx.wear[solid.tone] || toneRamp(hex(solid.tone)), solid.gloss, own || 0);
   }
   if (id === 'wheel') {
     if (!side) return Z > r * 1.5 ? TIRE_LIT : TIRE;
@@ -386,7 +472,11 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (d > r * 0.8) return Z > r && lit > 0.3 ? TIRE_LIT : TIRE;
     if (m.whitewall && d > r * 0.6) return hex('#eef0ee');
     if (d < r * 0.2) return shade(RIM, 0.7);
-    return Math.cos(ang * 5) > -0.1 ? (lit > 0.3 ? RIM : shade(RIM, 0.8)) : hex('#4b5563');
+    if (d > r * 0.7) return Z > r ? shade(RIM, 1.08) : shade(RIM, 0.62); // aro de la llanta
+    // radios según el modelo, con el disco de freno detrás
+    const k = Math.cos(ang * (m.HL > 9 ? 8 : m.stripe ? 10 : 5) + (m.clad ? 0.6 : 0));
+    if (m.HL > 9) return k > 0.72 && d > r * 0.44 ? hex('#3b424d') : d < r * 0.4 ? shade(RIM, 0.82) : RIM;
+    return k > 0.1 ? (Z > r - 0.1 ? RIM : shade(RIM, 0.78)) : d > r * 0.32 && d < r * 0.55 ? hex('#77818f') : hex('#2b313b');
   }
   if (id === 'chassis') return metal(PLASTIC, 0);
   if (id === 'rail') return metal(CHROME);
@@ -398,8 +488,17 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
   if (id === 'ladder') return snowy ? SNOW[3] : (Math.abs(C) > 0.85 || ((A % 1.1) + 1.1) % 1.1 < 0.35) ? metal(CHROME, 0) : hex('#475569');
   if (id === 'unit') return snowy ? SNOW[3] : side && ((A % 0.6) + 0.6) % 0.6 < 0.25 ? hex('#64748b') : metal(toneRamp(hex('#dbe2ea')), 0);
 
+  const box0 = toneRamp(hex('#eef2f6'));
   if (id === 'cargo' || id === 'hopper') {
     if (snowy) return SNOW[Math.round(2 + lit)];
+    if (!m.open && !m.tank && !m.garbage) { // pilotos de gálibo, perfiles y bandas reflectantes
+      if (side && Z > 2.55 && Z < 2.95) return Math.floor((A + 40) / 0.9) % 2 ? hex('#e02b2b') : hex('#fbf3d0');
+      if (side && Z > 10.5 && Z < 10.95 && ((A + 40.3) % 2.9) < 0.42) return ctx.lights ? hex('#ffc14d') : hex('#f29b2e');
+      if (side && (A < -HL + 0.42 || A > 0.36 * HL - 0.42)) return metal(CHROME, 0.4, -0.3);
+      if (up && (Math.abs(C) > HW - 0.42 || A < -HL + 0.45 || A > 0.36 * HL - 0.45)) return metal(CHROME, 0.3, -0.2);
+      if (up) { const e = ((A + 40) % 1.5) / 1.5; return metal(toneRamp(hex('#e9edf1')), 0, e < 0.1 ? -1.1 : e < 0.18 ? 0.2 : hash01(Math.floor(A * 2.2), Math.floor(C * 1.4), 8) > 0.86 ? -0.5 : 0); }
+      if (side) { const d = hypot(A - 2, Z - 6.7); if (d < 1.15) return d > 0.85 ? metal(paint) : Math.abs(A - 2) < 0.14 || Math.abs(Z - 6.95) < 0.12 ? metal(box0) : d < 0.66 ? metal(paint, 0, 0.6) : metal(box0); }
+    }
     if (m.open) {
       const inside = Math.abs(C) < HW - 0.2 && A > -HL + 0.2 && A < 0.36 * HL - 0.2;
       if (inside && m.load && Z < 5.9) return metal(toneRamp(hex(m.load)), 0, hash01(px, py, 5) < 0.25 ? -0.8 : 0.2);
@@ -487,12 +586,19 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
       }
       if (m.nose) return Math.abs(Z - 3.4) < 0.18 || Math.abs(Z - 4.3) < 0.14 ? hex('#1f2430') : Z < 1.6 ? metal(PLASTIC) : metal(paint);
       if (Math.abs(Z - 4.4) < 0.2) return hex('#facc15');
-      return Z < 1.5 ? metal(PLASTIC) : Z < 4.4 ? metal(paint) : metal(white);
+      if (Z < 1.5) return metal(PLASTIC);
+      if (Z < 4.4) { // faldón: registros, pilotos laterales y cartel
+        if (A < -1.6 && A > -5.6 && Z > 2 && Z < 4) return Math.abs(Z - 3) > 0.86 || A > -1.75 || A < -5.45 ? hex('#e8edf2') : A < -4.4 ? hex('#ffd23f') : Math.abs(Z - 3.25) < 0.2 && ((A + 40) % 0.7) < 0.48 ? hex('#ffffff') : Math.abs(Z - 2.6) < 0.13 && A < -2.4 ? hex('#ffe3a3') : hex('#e5533d');
+        if (Math.abs(Z - 1.9) < 0.16 && ((A + 40) % 3) < 0.4) return hex('#f29b2e');
+        return metal(paint, 1, ((A + 40) % 2.35) < 0.13 && Z < 3.9 ? -1 : 0);
+      }
+      if (Z > z1 + 0.25 && Z < m.top - 0.55 && t > 0.24 && t < 0.42) return ((A * 3 + 30) % 2) < 1.3 ? hex('#ffb020') : hex('#1c1f26'); // letrero del costado
+      return metal(white);
     }
     if (ends) {
       if (front) {
         if (!m.fire && !m.nose && Z > m.top - 1.45 && Z < m.top - 0.5 && Math.abs(C) < HW - 0.9) return ((C * 3 + 30) % 2 < 1.3 ? (night ? hex('#ffd23f') : hex('#ffb020')) : hex('#1c1f26')); // letrero de destino
-        if (Z > (m.nose ? 5.3 : 4.2) && Z < m.top - 1.7 && Math.abs(C) < HW - 0.45) return Math.abs(C) < 0.1 ? hex('#1f2733') : glass((Z - 4.2) / (m.top - 5.9), C);
+        if (Z > (m.nose ? 5.3 : 4.2) && Z < m.top - 1.7 && Math.abs(C) < HW - 0.45) return Math.abs(C) < 0.1 ? hex('#1f2733') : night && !m.fire ? mix(glass((Z - 4.2) / (m.top - 5.9), C), hex('#ffdf8a'), 0.3) : glass((Z - 4.2) / (m.top - 5.9), C);
         if (Z > 2 && Z < 3.1 && Math.abs(C) > HW - 1.2) return headlight();
         if (m.fire && Z > 2.9 && Z < 3.9 && Math.abs(C) < 1.7) return metal(CHROME, 0, Math.round(Z * 3) % 2 ? -1.4 : 0);
         return Z < 1.7 ? metal(PLASTIC) : metal(m.fire || m.nose || Z < 4.2 ? paint : white);
@@ -502,7 +608,16 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
       if (m.fire && Z < 3.6) return (((C + Z) % 1.6) + 1.6) % 1.6 < 0.8 ? hex('#fef08a') : metal(paint, 0);
       return Z < 1.7 ? metal(PLASTIC) : metal(m.fire || m.nose || Z < 4.4 ? paint : white);
     }
-    return metal(m.fire || m.nose ? (m.nose ? white : paint) : white, 0.8, ((A % 3.2) + 3.2) % 3.2 < 0.2 ? -0.5 : 0);
+    if (!m.fire) { // techo: juntas, canalones y trampillas
+      const e = ((A + 40) % 3.2) / 3.2;
+      const cap = m.nose ? white : toneRamp(hex('#e6ebf0'));
+      if (Math.abs(Math.abs(C) - HW + 0.7) < 0.12) return metal(cap, 0, -1.2);
+      if (e < 0.05) return metal(cap, 0, -1);
+      if (e < 0.09) return metal(cap, 0, 0.2);
+      for (const a of m.nose ? [-0.66, 0.02] : [-0.84, 0.72]) { const [x, y] = [Math.abs(A - a * HL), Math.abs(C)]; if (x < 1 && y < 1) return x > 0.82 || y > 0.82 ? hex('#8f99a6') : x < 0.4 && y < 0.4 ? hex('#aeb8c4') : hex('#cfd7df'); }
+      return metal(cap, 0.3, hash01(Math.floor(A * 1.6), Math.floor(C * 1.2), 8) > 0.84 ? -0.5 : 0);
+    }
+    return metal(paint, 0.8, ((A % 3.2) + 3.2) % 3.2 < 0.2 ? -0.5 : 0);
   }
 
   // ---- turismos, furgonetas y rancheras ----
@@ -521,7 +636,13 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     // parabrisas y luneta: tramo inclinado del perfil, con montantes a los lados
     const slope = Math.abs(profileAt(m.prof, t + 0.03) - profileAt(m.prof, t - 0.03)) / (0.06 * HL);
     if (slope > 0.42 && Z < roofZ - 0.35 && Math.abs(C) < w - 0.42 && !(m.cargo && !front)) {
-      if (front && Z < m.belt + 0.4 && !night) return hex('#232a35'); // limpiaparabrisas
+      if (front && !night) {
+        const k = (Z - m.belt) / (roofZ - m.belt);
+        if (k < 0.16) return hex('#232a35');
+        // limpiaparabrisas y siluetas de los asientos
+        for (const c of [-0.95, 0.75]) if (k < 0.56 && Math.abs(C - c - (k - 0.16) * 2.1) < 0.075) return hex('#1b2230');
+        if (k < 0.62 && hypot(C - 1.05, (Z - m.belt - 0.75) * 0.9) < 0.42) return hex('#33486a');
+      } else if (!front && !m.cargo && !night && ((Z * 2.4) % 1) < 0.16) return mix(GLASS_MID, hex('#b5654a'), 0.35); // luneta térmica
       return glass((Z - m.belt) / (roofZ - m.belt), C);
     }
     if (m.cargo && !front && Z > 5.4 && Z < 7.3 && Math.abs(C) < w - 0.5 && Math.abs(C) > 0.18) return glass((Z - 5.4) / 1.9, C);
@@ -530,8 +651,13 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     const from = m.cargo !== undefined ? m.cargo : -1;
     if (t > from && Z > m.belt + 0.35 && top - Z > 0.62 && Z < roofZ - 0.55) {
       if (!m.posts.some((p) => Math.abs(t - p) * HL < 0.2)) {
-        // reposacabezas del conductor
-        if (!night && hypot(A - 0.05 * HL, Z - m.belt - 1) < 0.42) return hex('#16202f');
+        // conductor al volante y reposacabezas de los asientos
+        if (!night) {
+          const who = seated(A - 0.02 * HL, Z - m.belt - 0.15);
+          if (who) return who;
+          if (Math.abs(A + 0.13 * HL) < 0.3 && Z < m.belt + 1.5) return hex('#1b2536');
+          if (!m.cargo && Math.abs(A + 0.42 * HL) < 0.34 && Z < m.belt + 1.25) return hex('#1b2536');
+        }
         return glass((Z - m.belt - 0.3) / (roofZ - m.belt - 0.9));
       }
       return hex('#1b2230');
@@ -545,13 +671,22 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
   if (ends || Math.abs(t) > 0.9) {
     if (front) {
       const hz = m.prof[m.prof.length - 1][1];
-      if (m.round ? hypot(Math.abs(C) - HW + 1.05, (Z - hz + 0.35) * 1.1) < 0.6 : Z > hz - 1 && Z < hz - 0.15 && Math.abs(C) > HW - 1.55) return headlight();
+      if (m.round ? hypot(Math.abs(C) - HW + 1.05, (Z - hz + 0.35) * 1.1) < 0.6 : Z > hz - 1 && Z < hz - 0.15 && Math.abs(C) > HW - 1.55) {
+        if (ctx.lights || m.round) return headlight();
+        const e = Math.abs(C) - HW + 1.55; // óptica: marco oscuro, dos proyectores e intermitente
+        if (e < 0.14 || Z < hz - 0.9) return hex('#3b4350');
+        if (e > 1.22) return hex('#f2a33a');
+        return hypot((e % 0.56) - 0.28, Z - hz + 0.56) < 0.2 ? hex('#ffffff') : hex('#b9d3e6');
+      }
+      if (Math.abs(C) < 0.3 && Math.abs(Z - hz + 0.62) < 0.24) return metal(CHROME, 1, 0.8); // insignia
       if (Z > hz - 1.05 && Z < hz - 0.25 && Math.abs(C) < HW - 1.75) return m.chrome || m.clad ? (Math.round(Z * 4) % 2 ? hex('#1f2430') : metal(CHROME, 0)) : hex('#1d222c');
-      if (Z < 1.75) return Math.abs(C) < 0.75 && Z > 1.15 ? hex('#f8fafc') : m.chrome ? metal(CHROME) : m.clad ? metal(PLASTIC) : metal(paint, 0, -0.8);
+      if (Z < 1.75) return Math.abs(C) < 0.75 && Z > 1.15 ? (Math.abs(Z - 1.45) < 0.13 && ((C * 4.2 + 40) % 1) < 0.62 && Math.abs(C) < 0.6 ? hex('#2b3340') : hex('#f8fafc')) : Math.abs(C) > HW - 1.35 && Math.abs(C) < HW - 0.75 && Math.abs(Z - 1.38) < 0.24 ? hex('#dfe9f0') : Math.abs(Z - 1.1) < 0.12 && Math.abs(C) < 1.9 ? hex('#1d222c') : m.chrome ? metal(CHROME) : m.clad ? metal(PLASTIC) : metal(paint, 0, -0.8);
     } else {
       const bz = Math.min(m.belt, m.cargo ? 4.6 : m.prof[0][1]);
       if (Z > bz - 1.05 && Z < bz - 0.1 && Math.abs(C) > HW - (m.cargo ? 0.75 : 1.4)) return Z > bz - 0.4 && Math.abs(C) < HW - 1 ? hex('#ffe3a3') : tail();
-      if (Math.abs(C) < 0.8 && Z > 1.75 && Z < 2.5) return hex('#f8fafc');
+      if (Math.abs(C) < 0.8 && Z > 1.75 && Z < 2.5) return Math.abs(Z - 2.12) < 0.15 && ((C * 4.2 + 40) % 1) < 0.62 && Math.abs(C) < 0.62 ? hex('#2b3340') : hex('#f8fafc');
+      if (!m.cargo && Math.abs(Z - bz + 0.1) < 0.1 && Math.abs(C) < HW - 1.2) return metal(skin, 0, -1.1); // tapa del maletero
+      if (Math.abs(C) < 0.26 && Math.abs(Z - bz + 0.55) < 0.2) return metal(CHROME, 1, 0.8);
       if (Z < 1.65) return Math.abs(C - 1.5) < 0.3 && Z < 1.3 ? hex('#9aa5b4') : m.chrome ? metal(CHROME) : m.clad ? metal(PLASTIC) : metal(paint, 0, -0.8);
     }
   }
@@ -562,6 +697,8 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
       if (d < r + 0.85 || Z < 1.75) return metal(PLASTIC);
     }
     if (Z < 1.35) return metal(PLASTIC, 0);
+    if (t > 0.84 && t < 0.9 && Math.abs(Z - m.belt + 1.35) < 0.2) return hex('#f2a33a'); // intermitente lateral
+    if (t < -0.72 && t > -0.8 && Math.abs(Z - m.belt + 0.75) < 0.36) return metal(skin, 0, Math.abs(Z - m.belt + 0.75) > 0.24 || t < -0.785 || t > -0.735 ? -0.9 : 0); // tapa del depósito
     if (m.chrome && Math.abs(Z - 2.9) < 0.14) return metal(CHROME);
     if (m.doors.some((d) => Math.abs(t - d) * HL < 0.09) && Z < (m.cargo ? 7.8 : m.belt + 0.2)) return metal(skin, 0, -1.1);
     if (Z > m.belt - 0.75 && Z < m.belt - 0.45 && m.doors.slice(0, -1).some((d) => A - d * HL > 0.25 && A - d * HL < 1)) return metal(CHROME);
@@ -569,13 +706,20 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (m.livery === 'police' && Math.abs(Z - 3) < 0.22) return hex('#facc15');
     // nervio del costado: filo de luz y sombra debajo
     if (Z > m.belt - 0.35 && Z < m.belt) return metal(skin, 1, 0.8);
-    if (Z < 2.4) return metal(skin, 0, -0.45);
+    if (Z < 1.75) return metal(skin, 0, -1);
+    if (Z < 2.4) return metal(skin, 0, -0.5);
+    if (Math.abs(Z - 2.55) < 0.1) return metal(skin, 0.6, 0.5); // pliegue bajo de la puerta
+    if (ctx.decal && Z > 2.6) { const k = A + (Z - 4) * 0.7; if (k > -4.6 && k < -3.7) return metal(ctx.decal); if (k > -3.3 && k < -2.9) return metal(ctx.decal); if (t < 0.2 && hypot(A + 0.6, Z - 5.9) < 0.95) return hypot(A + 0.6, Z - 5.9) > 0.62 || Math.abs(Z - 5.9) < 0.14 ? metal(ctx.decal) : metal(skin); }
     return metal(skin, 0.95);
   }
   if (up) {
     if (m.stripe && Math.abs(Math.abs(C) - 0.55) < 0.28 && !cabin) return hex('#f8fafc');
     if (m.stripe && Math.abs(Math.abs(C) - 0.55) < 0.28) return hex('#f8fafc');
     if (!cabin && Math.abs(Math.abs(C) - (HW - 0.85)) < 0.1 && !m.cargo) return metal(skin, 0, -0.9); // junta del capó
+    if (!cabin && !m.cargo && front && !m.stripe && Math.abs(Math.abs(C) - 0.95) < 0.09) return metal(skin, 1, 0.5); // nervios del capó
+    if (!cabin && !m.cargo && m.chrome && front && Math.abs(C) < 0.09) return metal(CHROME);
+    if (cabin && m.cargo) { const e = ((A + 40) % 1.7) / 1.7; if (e < 0.09) return metal(skin, 0, -0.9); if (e < 0.16) return metal(skin, 0, 0.3); if (Math.abs(Math.abs(C) - w + 0.5) < 0.09) return metal(skin, 0, -0.8); if (!m.livery && t > -0.3 && t < -0.06 && Math.abs(C) < 0.8) return Math.abs(C) > 0.66 || t > -0.075 || t < -0.285 ? hex('#8f99a6') : hex('#c5ced8'); }
+    if (cabin && !m.cargo && Math.abs(Math.abs(C) - w + 0.42) < 0.08) return metal(skin, 0, -0.8); // canalón del techo
     if (cabin && !m.cargo && !m.roof && !m.sign && Math.abs(C) < 1.05 && t > -0.16 && t < 0.04 && Math.abs(Z - roofZ) < 0.6 && m.HL > 6.5) return hex('#26344a'); // techo solar
   }
   return metal(skin);
@@ -594,7 +738,7 @@ const shapes = new Map(); // 'tipo|sentido|…' → volumen ya calculado, a falt
  * cuesta y no depende del color, de la hora ni de la nieve, así que los del mismo modelo lo comparten.
  */
 function shapeOf(m, o, S, sc, at, pw, ph) {
-  const key = [o.type, o.dir, sc, S, o.load || ''].join('|');
+  const key = [o.type, o.dir, sc, S, o.load || '', o.variant || 0].join('|');
   const old = shapes.get(key);
   if (old) {
     shapes.delete(key); // al final de la lista: recién usada
@@ -611,6 +755,7 @@ function shapeOf(m, o, S, sc, at, pw, ph) {
     return best;
   };
   const reach = m.HL + 0.8;
+  const steps = m.fine ? 140 : 60; // entre radios y tubos finos se avanza a pasos cortos
   const side = m.HW + 0.8;
   const spots = [];
   const geo = [];
@@ -625,7 +770,7 @@ function shapeOf(m, o, S, sc, at, pw, ph) {
       if (Math.min(a0, a1) > reach + 0.5 || Math.max(a0, a1) < -reach - 0.5 || Math.min(c0, c1) > side + 0.5 || Math.max(c0, c1) < -side - 0.5) continue;
       let z = topZ;
       let hit = null;
-      for (let i = 0; i < 60 && z > 0; i++) {
+      for (let i = 0; i < steps && z > 0; i++) {
         const p = at(X, Y, z);
         // fuera de la caja que lo contiene se avanza sin evaluar la forma
         const far = Math.max(Math.abs(p[0]) - reach, Math.abs(p[1]) - m.HW - 0.8);
@@ -670,14 +815,16 @@ export function renderCarModel(o) {
   const pc = new PixelCanvas(W, H, OX, OY, S);
   const alongU = o.dir % 2 === 0;
   const s = o.dir < 2 ? 1 : -1;
-  const ctx = { m, wheels: null, paint: toneRamp(hex(o.color)), roofPaint: m.roof ? toneRamp(hex(m.roof)) : null, night: !!o.night, lights, snow: !!o.snow };
+  const ctx = { m, wheels: null, paint: toneRamp(hex(o.color)), roofPaint: m.roof ? toneRamp(hex(m.roof)) : null, night: !!o.night, lights, snow: !!o.snow, wear: {}, hue: ((parseInt(String(o.color).slice(1), 16) || 0) >> 3) + o.type.length * 3, decal: o.type === 'van' ? toneRamp(hex('#2f8fc4')) : null };
   // punto (A, C, Z) que proyecta en (X, Y) a la altura de pantalla z
   const at = (X, Y, z) => {
     const u = ((X / 16 + (Y + z) / 8) / 2) * (K / sc);
     const v = (((Y + z) / 8 - X / 16) / 2) * (K / sc);
     return alongU ? [s * u, v, (z * KZ) / sc] : [s * v, u, (z * KZ) / sc];
   };
-  const { wheels, spots, geo, solids } = shapeOf(m, o, S, sc, at, pc.pw, pc.ph);
+  const tint = parseInt(String(o.color).slice(1), 16) || 0;
+  if (m.variants) ctx.wear = riderWear(tint);
+  const { wheels, spots, geo, solids } = shapeOf(m, m.variants ? { ...o, variant: tint % m.variants } : o, S, sc, at, pc.pw, pc.ph);
   ctx.wheels = wheels;
   for (let k = 0; k < spots.length; k++) {
     const g = k * 6;

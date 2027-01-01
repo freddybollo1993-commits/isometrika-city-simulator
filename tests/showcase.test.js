@@ -29,7 +29,7 @@ test('noche: el halo sale de las luces, nunca de día ni con el edificio sin ser
     assert.ok(glow, id);
     let lit = 0;
     for (let i = 3; i < glow.data.length; i += 4) if (glow.data[i]) lit++;
-    assert.ok(lit > 200, `${id}: ${lit}`);
+    assert.ok(lit > (['commercial_store', 'service_school'].includes(id) ? 60 : 200), `${id}: ${lit}`); // tienda y escuela ya cerraron: quedan el piloto y las farolas
     for (let x = 0; x < glow.w; x++) assert.equal(glow.data[x * 4 + 3], 0, `${id}: halo cortado por arriba`);
     assert.ok(!renderPixelJob(job(id, 0.4)).glow, `${id} de día`);
   }

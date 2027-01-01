@@ -38,14 +38,14 @@ export const SITE_FAMILY = {
 /** Dónde queda el edificio principal dentro de su parcela [u0, u1, v0, v1], medido en su arte terminado. */
 export const SITE_BOX = {
   residential_tiny: [0.13, 0.78, 0.13, 0.78], residential_low: [0.33, 1.4, 0.33, 1.4],
-  residential_high: [1, 2.55, 1, 2.6], residential_social: [0.5, 3.1, 0.47, 3.6], commercial_store: [0.12, 1.05, 0.12, 1.42],
-  commercial_gastronomy: [0.15, 1.3, 0.28, 1.85], commercial_super: [0.2, 1.6, 0.2, 2.5], commercial_tower: [0.5, 2.45, 0.57, 2.75],
-  commercial_maintenance: [0.36, 1.6, 0.3, 1.7], commercial_distribution: [0.44, 2.55, 0.43, 4.35], industrial_mass: [0.6, 3.45, 0.63, 4.35],
-  industrial_tech: [0.47, 2.2, 0.52, 2.2], industrial_agro: [1.9, 3.35, 0.53, 1.95], supply_components: [0.49, 1.9, 0.35, 1.65],
-  service_police: [0.43, 1.75, 0.38, 1.8], service_fire: [0.35, 1.65, 0.39, 2.6], service_hospital: [0.51, 2.7, 0.48, 3.5],
-  service_school: [0.38, 1.62, 0.32, 1.75], service_university: [0.51, 1.95, 1.4, 4.6], service_research: [0.46, 1.9, 0.42, 2.25],
-  service_cityhall: [0.68, 2.3, 0.9, 4.1], utility_power_plant: [0.6, 2.25, 0.46, 2.45], transit_bus_terminal: [0.5, 1.8, 0.5, 2.5],
-  commercial_market: [0.4, 2, 0.4, 2.4], utility_water_tower: [0.6, 1.4, 0.6, 1.4], service_seismic_radar: [0.6, 1.4, 0.6, 1.4],
+  residential_high: [0.5, 2.18, 0.6, 2.46], residential_social: [0.35, 3.1, 0.35, 3.74], commercial_store: [0.28, 1.28, 0.28, 1.44],
+  commercial_gastronomy: [0.24, 1.3, 0.26, 1.84], commercial_super: [0.12, 1.6, 0.12, 2.5], commercial_tower: [0.42, 2.3, 0.52, 2.6],
+  commercial_maintenance: [0.3, 1.6, 0.25, 1.7], commercial_distribution: [0.3, 2.55, 0.3, 3.3], industrial_mass: [0.45, 2.86, 0.34, 3.3],
+  industrial_tech: [0.5, 1.94, 0.5, 2.2], industrial_agro: [0.45, 2.1, 0.4, 2.0], supply_components: [0.32, 1.82, 0.3, 1.9],
+  service_police: [0.35, 1.6, 0.3, 1.8], service_fire: [0.3, 1.62, 0.25, 2.3], service_hospital: [0.4, 2.62, 0.4, 3.46],
+  service_school: [0.3, 1.38, 0.25, 1.75], service_university: [0.5, 1.84, 1.3, 4.7], service_research: [0.45, 1.8, 0.45, 2.3],
+  service_cityhall: [0.6, 2.1, 0.8, 4.2], utility_power_plant: [0.5, 2.3, 0.4, 2.36], transit_bus_terminal: [0.5, 1.8, 0.5, 2.5],
+  commercial_market: [0.24, 1.76, 0.3, 2.24], utility_water_tower: [0.48, 1.24, 0.52, 1.28], service_seismic_radar: [0.3, 1.1, 0.4, 1.5],
 };
 
 const DIRT = '#a88a63';

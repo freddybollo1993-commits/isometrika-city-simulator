@@ -10,37 +10,35 @@ import { sun, isDark, darkness, isShut, closing } from '../../game/hours.js';
 import { seasonLook, lookPhase } from '../../game/calendar.js';
 import { hash01 } from './pixel-canvas.js';
 import { stage, openStage, collectLife } from './life-kit.js';
-import { renderHouse } from './house-art.js';
-import { renderShop } from './shop-art.js';
+import { renderHouse } from './house-mesh.js';
+import { renderShop, renderStall } from './shop-mesh.js';
 import { plot } from './ground-hd.js';
 import { streetLife, closedSign, dimClosed } from './rich-kit.js';
 import { relight, paneMask } from './light-kit.js';
-import { renderSupermarket } from './super-art.js';
-import { renderMarket } from './market-art.js';
-import { renderStall } from './stall-art.js';
-import { renderBoulevard } from './boulevard-art.js';
-import { renderOffice } from './office-art.js';
-import { renderFactory } from './factory-art.js';
-import { renderTech } from './tech-art.js';
-import { renderAgro } from './agro-art.js';
-import { renderLogistics } from './logistics-art.js';
-import { renderQuarry } from './quarry-art.js';
-import { renderComponents } from './components-art.js';
-import { renderMaintenance } from './maintenance-art.js';
-import { renderFarm } from './farm-art.js';
-import { renderPolice } from './police-art.js';
-import { renderFire } from './fire-art.js';
-import { renderHospital } from './hospital-art.js';
-import { renderSchool } from './school-art.js';
-import { renderUniversity } from './university-art.js';
-import { renderResearch } from './research-art.js';
-import { renderPlaza, renderGrove, renderBotanical, renderLampTile, renderZone, renderWildTree } from './park-art.js';
-import { renderCityHall } from './cityhall-art.js';
-import { renderTerminal } from './terminal-art.js';
-import { renderRadar, renderDike } from './infra-art.js';
-import { renderTower, renderSocial } from './tower-art.js';
-import { renderRod, renderBattery } from './shield-art.js';
-import { renderSolar, renderPowerPlant, renderWaterTower, renderWaterPlant } from './utility-art.js';
+import { renderMarket, renderSupermarket } from './market-mesh.js';
+import { renderBoulevard } from './boulevard-mesh.js';
+import { renderOffice } from './office-mesh.js';
+import { renderFactory } from './factory-mesh.js';
+import { renderTech } from './tech-mesh.js';
+import { renderAgro } from './agro-mesh.js';
+import { renderQuarry } from './quarry-mesh.js';
+import { renderComponents } from './tech-mesh.js';
+import { renderMaintenance, renderLogistics } from './depot-mesh.js';
+import { renderFarm } from './farm-mesh.js';
+import { renderPolice } from './safety-mesh.js';
+import { renderFire } from './safety-mesh.js';
+import { renderHospital } from './safety-mesh.js';
+import { renderSchool } from './campus-mesh.js';
+import { renderUniversity } from './campus-mesh.js';
+import { renderResearch } from './campus-mesh.js';
+import { renderPlaza, renderGrove, renderBotanical, renderLampTile, renderZone } from './park-mesh.js';
+import { renderWildTree } from './nature-mesh.js';
+import { renderCityHall } from './civic-mesh.js';
+import { renderTerminal } from './transit-mesh.js';
+import { renderRadar, renderDike } from './civic-mesh.js';
+import { renderTower, renderSocial } from './flats-mesh.js';
+import { renderRod, renderBattery, renderSolar, renderPowerPlant } from './energy-mesh.js';
+import { renderWaterTower, renderWaterPlant } from './water-mesh.js';
 import { renderRoad } from './road-art.js';
 import { WILD_KINDS } from './landscape.js';
 import { renderSite, siteStageOf, SITE_FAMILY } from './site-art.js';
@@ -124,6 +122,16 @@ export function pixelKey(building, seasonKey, S) {
   const alone = vacantNow(building) ? ':v' : '';
   return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}${alone}`;
 }
+
+/**
+ * Lo que se dibuja de un edificio o una calle mientras no está a la vista: lo mismo, con la parcela más sencilla y recién
+ * pintado. Así una ciudad de cientos sale de unas decenas de dibujos y la partida carga antes; el suyo llega al acercarse.
+ */
+export function plainTwin(building, def, gx, gy) {
+  if (!PIXEL_ART_IDS.has(building.id) || OWN_PLACE.has(building.id) || building.construction || building.damage || building.burnt || vacantNow(building) || damageTier(building)) return building;
+  return { ...building, gx: 0, gy: 0, lot: 0, wear: 0, access: undefined, cuts: '', variant: building.variant !== undefined ? building.variant : variantAt(def, gx, gy) };
+}
+const OWN_PLACE = new Set(['recreation_zone', 'service_barrier']); // su dibujo depende de dónde están
 
 /**
  * Densidad de detalle que la pantalla puede mostrar con este zoom (un píxel de arte ≥ 1 píxel del
@@ -283,6 +291,9 @@ export function pixelJob(building, def, dayProgress, look, S) {
 /** Dibuja un trabajo y le aplica los daños del edificio (las carreteras y las obras no los llevan). */
 export function renderPixelJob(job) {
   const p = job.params;
+  // las familias con volumen de verdad se dibujan como poco a densidad 2 (dañadas, a 4) y de más lejos se reducen
+  const least = p.damage ? 4 : 2;
+  if (MESHED.has(job.kind) && job.kind !== 'road' && p.S < least) return shrink(renderPixelJob({ kind: job.kind, params: { ...p, S: least, live: null } }), p.S);
   // los daños necesitan algo de detalle: para verlos de muy lejos se dibujan a densidad 2 y se reducen
   if (p.damage && p.S === 1 && BREAKS(job.kind)) return shrink(renderPixelJob({ kind: job.kind, params: { ...p, S: 2, live: null } }), 1);
   plot.gx = p.gx || 0;
@@ -332,6 +343,9 @@ const CALM = new Set(['shop', 'house', 'road', 'wildtree', 'site', 'lamp', 'zone
 /** Suelos y obras: sin el paso de luz de los edificios (la obra ya envuelve a uno iluminado). */
 const UNLIT = new Set(['road', 'site', 'wildtree', 'lamp', 'zone']);
 
+/** Familias rehechas con mesh-kit.js: traen ya su luz, sus cristales y sus sombras. */
+export const MESHED = new Set(['house', 'shop', 'stall', 'boulevard', 'market', 'super', 'office', 'maintenance', 'logistics', 'tower', 'social', 'police', 'fire', 'hospital', 'school', 'university', 'research', 'cityhall', 'radar', 'dike', 'factory', 'tech', 'components', 'farm', 'agro', 'quarry', 'solar', 'powerplant', 'rod', 'battery', 'watertower', 'waterplant', 'terminal', 'plaza', 'grove', 'botanical', 'lamp', 'zone', 'wildtree', 'road']);
+
 /** Parte de las ventanas que duerme de noche. */
 const ASLEEP = { house: 0.3, tower: 0.42, social: 0.4, office: 0.45 };
 
@@ -343,6 +357,7 @@ function withDamage(job) {
   try { out = drawArt(job); } finally { if (fresh) stage.survey = false; }
   const hurt = job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt);
   const fine = out.S >= FINE;
+  if (out.mesh) return finishMesh(out, hurt ? p : { ...p, damage: 0, burnt: 0 });
   const panes = hurt || (fine && !UNLIT.has(job.kind)) ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
   if (p.night && p.vacant) sleepWindows(out.body, 1, () => 0); // vacío: todo a oscuras
   else if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
@@ -356,6 +371,34 @@ function withDamage(job) {
     return wreck(out, p.damage, { geo, casters, dep, panes, size: p.size, seed: p.seed, night: p.night });
   }
   return hurt ? applyDamage(out, p, panes) : out;
+}
+
+/** Edificio con volumen de verdad: le faltan solo el halo de la noche, el acabado del suelo y los daños. */
+function finishMesh(out, p) {
+  if (out.S < 4) delete out.glints; // los destellos del sol son solo de Ultra
+  if (p.night && !p.shut && (p.damage || 0) < 2) out.glow = nightGlow([out.body, out.ground]);
+  if (out.S >= FINE) refine(out, p, { geo: null });
+  const { geo, casters, dep, paneMap } = out.body;
+  out.body.zbuf = null;
+  if (p.damage && !geo) return applyDamage(out, p, paneMap || paneMask(out.body, !!p.night)); // pararrayos y baterías: se queman, no se derrumban
+  if (p.burnt) applyDamage(out, { ...p, damage: 0 }, paneMap);
+  if (!p.damage) { out.body.geo = out.ground.geo = null; return out; }
+  for (let i = 0; i < geo.length; i += 4) { // aleros, vigas y balcones caen con el cuerpo del que salen
+    const [u, v, z] = [geo[i], geo[i + 1], geo[i + 2]];
+    if (!geo[i + 3] || z < 8) continue;
+    let best = null;
+    let near = 0.19;
+    for (const c of casters) {
+      if (z < c[5] * 0.45) continue;
+      const d = Math.max(c[0] - u, u - c[1], c[2] - v, v - c[3]);
+      if (d < near) { near = d; best = c; }
+    }
+    if (!best || near <= 0) continue;
+    geo[i] = Math.min(best[1] - 0.02, Math.max(best[0] + 0.02, u));
+    geo[i + 1] = Math.min(best[3] - 0.02, Math.max(best[2] + 0.02, v));
+    geo[i + 3] %= 10;
+  }
+  return wreck(out, p.damage, { geo, casters, dep, panes: paneMap, size: p.size, seed: p.seed, night: p.night });
 }
 
 function drawArt(job) {

@@ -64,16 +64,28 @@ const tip = ([du, dv]) => [Math.round((du - dv) * 16), Math.round((du + dv) * 8)
  */
 export function drawPost(box, light, near, arm) {
   const [hx, hy] = tip(arm);
-  box(0, -HEIGHT, 1, HEIGHT, '#3b4554');
-  if (near) {
-    box(0, -HEIGHT, 0.25, HEIGHT, '#7d8694'); // canto iluminado
-    box(-0.5, -1, 2, 1, '#2a313d'); // base
+  if (!near) box(0, -HEIGHT, 1, HEIGHT, '#3b4554');
+  else { // báculo con su luz y su sombra, zócalo, collarines, pulsador y semáforo de peatones
+    box(0, -HEIGHT, 0.875, HEIGHT, '#2f3846');
+    box(0.125, -HEIGHT, 0.5, HEIGHT, '#566273');
+    box(0.125, -HEIGHT, 0.25, HEIGHT, '#8d98a8');
+    for (const [y, w, c] of [[-0.25, 2, '#232a35'], [-0.75, 1.75, '#39424f'], [-1.25, 1.5, '#4a5566'], [-HEIGHT - 0.25, 1.25, '#232a35'], [-4, 1.25, '#232a35']]) box(0.4375 - w / 2, y, w, y < -4 || y === -4 ? 0.25 : 0.5, c);
+    box(-0.125, -3.5, 1.125, 1.25, '#1f2937'); box(0, -3.375, 0.875, 0.75, '#f2c230'); box(0.3125, -3.125, 0.25, 0.25, '#1f2937'); // pulsador
+    box(-0.375, -8.5, 1.625, 2.875, '#1b2430'); box(-0.25, -8.375, 1.375, 1.25, '#3a1c22'); box(-0.25, -6.999, 1.375, 1.25, '#16332a');
+    const walk = light === 'green' ? ['#3fe07a', -6.875] : ['#ff5a4d', -8.25]; // los peatones cruzan la otra calle a la vez que pasan estos coches
+    box(0.3125, walk[1], 0.25, 0.25, walk[0]); box(0.1875, walk[1] + 0.25, 0.5, 0.375, walk[0]); box(0.1875, walk[1] + 0.625, 0.125, 0.375, walk[0]); box(0.5625, walk[1] + 0.625, 0.125, 0.375, walk[0]);
   }
   const n = Math.abs(hx) * (near || 1);
-  for (let k = 0; k <= n; k++) box((hx * k) / n, -HEIGHT + ((hy + HEIGHT) * k) / n, near ? 0.5 : 1, near ? 0.75 : 1, '#3b4554');
+  for (let k = 0; k <= n; k++) box((hx * k) / n, -HEIGHT + ((hy + HEIGHT) * k) / n, near ? 0.25 : 1, near ? 0.875 : 1, '#39424f');
+  if (near) for (let k = 0; k <= n; k++) { const [x, y] = [(hx * k) / n, -HEIGHT + ((hy + HEIGHT) * k) / n]; box(x, y + 0.125, 0.25, 0.25, '#8d98a8'); if (k < n * 0.42) box(x, y + 2.2 - (k / n) * 5, 0.25, 0.375, '#4a5566'); } // canto claro y tornapunta
   const y0 = hy;
+  if (near) { // pantalla de contraste con filo blanco y el canto de la caja
+    box(hx - 1.5, y0 - 0.5, 4, 7.5, '#0f1722');
+    box(hx - 1.5, y0 - 0.5, 4, 0.125, '#dfe6ee'); box(hx - 1.5, y0 + 6.875, 4, 0.125, '#dfe6ee');
+    box(hx - 1.5, y0 - 0.5, 0.125, 7.5, '#dfe6ee'); box(hx + 2.375, y0 - 0.5, 0.125, 7.5, '#dfe6ee');
+  }
   box(hx - 1, y0, 3, 6.5, '#1f2937');
-  if (near) box(hx - 1, y0, 3, 0.25, '#4b5768');
+  if (near) { box(hx - 1, y0, 3, 0.25, '#4b5768'); box(hx - 1, y0, 0.25, 6.5, '#39465a'); }
   Object.keys(OFF).forEach((l, k) => {
     const on = l === light;
     const color = on ? LIGHTS[l] : OFF[l];

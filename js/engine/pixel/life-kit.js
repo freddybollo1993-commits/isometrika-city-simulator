@@ -38,7 +38,7 @@ export function openStage(on, mute = false) {
 /** Apunta a una persona en el punto lógico (x, y) del lienzo, tal como la habría pintado el diorama. */
 export function castActor(body, x, y, o) {
   if (stage.mute) return;
-  stage.actors.push({ x: x - body.ox, y: y - body.oy, tick: ++stage.tick, o });
+  stage.actors.push({ x: x - body.ox, y: y - body.oy, tick: ++stage.tick, key: stage.key, o });
 }
 
 /** Lo ya pintado desde que se apuntó a la persona le queda delante: un bit por píxel de su figura. */
@@ -54,7 +54,7 @@ function frontMask(body, a) {
     const py = y0 + j;
     if (px < 0 || py < 0 || px >= body.pw || py >= body.ph) continue;
     const n = py * body.pw + px;
-    if (body.data[n * 4 + 3] && body.tick[n] >= a.tick) {
+    if (body.data[n * 4 + 3] && (body.tick[n] >= a.tick || (body.zbuf && body.zbuf[n] > a.key + 0.04))) {
       const k = j * W + i;
       bits[k >> 3] |= 1 << (k & 7);
       any++;

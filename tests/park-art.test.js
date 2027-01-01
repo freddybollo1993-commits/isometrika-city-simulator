@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderPlaza, renderGrove, renderBotanical, renderLampTile, renderZone } from '../js/engine/pixel/park-art.js';
+import { renderPlaza, renderGrove, renderBotanical, renderLampTile, renderZone } from '../js/engine/pixel/park-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS, isPixelBuilding } from '../js/engine/pixel/pixel-buildings.js';
 import { generateLayout } from '../js/game/recreation-zone.js';

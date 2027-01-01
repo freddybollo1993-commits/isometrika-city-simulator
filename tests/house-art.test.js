@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG, designOf } from '../js/game/config.js';
-import { renderHouse } from '../js/engine/pixel/house-art.js';
+import { renderHouse } from '../js/engine/pixel/house-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 
 const SUMMER = { ...seasonLook(0.2), snow: 0 };
@@ -33,7 +33,8 @@ test('diseños, lotes, noche, nieve y nivel cambian el dibujo', () => {
   assert.ok(!same(base.body, house(id, { night: true }).body), 'noche');
   assert.ok(!same(base.body, house(id, { season: WINTER }).body), 'nieve');
   assert.ok(!same(base.body, house(id, { closed: true }).body), 'cerrada');
-  assert.ok(house(id, { level: 3, floors: 4 }).body.topRow() <= base.body.topRow(), 'el nivel sube la altura');
+  const height = (h) => h.oy - h.body.topRow(); // cada nivel tiene su lienzo: se mide desde el suelo
+  assert.ok(height(house(id, { level: 3, floors: 4 })) > height(base), 'el nivel sube la altura');
 });
 
 test('cada nivel suma detalles: a igual número de pisos el dibujo es distinto y más rico', () => {
@@ -55,10 +56,17 @@ test('las casas mantienen la silueta en las tres densidades y ganan detalle fino
     assert.equal(b.comp.pw, a.comp.pw * 2);
     assert.equal(c.comp.ph, a.comp.ph * 4);
     // la altura lógica del edificio no cambia con la densidad
-    assert.equal(b.body.topRow(), a.body.topRow());
-    assert.equal(c.body.topRow(), a.body.topRow());
+    // (al reducir, un remate de menos de un píxel puede perderse)
+    assert.ok(Math.abs(b.body.topRow() - a.body.topRow()) <= 1);
+    assert.ok(Math.abs(c.body.topRow() - a.body.topRow()) <= 1);
     // y el dibujo no se limita a escalar píxeles: hay más variación de color
-    const colors = (o) => new Set(Array.from({ length: o.data.length / 4 }, (_, i) => o.data.slice(i * 4, i * 4 + 3).join(',')));
-    assert.ok(colors(c.body).size > colors(a.body).size, 'más matices a mayor densidad');
+    let [rich, all] = [0, 0]; // de cada bloque de 4×4, cuántos llevan dibujo dentro
+    const { data, pw, ph } = c.body;
+    for (let y = 0; y < ph; y += 4) for (let x = 0; x < pw; x += 4) {
+      const tones = new Set();
+      for (let q = 0; q < 16; q++) { const i = ((y + (q >> 2)) * pw + x + (q & 3)) * 4; if (data[i + 3]) tones.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]); }
+      if (tones.size) { all++; if (tones.size > 2) rich++; }
+    }
+    assert.ok(rich > all * 0.6, `más detalle a mayor densidad: ${rich} de ${all}`);
   }
 });

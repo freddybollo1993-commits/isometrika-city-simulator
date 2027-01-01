@@ -127,9 +127,10 @@ test('edificios vacíos: sin gente ni luces, y con otra imagen', () => {
   assert.ok(!life('service_school', { lockdown: true }));
   assert.notEqual(pixelKey(b, 'x', 4), pixelKey({ ...b, evicted: true }, 'x', 4));
   const lit = (extra) => {
-    const out = renderPixelJob(pixelJob({ ...b, health: 100, ...extra }, CONFIG.BUILDINGS[b.id], 0.9, summer, 2));
+    const out = renderPixelJob(pixelJob({ ...b, health: 100, ...extra }, CONFIG.BUILDINGS[b.id], 0.9, summer, 4));
     let n = 0;
-    const { data } = out.body;
+    const { data, lights } = out.body;
+    if (lights) return lights.reduce((a, q) => a + q, 0); // los edificios con volumen apuntan sus luces
     for (let i = 0; i < data.length; i += 4) if (data[i] === 0xf5 && data[i + 1] === 0xc9 && data[i + 2] === 0x6a) n++;
     for (let i = 0; i < data.length; i += 4) if (data[i] === 0xfd && data[i + 1] === 0xe6 && data[i + 2] === 0x8a) n++;
     return n;

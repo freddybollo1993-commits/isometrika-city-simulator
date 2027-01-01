@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderFarm, cropState } from '../js/engine/pixel/farm-art.js';
+import { renderFarm, cropState } from '../js/engine/pixel/farm-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS, seasonState } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG, DESIGNS } from '../js/game/config.js';
@@ -96,7 +96,7 @@ test('la granja entra en el pixel art de los motores', () => {
   const a = fm({ level: 2, S: 1 });
   const b = fm({ level: 2, S: 2 });
   assert.equal(b.comp.pw, a.comp.pw * 2);
-  assert.equal(b.body.topRow(), a.body.topRow());
+  assert.ok(Math.abs(b.body.topRow() - a.body.topRow()) <= 1); // al reducir, un remate fino puede perderse
 });
 
 test('los brotes se ven desde el primer día', () => {

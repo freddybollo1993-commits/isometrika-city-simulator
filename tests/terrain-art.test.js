@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { paintTerrain, terrainData, waterGlints, TERRAIN_TYPES } from '../js/engine/pixel/terrain-art.js';
 import { TerrainBaker, terrainLookKey } from '../js/engine/terrain-baker.js';
 import { wildTree, wildTreeJob, wildTreeKey, renderPixelJob, seasonState } from '../js/engine/pixel/pixel-buildings.js';
-import { renderWildTree } from '../js/engine/pixel/park-art.js';
+import { renderWildTree } from '../js/engine/pixel/nature-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 
 const SUMMER = { ...seasonLook(0.3), snow: 0 };

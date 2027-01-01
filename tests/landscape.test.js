@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Grid } from '../js/game/grid.js';
 import { WILD_KINDS, sways } from '../js/engine/pixel/landscape.js';
-import { renderWildTree } from '../js/engine/pixel/park-art.js';
+import { renderWildTree } from '../js/engine/pixel/nature-mesh.js';
 import { grassPatch, grassTones, wildness } from '../js/engine/pixel/ground-hd.js';
 
 const SUMMER = { snow: 0, cover: 1, tint: 0, lawn: [127, 192, 130] };

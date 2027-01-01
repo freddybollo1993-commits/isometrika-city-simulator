@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderBoulevard } from '../js/engine/pixel/boulevard-art.js';
+import { renderBoulevard } from '../js/engine/pixel/boulevard-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG } from '../js/game/config.js';

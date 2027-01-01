@@ -19,7 +19,7 @@ import { rank, settleRanks, hide, show, enter, takeSpare } from './depth.js';
 import { CONFIG, variantAt } from '../game/config.js';
 import { nightGlow } from './pixel/night-glow.js';
 import { LIGHTS, polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
-import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, plainTwin, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { sways } from './pixel/landscape.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
@@ -1081,7 +1081,7 @@ export class PixiRenderer {
             if ((!now || (now.S || 1) < 4) && !this.textureCache.has(this._signature(tile.building, def, dayProgress, sim))) this.detailS = 4;
             else this.askRank = RANK.FINE + (this.askRank % 1000);
           }
-          ({ sig, entry } = this._entryFor(tile.building, def, dayProgress, sim, true));
+          ({ sig, entry } = this._entryFor(near ? tile.building : plainTwin(tile.building, def, gx, gy), def, dayProgress, sim, true));
           total++;
           if (!entry) {
             if (near) waiting++;

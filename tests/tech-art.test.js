@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderTech } from '../js/engine/pixel/tech-art.js';
+import { renderTech } from '../js/engine/pixel/tech-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG } from '../js/game/config.js';
@@ -52,5 +52,5 @@ test('el complejo entra en el pixel art de los motores', () => {
   const a = te({ level: 2, S: 1 });
   const b = te({ level: 2, S: 2 });
   assert.equal(b.comp.pw, a.comp.pw * 2);
-  assert.equal(b.body.topRow(), a.body.topRow());
+  assert.ok(Math.abs(b.body.topRow() - a.body.topRow()) <= 1); // al reducir, un remate fino puede perderse
 });

@@ -105,7 +105,7 @@ export function dimClosed({ body, life, S }, kind, night, size, front) {
   const { data } = body;
   const k = night ? 0.42 : 0.24;
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 255) continue;
+    if (data[i + 3] < 255 || (body.lights && body.lights[i >> 2] === 1)) continue; // las farolas no se apagan
     data[i] += (38 - data[i]) * k;
     data[i + 1] += (48 - data[i + 1]) * k;
     data[i + 2] += (77 - data[i + 2]) * k;
@@ -117,7 +117,10 @@ export function dimClosed({ body, life, S }, kind, night, size, front) {
   const cy = Math.round((body.oy + (u + v) * 8 - 13) * S);
   if (body.getPhys(cx, cy)[3] < 255) return;
   const led = hex('#ff6b6b');
-  for (let j = 0; j < 2 * S; j++) for (let i = 0; i < 2 * S; i++) body.setPhys(cx + i, cy + j, led);
+  for (let j = 0; j < 2 * S; j++) for (let i = 0; i < 2 * S; i++) {
+    body.setPhys(cx + i, cy + j, led);
+    if (body.lights) body.lights[(cy + j) * body.pw + cx + i] = 1;
+  }
 }
 
 export function closedSign({ body, life, S }) {

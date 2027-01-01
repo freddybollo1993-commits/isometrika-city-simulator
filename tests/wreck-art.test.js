@@ -81,19 +81,19 @@ test('daños: solo el que está a punto de caer lleva señal de peligro y baliza
 });
 
 test('daños: el leve se nota de lejos en los edificios bajos, sin llegar al serio, y siguen en uso', () => {
-  const changed = (a, b) => { // manchas de 3×3 que cambian a la vista
+  const changed = ({ comp: a, body }, { comp: b }) => { // manchas de 3×3 del edificio (no del jardín) que cambian a la vista
     let [n, m] = [0, 0];
     for (let y = 1; y < a.ph - 1; y += 3) for (let x = 1; x < a.pw - 1; x += 3) {
       const s = new Float64Array(8);
       for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) for (let q = 0; q < 4; q++) { const k = ((y + j) * a.pw + x + i) * 4 + q; s[q] += a.data[k] / 9; s[q + 4] += b.data[k] / 9; }
-      if (s[3] < 60) continue;
+      if (s[3] < 60 || !body.data[(y * a.pw + x) * 4 + 3]) continue;
       m++;
       if (Math.hypot(s[0] - s[4], s[1] - s[5], s[2] - s[6]) > 34) n++;
     }
     return n / m;
   };
   for (const id of ['residential_low', 'commercial_store', 'service_police', 'service_school', 'commercial_market']) {
-    const [ok, mild, serious] = [0, 20, 45].map((d) => draw(id, d, 1).comp);
+    const [ok, mild, serious] = [0, 20, 45].map((d) => draw(id, d, 1));
     assert.ok(changed(ok, mild) > 0.24, `${id}: ${changed(ok, mild).toFixed(2)}`);
     assert.ok(changed(ok, serious) > changed(ok, mild) * 1.2, `${id}: el serio se nota más`);
   }

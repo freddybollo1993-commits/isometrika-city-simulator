@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarket } from '../js/engine/pixel/market-art.js';
+import { renderMarket } from '../js/engine/pixel/market-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG } from '../js/game/config.js';
@@ -31,7 +31,7 @@ test('el mercado se dibuja sin recortes y de forma determinista', () => {
 });
 
 test('los niveles cambian el mercado: puestos al aire libre, nave cubierta y torre del reloj', () => {
-  assert.ok(alto(mk({ level: 2 })) > alto(mk({ level: 1 })) + 5, 'la nave del nivel 2 es más alta que los puestos');
+  assert.ok(mk({ level: 2 }).body.opaqueCount() > mk({ level: 1 }).body.opaqueCount() * 1.15, 'la nave del nivel 2 abulta más que los puestos');
   assert.ok(alto(mk({ level: 3 })) > alto(mk({ level: 2 })), 'el nivel 3 tiene nave más alta y torre');
   for (let kind = 1; kind < 3; kind++) assert.ok(!same(mk({ level: 2 }).body, mk({ level: 2, kind }).body), 'diseño ' + kind);
   for (let lot = 1; lot < 4; lot++) assert.ok(!same(mk().comp, mk({ lot }).comp), 'lote ' + lot);

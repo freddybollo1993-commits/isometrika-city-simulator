@@ -153,6 +153,8 @@ export class PixelCanvas {
     this.data = new Uint8ClampedArray(this.pw * this.ph * 4);
     this.done = S >= 8 ? new Uint8Array(this.pw * this.ph) : null; // piezas que ya traen su volumen y su luz
     this.made = 0;
+    this.zbuf = null; // profundidad de lo ya dibujado con volumen, y la de lo que se está pintando encima
+    this.zkey = 0;
     if (stage.survey && S < 4) this.track(); // edificio dañado de lejos: también hace falta su volumen
   }
 
@@ -186,6 +188,7 @@ export class PixelCanvas {
   setPhys(px, py, c) {
     if (px < 0 || py < 0 || px >= this.pw || py >= this.ph) return;
     const i = (py * this.pw + px) * 4;
+    if (this.zbuf && this.zbuf[i >> 2] > this.zkey) return; // hay volumen delante (mesh-kit.js)
     if (this.geo) this.geo[i + 3] = 0;
     if (this.done) this.done[i >> 2] = this.made;
     if (this.tick) {
@@ -335,6 +338,7 @@ export class PixelCanvas {
         const p = inv(cx, cy);
         const c = fn(p.u, p.v, p.z, px, py);
         if (!c) continue;
+        if (this.zbuf) this.zkey = p.u + p.v + 0.02;
         this.setPhys(px, py, c);
         if (this.tick && px >= 0 && py >= 0 && px < this.pw && py < this.ph) this.dep[py * this.pw + px] = p.u + p.v;
         if (geo && px >= 0 && py >= 0 && px < this.pw && py < this.ph) {

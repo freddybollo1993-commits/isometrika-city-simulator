@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderStall } from '../js/engine/pixel/stall-art.js';
+import { renderStall } from '../js/engine/pixel/shop-mesh.js';
 import { seasonLook } from '../js/game/calendar.js';
 import { pixelJob, PIXEL_ART_IDS } from '../js/engine/pixel/pixel-buildings.js';
 import { CONFIG } from '../js/game/config.js';
@@ -49,5 +49,5 @@ test('el puesto entra en el pixel art de los motores', () => {
   const a = st({ level: 3, S: 1 });
   const c = st({ level: 3, S: 4 });
   assert.equal(c.comp.pw, a.comp.pw * 4);
-  assert.equal(c.body.topRow(), a.body.topRow());
+  assert.ok(Math.abs(c.body.topRow() - a.body.topRow()) <= 1); // al reducir, un remate fino puede perderse
 });

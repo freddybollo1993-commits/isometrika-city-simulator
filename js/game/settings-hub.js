@@ -5,8 +5,8 @@
  */
 
 import { Preferences } from './preferences.js';
-import { renderHouse } from '../engine/pixel/house-art.js';
-import { renderShop } from '../engine/pixel/shop-art.js';
+import { renderHouse } from '../engine/pixel/house-mesh.js';
+import { renderShop } from '../engine/pixel/shop-mesh.js';
 import { CONFIG, designOf } from './config.js';
 import { APP_BUILD } from '../version.js';
 import { openReport } from './report.js';
