@@ -7,6 +7,7 @@
  */
 
 import { Preferences } from './preferences.js';
+import { APP_BUILD } from '../version.js';
 
 const KEY = 'isometrica_errors';
 const ENGINES_KEY = 'isometrica_engines';
@@ -88,7 +89,7 @@ export function engineResults() {
 export function setEngineResult(id, ok, info, unavailable = false) {
   try {
     const map = engineResults();
-    map[id] = { ok, info: String(info).slice(0, 300), at: Date.now(), ...(unavailable ? { unavailable: true } : {}) };
+    map[id] = { ok, info: String(info).slice(0, 300), at: Date.now(), build: APP_BUILD, ...(unavailable ? { unavailable: true } : {}) };
     localStorage.setItem(ENGINES_KEY, JSON.stringify(map));
     localStorage.removeItem(LEGACY_GPU_KEY);
   } catch (e) {
@@ -101,7 +102,11 @@ export const markGpuFailed = (info) => setEngineResult(currentEngine, false, inf
 
 export function gpuFailure(id = currentEngine) {
   const r = engineResults()[id];
-  return r && !r.ok && !r.unavailable ? r : null;
+  if (!r || r.ok || r.unavailable) return null;
+  // un archivo que no se descargó es cosa de la red: se vuelve a intentar siempre
+  if (/dynamically imported module|importing a module script|error loading/i.test(r.info)) return null;
+  // «dibujo:» es un error del programa, no de la GPU: con otra versión del juego se vuelve a intentar
+  return String(r.info).startsWith('dibujo:') && r.build !== APP_BUILD ? null : r;
 }
 
 export function clearGpuFailure(id = currentEngine) {
