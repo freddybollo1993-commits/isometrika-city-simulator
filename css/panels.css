@@ -103,6 +103,7 @@
   transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
+.bc-card.pick { outline: 3px solid #fbbf24; outline-offset: -3px; }
 .bc-card:active {
   transform: translateY(2px) scale(0.97);
 }

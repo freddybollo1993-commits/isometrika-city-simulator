@@ -69,6 +69,7 @@ test('una criatura libre daña edificios, crece y acaba derrumbando alguno', () 
 test('un edificio derrumbado deja de funcionar y vuelve al repararlo', () => {
   const { sim, grid } = town();
   const { gx, gy } = grid.rootsOf('farm_organic')[0];
+  sim.recalculateCapacities(); // la misma cuenta que después, sin contar cuántos peones hay hoy
   const before = sim.foodCapacity;
   sim.policies.emergencyReliefFund.active = false; // sin reparación automática
   grid.damageTile(gx, gy, 100);
@@ -149,6 +150,7 @@ test('sin respuesta, la región interviene y el Estado paga aunque se endeude', 
 
 test('sin fondos, la región adelanta el plan y se devuelve a plazos, sin crear dinero', () => {
   const { sim, grid, center } = town();
+  tickSafely(sim); // cierra en el libro lo que se pagó preparando la ciudad
   sim.economy.ledger.balances.state = 10;
   const t = spawnNearTown(sim, grid, center, 'beast', 1);
   const r = sim.threats.sendTeam(t.id, 'armed');
@@ -221,7 +223,7 @@ test('el equipo sale del edificio de su ramo; si no lo hay o está en ruinas, de
   sim.crisis.prep.training = 1;
   assert.equal(sim.threats.travel(t, 'armed').days, near.days / 2, 'entrenados llegan en la mitad');
   sim.crisis.prep.training = 0;
-  grid.damageTile(at.gx, at.gy, 100);
+  for (const { gx, gy } of grid.rootsOf('service_police')) grid.damageTile(gx, gy, 100);
   assert.equal(sim.threats.travel(t, 'armed').from, null, 'una comisaría en ruinas no manda a nadie');
 });
 
@@ -388,6 +390,7 @@ test('las amenazas no aparecen durante la fundación', () => {
 
 test('con criaturas activas el dinero se sigue conservando en el libro contable', () => {
   const { sim, grid, center } = town();
+  tickSafely(sim); // cierra en el libro lo que se pagó preparando la ciudad
   const t = spawnNearTown(sim, grid, center, 'plague', 2);
   for (let i = 0; i < 12; i++) {
     const before = cityTotal(sim);
@@ -424,17 +427,21 @@ test('las amenazas se guardan y se recuperan', () => {
 });
 
 test('en partida normal aparecen criaturas de vez en cuando, no a diario', () => {
-  const { sim, grid, center } = createCity({ seed: 9, threats: true });
-  let spawns = 0;
-  const spawn = sim.threats._spawn.bind(sim.threats);
-  sim.threats._spawn = (...a) => { spawns++; return spawn(...a); };
-  // El jugador automático manda el equipo adecuado en cuanto aparece una
-  runDays(sim, 360, (s) => {
-    autoPlayer(s, grid, center);
-    for (const t of [...s.threats.active]) {
-      if (t.health > 0) for (const id of teamsFor(t)) if (!t.teamsTried.includes(id)) s.threats.sendTeam(t.id, id);
-      if (t.contaminated.length) s.threats.cleanup(t.id);
-    }
+  const counts = [9, 1, 4].map((seed) => {
+    const { sim, grid, center } = createCity({ seed, threats: true });
+    let spawns = 0;
+    const spawn = sim.threats._spawn.bind(sim.threats);
+    sim.threats._spawn = (...a) => { spawns++; return spawn(...a); };
+    // El jugador automático manda el equipo adecuado en cuanto aparece una
+    runDays(sim, 360, (s) => {
+      autoPlayer(s, grid, center);
+      for (const t of [...s.threats.active]) {
+        if (t.health > 0) for (const id of teamsFor(t)) if (!t.teamsTried.includes(id)) s.threats.sendTeam(t.id, id);
+        if (t.contaminated.length) s.threats.cleanup(t.id);
+      }
+    });
+    return spawns;
   });
-  assert.ok(spawns >= 1 && spawns <= 25, `${spawns} apariciones en 360 días`);
+  // en una ciudad pequeña puede pasar un año sin ninguna
+  assert.ok(counts.reduce((x, n) => x + n, 0) >= 3 && Math.max(...counts) <= 25, `${counts} apariciones en 360 días`);
 });

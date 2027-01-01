@@ -717,6 +717,11 @@ export class UIManager {
       return;
     }
 
+    if (diag.showCard) {
+      this.catalog.show(diag.showCard);
+      return;
+    }
+
     if (diag.solveTool) {
       let target = null;
       if (grid && typeof grid.findFirstBuilding === 'function') {

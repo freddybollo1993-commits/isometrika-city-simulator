@@ -9,6 +9,7 @@
 
 import { CONFIG } from './config.js';
 import { Preferences } from './preferences.js';
+import { jobsAdvice } from './jobs.js';
 import { portraitTag, fillPortraits } from '../engine/portraits.js';
 
 export const CATALOG_TABS = [
@@ -104,10 +105,20 @@ export class BuildCatalog {
     if (!this.root) return;
     const root = this.root;
     this.root = null;
+    this.pick = null;
     root.classList.remove('open');
     setTimeout(() => root.remove(), 180);
     const btn = document.getElementById('btn-toggle-carousel');
     if (btn) btn.classList.remove('active');
+  }
+
+  /** Abre el catálogo por un edificio concreto y lo señala. */
+  show(id) {
+    const def = CONFIG.BUILDINGS[id];
+    this.pick = id;
+    this.open(tabOf(def));
+    const card = this.root.querySelector(`.bc-card[data-id="${id}"]`);
+    if (card) card.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
 
   /** Repinta si está abierto (los precios cambian con la inflación y la estación). */
@@ -145,7 +156,7 @@ export class BuildCatalog {
       const icon = this.icons[def.id] || '🏗️';
       const gives = contribution(def);
       return `
-        <button class="bc-card ${st.available ? '' : 'locked'}" data-action="build" data-id="${def.id}" ${st.available ? '' : 'aria-disabled="true"'}>
+        <button class="bc-card ${st.available ? '' : 'locked'}${def.id === this.pick ? ' pick' : ''}" data-action="build" data-id="${def.id}" ${st.available ? '' : 'aria-disabled="true"'}>
           <span class="bc-art bc-${tabOf(def)}">${portraitTag(def.id, icon)}<i class="bc-size">${def.variableSize ? '4–16' : `${def.size || 1}×${def.size || 1}`}</i></span>
           <b class="bc-name">${def.name}</b>
           ${st.lock ? `<span class="bc-lock">🔒 ${st.lock}</span>` : (gives ? `<span class="bc-gives">${gives}</span>` : '')}
@@ -213,7 +224,8 @@ export class BuildCatalog {
     if (sim.waterDemand > sim.waterSupply * 0.9) candidates.push(['utility_water_tower', 'Agua al límite']);
     if (sim.population >= sim.housingCapacity - 1) candidates.push(['residential_low', 'Viviendas llenas']);
     if ((sim.unemploymentRate || 0) > 10 && vacancies === 0) {
-      candidates.push(['industrial_mass', 'Hace falta empleo'], ['commercial_store', 'Hace falta empleo']);
+      const { def } = jobsAdvice(sim);
+      if (def) candidates.push([def.id, 'Hace falta empleo']);
     }
     if (market && market.items.materials.imported > 150) candidates.push(['supply_quarry', 'Importas materias primas']);
     if (market && market.items.components.imported > 150) candidates.push(['supply_components', 'Importas componentes']);

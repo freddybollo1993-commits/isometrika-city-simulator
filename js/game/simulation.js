@@ -21,6 +21,7 @@ import { RepairSystem, REPAIR } from './repairs.js';
 import { RemainsSystem } from './remains.js';
 import { WeatherSystem } from './weather.js';
 import { money } from './format.js';
+import { jobsAdvice } from './jobs.js';
 import { levelDataOf } from './config.js';
 
 /** Datos del último día cerrado que enseñan las pantallas. */
@@ -281,6 +282,19 @@ export class Simulation {
     return eff;
   }
 
+  /** Aviso de paro: cuánta gente no tiene trabajo y qué negocio lo arregla (al tocarlo, se abre en el catálogo). */
+  _jobsDiagnostic() {
+    const { def, jobs, idle, pending } = jobsAdvice(this);
+    const stuck = this.happiness <= 50;
+    const base = { icon: '💼', level: 'warning', label: stuck ? 'No llegan vecinos' : 'Falta empleo' };
+    if (pending.building > 0 && pending.building >= idle) {
+      return { ...base, level: 'info', text: `«${pending.site.name}» está en obras. Al abrir habrá ${pending.building} empleos más.` };
+    }
+    const who = `${idle} de ${this.population} vecinos no tienen trabajo`;
+    if (!def) return { ...base, text: `${who} y la Empresa no puede pagar otro negocio. Toca para revisar las finanzas.`, action: 'economy' };
+    return { ...base, text: `${who}${stuck ? ' y por eso no viene nadie más' : ''}. Toca y construye «${def.name}»: ${jobs} empleos.`, showCard: def.id };
+  }
+
   /**
    * Diagnóstico inteligente de cuellos de botella para el Consejero Municipal (Click-to-Pan)
    */
@@ -392,16 +406,15 @@ export class Simulation {
         action: 'economy',
       };
     }
+    const noJobs = this.unemploymentRate > 25 && this.population >= 8;
+    if (noJobs && (this.happiness <= 50 || this.population >= this.housingCapacity)) return this._jobsDiagnostic();
     if (this.happiness <= 50) {
       // Lo que más resta manda: el consejo lleva a lo que de verdad lo arregla
       const worst = [...((this.happinessBreakdown && this.happinessBreakdown.factors) || [])].sort((a, b) => a.value - b.value)[0];
-      const jobs = this.unemploymentRate > 25;
-      const why = jobs ? `el paro (${Math.round(this.unemploymentRate)} %)` : worst && worst.value < 0 ? worst.label.toLowerCase() : 'pocos servicios y parques';
-      const fix = jobs
-        ? { solveTool: 'commercial_store', hint: 'Abre tiendas o una fábrica: toca para construir.' }
-        : worst && worst.label === 'Falta de alimentos'
+      const why = worst && worst.value < 0 ? worst.label.toLowerCase() : 'pocos servicios y parques';
+      const fix = worst && worst.label === 'Falta de alimentos'
           ? { solveTool: 'farm_organic', hint: 'Toca para construir una granja.' }
-          : { solveTool: 'deco_plaza', hint: 'Toca para construir una plaza o revisa los tributos.' };
+        : { solveTool: 'deco_plaza', hint: 'Toca para construir una plaza o revisa los tributos.' };
       return {
         icon: '😟',
         level: 'warning',
@@ -463,15 +476,7 @@ export class Simulation {
     }
 
     // 7. Desempleo elevado
-    if (this.unemploymentRate > 25 && this.population >= 20) {
-      return {
-        icon: '💼',
-        level: 'warning',
-        label: 'Desempleo Alto',
-        text: `Tasa de desempleo al ${this.unemploymentRate}%. Toca para abrir vacantes comerciales o fabriles.`,
-        solveTool: 'commercial_store',
-      };
-    }
+    if (noJobs) return this._jobsDiagnostic();
 
     // 8. Hito de desbloqueo disponible
     if (this.population >= 15 && this.grid.countBuildings('service_police') === 0) {

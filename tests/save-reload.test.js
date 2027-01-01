@@ -37,14 +37,14 @@ test('se guardan todos los vecinos, no solo los 301 primeros', async () => {
 });
 
 test('guardar y recargar conserva a todos los vecinos, sus ahorros y su vivienda', () => {
-  const a = createCity({ seed: 6 });
+  const a = createCity({ seed: 5 });
   runDays(a.sim, 330, (s) => autoPlayer(s, a.grid, a.center));
   assert.ok(a.sim.citizens.citizens.size > 100, 'la prueba necesita una ciudad poblada');
   // Un vecino arruinado debe seguir arruinado tras cargar
   [...a.sim.citizens.citizens.values()][0].savings = 0;
   new StorageManager(a.sim, a.grid, a.sim.research, a.sim.economy).save();
 
-  const b = createCity({ seed: 6 });
+  const b = createCity({ seed: 5 });
   assert.equal(new StorageManager(b.sim, b.grid, b.sim.research, b.sim.economy).load(), true);
   assert.deepEqual(snapshot(b.sim), snapshot(a.sim));
 

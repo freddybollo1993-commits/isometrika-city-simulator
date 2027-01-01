@@ -51,7 +51,7 @@ export const CONFIG = {
 
     // Agricultura e Industria
     farm_organic: { minPop: 0, popPerUnit: 20 }, // 1ª libre en la fundación, luego 1 cada 20 hab
-    industrial_mass: { minPop: 16, popPerUnit: 30 },
+    industrial_mass: { minPop: 8, popPerUnit: 30 }, // la 1ª, pronto: es lo que da trabajo al pueblo
     industrial_agro: { minPop: 20, popPerUnit: 35 },
     industrial_tech: { minPop: 35, popPerUnit: 50 },
 

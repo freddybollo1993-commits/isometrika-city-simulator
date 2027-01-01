@@ -1,7 +1,7 @@
 /**
  * PUEBLO FUNDACIONAL
- * Calle principal de 13 tramos con 4 casas, una tienda, un parque solar, una torre de agua y una
- * granja. Se coloca en la primera fila junto al centro donde todo cabe sin pisar el mar.
+ * Calle principal de 13 tramos con 4 casas, una tienda, un restaurante, un parque solar, una torre de
+ * agua y una granja: 10 empleos para 16 plazas, lo justo para que las casas se llenen solas. Se coloca en la primera fila junto al centro donde todo cabe sin pisar el mar.
  * La usan el juego (main.js) y las pruebas (tests/helpers/headless-city.js).
  */
 
@@ -22,6 +22,7 @@ function layout(c, r) {
     // Al sur
     ['farm_organic', c - 12, r + 2],
     ['commercial_store', c, r + 2],
+    ['commercial_gastronomy', c + 4, r + 2],
   );
   return items;
 }
@@ -54,7 +55,9 @@ export function setupInitialTown(grid) {
   }
   if (row === null) row = c;
   const items = layout(c, row);
+  grid.founding = true;
   for (const [id, gx, gy] of items) grid.placeBuilding(gx, gy, id, 0);
+  grid.founding = false;
   grid.town = { center: c, roadRow: row };
   return { center: c, roadRow: row, items };
 }

@@ -704,6 +704,8 @@ export class Grid {
       };
     }
 
+    if (this.founding) return { allowed: true }; // el pueblo inicial aún no tiene vecinos
+
     const currentPop = popOverride !== null ? popOverride : this.getCurrentPopulation();
 
     // Cálculo del umbral poblacional requerido para la siguiente unidad

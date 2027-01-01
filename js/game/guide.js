@@ -5,9 +5,23 @@
  */
 
 import { Preferences } from './preferences.js';
+import { jobsAdvice, privateJobs } from './jobs.js';
+import { CATALOG_TABS, tabOf } from './build-catalog.js';
 
 const HOMES = ['residential_low', 'residential_high', 'residential_social'];
 const homes = (game) => HOMES.reduce((n, id) => n + game.grid.countBuildings(id), 0);
+
+const allJobs = (game) => { const j = privateJobs(game.grid); return j.open + j.building; };
+const GUIDE_JOBS = 6; // empleos nuevos que pide la guía: con uno o dos la ciudad se vuelve a parar
+
+/** Con el edificio en la mano: si donde está no cabe, hay que moverlo antes de confirmar. */
+function placing(g) {
+  const { buildingId, gx, gy } = g.ghostState;
+  const fits = !buildingId || g.grid.canBuild(gx, gy, buildingId).allowed;
+  return fits
+    ? { text: 'Aquí cabe. Si está junto a la calle, confirma.', target: '#btn-ghost-confirm' }
+    : { text: 'Ahí no cabe: muévelo con el dedo o con las flechas a un hueco libre junto a la calle.', target: '.manipulator-nudge-pad' };
+}
 
 /** Cada paso: qué decir ahora (puede cambiar según lo que haga el jugador), qué resaltar y cuándo está hecho. */
 export const GUIDE_STEPS = [
@@ -21,7 +35,7 @@ export const GUIDE_STEPS = [
     id: 'home',
     start: (g) => homes(g),
     now: (g) => {
-      if (g.ghostState.active) return { text: 'Llévala a un hueco libre junto a la calle y confirma.', target: '#btn-ghost-confirm' };
+      if (g.ghostState.active) return placing(g);
       if (g.ui.catalog.isOpen) {
         return g.ui.catalog.tab === 'housing'
           ? { text: 'Elige la casa. 💼 la paga la Empresa y 🏛️ la paga el Estado.', target: '.bc-card[data-id="residential_low"]' }
@@ -30,6 +44,24 @@ export const GUIDE_STEPS = [
       return { text: 'Hacen falta casas para que lleguen vecinos: toca «Construir».', target: '#btn-toggle-carousel' };
     },
     done: (g, before) => homes(g) > before,
+  },
+  {
+    id: 'jobs',
+    start: (g) => allJobs(g),
+    now: (g) => {
+      if (g.ghostState.active) return placing(g);
+      const { def, jobs } = jobsAdvice(g.simulation);
+      if (!def || jobs < GUIDE_JOBS) return { text: 'Los vecinos necesitarán trabajo. Toca ⏩ y espera a que lleguen los primeros.', target: '[data-speed="2"]' };
+      const name = `«${def.name}»`;
+      if (g.ui.catalog.isOpen) {
+        const tab = CATALOG_TABS.find((t) => t.id === tabOf(def));
+        return g.ui.catalog.tab === tab.id
+          ? { text: `Elige ${name}: da ${jobs} empleos.`, target: `.bc-card[data-id="${def.id}"]` }
+          : { text: `Abre la pestaña «${tab.name}».`, target: `.bc-tab[data-id="${tab.id}"]` };
+      }
+      return { text: `Sin trabajo no viene nadie más. Construye ${name} (${jobs} empleos).`, target: '#btn-toggle-carousel' };
+    },
+    done: (g, before) => allJobs(g) >= before + GUIDE_JOBS,
   },
   {
     id: 'time',
