@@ -33,6 +33,7 @@ import { money, moneyShort } from './format.js';
 import { CityDialog } from './city-dialog.js';
 import { Guide } from './guide.js';
 import { RECOVERY } from './recovery.js';
+import { LoadingScreen } from './loading.js';
 
 export const BUILDING_ICONS = {
   road: '🛣️',
@@ -398,9 +399,8 @@ export class UIManager {
     if (this.elBtnMenuContinue) {
       this.elBtnMenuContinue.addEventListener('click', () => {
         if (!this.game.storage.hasSavedGame()) return;
-        this.hideTitleScreen();
         if (this.game.audio) this.game.audio.playChime();
-        this.showToast('🏙️ ¡Bienvenido de nuevo, Alcalde!');
+        this.enterGame(() => this.showToast('🏙️ ¡Bienvenido de nuevo, Alcalde!'));
       });
     }
 
@@ -436,10 +436,11 @@ export class UIManager {
         const diff = DIFFICULTIES[btn.dataset.difficulty];
         this.game.resetGame(diff.id);
         this.showDifficultyPicker(false);
-        this.hideTitleScreen();
         if (this.game.audio) this.game.audio.playBuild();
-        this.guide.startIfNew();
-        this.showToast(`🌱 ¡Nueva ciudad fundada! Dificultad: ${diff.icon} ${diff.name}`);
+        this.enterGame(() => {
+          this.guide.startIfNew();
+          this.showToast(`🌱 ¡Nueva ciudad fundada! Dificultad: ${diff.icon} ${diff.name}`);
+        });
       });
     }
 
@@ -1210,6 +1211,16 @@ export class UIManager {
     if (!picker || !actions) return;
     picker.hidden = !show;
     actions.hidden = show;
+  }
+
+  /** Entra en la partida por la pantalla de carga: `then` se llama con toda la ciudad dibujada. */
+  enterGame(then) {
+    if (!this.loading) this.loading = new LoadingScreen(this.game, this);
+    this.loading.start(then);
+  }
+
+  isLoading() {
+    return !!this.loading && this.loading.open;
   }
 
   hideTitleScreen() {

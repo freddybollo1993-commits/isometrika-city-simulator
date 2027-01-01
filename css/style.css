@@ -1277,6 +1277,54 @@ button.day-display-group { border: 0; background: none; padding: 6px 4px; font: 
   .title-logo-badge, .title-app-pitch { display: none; }
 }
 
+/* Pantalla de carga (loading.js): la misma portada, con la barra en vez del menú */
+.title-loading { display: none; }
+.title-screen-overlay.loading .title-card-container { display: none; }
+.title-screen-overlay.loading .title-loading {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(390px, 42%);
+  padding: 20px 14px 20px max(24px, env(safe-area-inset-left));
+}
+@media (orientation: landscape) {
+  .title-screen-overlay.loading.bare { justify-content: center; }
+  .title-screen-overlay.loading.bare::after { content: ''; position: absolute; inset: 0; width: auto; background: radial-gradient(circle, rgba(9, 18, 38, 0.94) 0%, rgba(9, 18, 38, 0.8) 45%, rgba(9, 18, 38, 0.6) 100%); pointer-events: none; }
+}
+.load-what { display: flex; justify-content: space-between; margin: 0; color: #e2e8f0; font-size: 1.05rem; font-weight: 700; }
+.load-bar {
+  --done: 0%;
+  position: relative;
+  height: 22px;
+  border: 2px solid #7dd3fc;
+  border-radius: 8px;
+  background: #0b1a33;
+  overflow: hidden;
+}
+.load-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--done);
+  background: repeating-linear-gradient(90deg, #0284c7 0 14px, #0369a1 14px 16px);
+}
+.load-what b { color: #fff; font-variant-numeric: tabular-nums; }
+.load-tip { margin: 0; min-height: 2.8em; color: #cbd5e1; font-size: 0.9rem; line-height: 1.4; }
+.load-skip { border: 1px solid rgba(148, 163, 184, 0.5); color: #e2e8f0; align-self: flex-start; }
+.load-skip[hidden] { display: none; }
+@media (orientation: portrait) {
+  .title-screen-overlay.loading .title-loading {
+    width: 100%;
+    max-width: 520px;
+    min-height: 40vh;
+    padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+    border-radius: 24px 24px 0 0;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    background: rgba(15, 23, 42, 0.92);
+  }
+}
+
 /* Marca y Logo */
 .title-brand {
   display: flex;

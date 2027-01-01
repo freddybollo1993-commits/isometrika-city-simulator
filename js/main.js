@@ -1002,6 +1002,7 @@ export class Game {
     this.camera.centerOnGrid();
     this.ui.updateHUD(this.simulation, this.research);
     this.ui.updateTitleScreen();
+    if (!this.ui.isTitleOpen()) this.ui.enterGame();
   }
 
   loop(stamp) {
@@ -1047,7 +1048,8 @@ export class Game {
     }
 
     // Con una pantalla completa encima, el mapa no se ve: no se dibuja
-    if (!this.ui || !this.ui.isFullscreenOpen()) {
+    this.renderer.loading = !!this.ui && this.ui.isTitleOpen(); // tras el menú o la carga: dibuja los edificios, pero no el mapa
+    if (!this.ui || !this.ui.isFullscreenOpen() || this.ui.isLoading()) {
       try {
         this.renderer.render(
           this.grid,

@@ -342,8 +342,8 @@ export class SettingsHub {
       return;
     } else if (action === 'guide') {
       this.close();
-      if (ui.isTitleOpen()) ui.hideTitleScreen();
-      ui.guide.start();
+      if (ui.isTitleOpen()) ui.enterGame(() => ui.guide.start());
+      else ui.guide.start();
       return;
     } else if (action === 'report') {
       this.close();
@@ -359,8 +359,10 @@ export class SettingsHub {
       input.addEventListener('change', () => {
         if (!input.files.length) return;
         game.storage.importFromFile(input.files[0], () => {
-          ui.showToast('✅ Ciudad importada');
           this.close();
+          const say = () => ui.showToast('✅ Ciudad importada');
+          if (ui.isTitleOpen()) say();
+          else ui.enterGame(say);
         }, (err) => ui.showToast(`❌ Error: ${err.message}`));
       });
       input.click();
@@ -373,7 +375,9 @@ export class SettingsHub {
       if (window.confirm('¿Borrar la ciudad actual y fundar una nueva?')) {
         this.close();
         game.resetGame();
-        ui.showToast('🌱 Nueva ciudad fundada');
+        const say = () => ui.showToast('🌱 Nueva ciudad fundada');
+        if (ui.isTitleOpen()) say();
+        else ui.enterGame(say);
       }
       return;
     }

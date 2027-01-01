@@ -13,7 +13,8 @@
  */
 
 import { hash01 } from './pixel-canvas.js';
-import { grassTones, grassPatch, snowCover, blooming, dimmed, FIELD_PETALS } from './ground-hd.js';
+import { widen, MIST, OUTER_HD } from './outskirts.js';
+import { grassTones, grassPatch, snowCover, blooming, dimmed, smooth, FIELD_PETALS } from './ground-hd.js';
 
 export const TERRAIN_TYPES = { grass: 0, sand: 1, water: 2 };
 
@@ -32,8 +33,19 @@ export function terrainData(grid) {
       variation[i] = t.variation || 0;
     }
   }
-  return { size: n, types, locked, variation };
+  const d = { size: n, types, locked, variation };
+  d.wide = widen(grid, d); // el mapa con la franja de alrededor
+  return d;
 }
+
+/** El mapa y, si se conocen, las piezas de sus alrededores (`around`), de debajo arriba. */
+export function paintMap(d, look) {
+  const img = paintTerrain(d, look);
+  img.around = d.wide ? [d.wide, ...d.wide.coast].map((part) => paintTerrain(part, look)) : [];
+  return img;
+}
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((k) => (k + 0.5) / 16);
 
 const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
@@ -42,11 +54,17 @@ const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), pa
  * @param {{snow:number, cover:number, tint:number, lawn:number[], phase?:number}} look
  * @param {number} seed
  * @returns {{ w:number, h:number, data:Uint8ClampedArray, originX:number }}
+ *   Con `d.pad` pinta solo lo de fuera del mapa, perdiéndose en la niebla; `x`, `y` y `scale` dicen cómo
+ *   colocarlo en el mundo.
  */
 export function paintTerrain(d, look, seed = 0) {
   const n = d.size;
-  const W = n * 32;
-  const H = n * 16 + 4;
+  const pad = d.pad || 0;
+  const ox = d.ox || 0; // casillas que hay antes de la (0, 0) del mapa
+  const oy = d.oy || 0;
+  const K = 1 / (d.scale || 1); // píxeles por píxel de mundo
+  const W = n * 32 * K;
+  const H = n * 16 * K + 4;
   const originX = W / 2;
   const data = new Uint8ClampedArray(W * H * 4);
   const t = look.phase !== undefined ? look.phase : 0.35;
@@ -78,7 +96,7 @@ export function paintTerrain(d, look, seed = 0) {
   const nn = n * NR + 1;
   const noise = new Float32Array(nn * nn);
   for (let y = 0; y < nn; y++) {
-    for (let x = 0; x < nn; x++) noise[y * nn + x] = hash01(x >> 1, y >> 1, seed + 7) * 0.6 + hash01(x, y, seed + 8) * 0.4;
+    for (let x = 0; x < nn; x++) noise[y * nn + x] = hash01((x >> 1) - ox * 3, (y >> 1) - oy * 3, seed + 7) * 0.6 + hash01(x - ox * NR, y - oy * NR, seed + 8) * 0.4;
   }
 
   const [sr, sg, sb] = rgb('#e8d8b0');
@@ -109,6 +127,8 @@ export function paintTerrain(d, look, seed = 0) {
 
   for (let gy = 0; gy < n; gy++) {
     for (let gx = 0; gx < n; gx++) {
+      const far = pad ? Math.max(ox - gx, oy - gy, gx - ox - d.map + 1, gy - oy - d.map + 1) : 0;
+      if (far < 0) continue; // lo tapa el mapa
       const i = gy * n + gx;
       const ty0 = types[i];
       let same = true;
@@ -129,15 +149,16 @@ export function paintTerrain(d, look, seed = 0) {
       const edgeU = gx > 0 && d.locked[i - 1] === 0;
       const edgeV = gy > 0 && d.locked[i - n] === 0;
       // rectángulo de píxeles de la casilla: vértice superior en ((gx−gy)·16, (gx+gy)·8)
-      const cx = originX + (gx - gy) * 16;
-      const cy = 1 + (gx + gy) * 8;
-      for (let py = cy; py < cy + 16; py++) {
+      const cx = originX + (gx - gy) * 16 * K;
+      const cy = 1 + (gx + gy) * 8 * K;
+      const tall = 16 * K;
+      for (let py = cy; py < cy + tall; py++) {
         if (py < 0 || py >= H) continue;
-        const wy = py - 1 + 0.5;
+        const wy = (py - 1 + 0.5) / K;
         const k0 = py - cy;
-        const hw = (k0 < 8 ? 2 * (k0 + 0.5) : 2 * (15.5 - k0)) + 1;
+        const hw = (k0 < tall / 2 ? 2 * (k0 + 0.5) : 2 * (tall - 0.5 - k0)) + 1;
         for (let px = Math.floor(cx - hw); px < Math.ceil(cx + hw); px++) {
-          const wx = px - originX + 0.5;
+          const wx = (px - originX + 0.5) / K;
           const u = (wx / 16 + wy / 8) / 2;
           const v = (wy / 8 - wx / 16) / 2;
           if (Math.floor(u) !== gx || Math.floor(v) !== gy) continue;
@@ -170,7 +191,7 @@ export function paintTerrain(d, look, seed = 0) {
             if (shore < 0.07 + nz * 0.08) { r = fr; g = fg; b = fb; } // rompiente y ondas cortas
             else if (shore < 0.16 + nz * 0.08 && h < 0.4) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; }
             else if (Math.abs(shore - 0.55 - (nz - 0.5) * 0.3) < 0.05 && h < 0.7) { r = (r + fr) / 2; g = (g + fg) / 2; b = (b + fb) / 2; } // segunda ola
-            else if (py % 5 === 0 && rnd(px >> 2, py, 3) < 0.16 - k * 0.06) { r += (fr - r) * 0.25; g += (fg - g) * 0.25; b += (fb - b) * 0.25; }
+            else if (py % 5 === 0 && rnd(px >> 2, py, 3) < 0.16 - k * 0.06) { r += (fr - r) * 0.25 * K; g += (fg - g) * 0.25 * K; b += (fb - b) * 0.25 * K; }
           } else if (ty === 1) {
             const ripple = Math.sin((u * 1.3 + v * 0.7) * 14 + nz * 5) > 0.82;
             r = ripple ? sdr : sr; g = ripple ? sdg : sg; b = ripple ? sdb : sb;
@@ -183,13 +204,13 @@ export function paintTerrain(d, look, seed = 0) {
           } else {
             // césped: base de la estación con manchas, matas, flores u hojas
             // las mismas manchas suaves que el césped en alta densidad, con matas escasas
-            const base = grassPatch(tones, u, v);
+            const base = grassPatch(tones, u - ox, v - oy);
             r = base.col[0]; g = base.col[1]; b = base.col[2];
             const tuft = h < (base.bare ? 0 : base.w > 0.58 ? 0.03 : 0.012);
             if (tuft) { r = autumn[0]; g = autumn[1]; b = autumn[2]; }
-            const field = !base.bare && base.w < 0.56 && base.patch > 0.52 && look.cover > 0.4 ? (blooming(u, v) - 0.58) * (1 - tint) : 0;
+            const field = !base.bare && base.w < 0.56 && base.patch > 0.52 && look.cover > 0.4 ? (blooming(u - ox, v - oy) - 0.58) * (1 - tint) : 0;
             if (field > 0 && h > 1 - field * 0.2) {
-              const petal = FIELD_PETALS[Math.floor(hash01(Math.floor(u / 12), Math.floor(v / 12), 46) * FIELD_PETALS.length)];
+              const petal = FIELD_PETALS[Math.floor(hash01(Math.floor((u - ox) / 12), Math.floor((v - oy) / 12), 46) * FIELD_PETALS.length)];
               r += (petal[0] - r) * 0.7; g += (petal[1] - g) * 0.7; b += (petal[2] - b) * 0.7;
             } else if (spring && h > 0.9985) {
               if ((px + py) % 2) { r = 236; g = 238; b = 200; } else { r = 240; g = 216; b = 96; }
@@ -197,15 +218,25 @@ export function paintTerrain(d, look, seed = 0) {
             if (tint > 0.3 && h > 1 - tint * 0.02) {
               if (px % 3) { r = 217; g = 119; b = 6; } else { r = 180; g = 83; b = 9; }
             }
-            const white = snowCover(look, u, v, base.patch);
+            const white = snowCover(look, u - ox, v - oy, base.patch);
             if (white) { r = white[0]; g = white[1]; b = white[2]; }
           }
           // rejilla apenas insinuada en tierra firme, para orientar al construir
           if (ty !== 2 && (fu < 0.02 || fv < 0.02)) { r *= 0.97; g *= 0.97; b *= 0.97; }
           if (isLocked) {
             const dim = dimmed(r, g, b); // sin desestructurar: se ejecuta en cada píxel
-            r = dim[0]; g = dim[1]; b = dim[2];
-            if ((fu < 0.03 && edgeU) || (fv < 0.03 && edgeV)) { r += (255 - r) * 0.3; g += (255 - g) * 0.3; b += (255 - b) * 0.3; }
+            const away = ty === 2 && pad && d.open ? Math.max(0, Math.min(1, Math.max(ox - u, oy - v, u - ox - d.map, v - oy - d.map) / 16)) : 1;
+            r += (dim[0] - r) * away; g += (dim[1] - g) * away; b += (dim[2] - b) * away;
+            if ((ty !== 2 || !d.open) && ((fu < 0.03 && edgeU) || (fv < 0.03 && edgeV))) { r += (255 - r) * 0.3; g += (255 - g) * 0.3; b += (255 - b) * 0.3; }
+          }
+          if (far > OUTER_HD) {
+            // bancos de niebla: cada vez más densos, en escalones de trama y con el borde ondulado
+            const out = Math.hypot(Math.max(0, ox - u, u - ox - d.map), Math.max(0, oy - v, v - oy - d.map)); // esquinas redondas
+            const wave = smooth(u / 11, v / 11, 93); // entra y sale varias casillas: que no se vea el rombo
+            const bank = smooth(u / 5, v / 5, 91) * 0.6 + smooth(u / 1.8, v / 1.8, 92) * 0.4;
+            const f = (out - OUTER_HD) / (pad - OUTER_HD - 1);
+            const k = Math.max(0, Math.min(1, Math.floor((f * 2.2 - 1.1 + ((bank - 0.5) * 0.7 + (wave - 0.5) * 1.5) * Math.max(0, 1 - f)) * 7 + BAYER[(py & 3) * 4 + (px & 3)]) / 7));
+            r += (MIST[0] - r) * k; g += (MIST[1] - g) * k; b += (MIST[2] - b) * k;
           }
           const o = (py * W + px) * 4;
           data[o] = r;
@@ -216,7 +247,8 @@ export function paintTerrain(d, look, seed = 0) {
       }
     }
   }
-  return { w: W, h: H, data, originX };
+  const scale = 1 / K;
+  return { w: W, h: H, data, originX, scale, x: (oy - ox) * 16 - originX * scale, y: -(ox + oy) * 8 - scale };
 }
 
 /**

@@ -15,6 +15,8 @@ const BEAM = { reach: 2.6, power: 0.95, color: [255, 238, 190] };
 const POOL = 260; // sprites de luz como mucho
 const NEW_LIT = 4; // imágenes iluminadas que se calculan por fotograma: las demás esperan al siguiente
 
+const NONE = [];
+const cellKey = (i, j) => (i + 512) * 4096 + j + 512; // número en vez de texto: se consulta miles de veces por segundo
 const gridOf = (x, y) => [(x / 16 + y / 8) / 2, (y / 8 - x / 16) / 2];
 
 /** Índice de luces fijas por celdas del mapa. Cada luz: { x, y, power, reach, color } en píxeles de mundo. */
@@ -25,7 +27,7 @@ export class LightMap {
 
   add(l) {
     [l.u, l.v] = gridOf(l.x, l.y);
-    const k = `${Math.floor(l.u / CELL)},${Math.floor(l.v / CELL)}`;
+    const k = cellKey(Math.floor(l.u / CELL), Math.floor(l.v / CELL));
     if (!this.cells.has(k)) this.cells.set(k, []);
     this.cells.get(k).push(l);
     this.count++;
@@ -38,7 +40,7 @@ export class LightMap {
     const cu = Math.floor(u / CELL);
     const cv = Math.floor(v / CELL);
     for (let j = cv - 1; j <= cv + 1; j++) for (let i = cu - 1; i <= cu + 1; i++) {
-      for (const l of this.cells.get(`${i},${j}`) || []) {
+      for (const l of this.cells.get(cellKey(i, j)) || NONE) {
         const d = Math.hypot(l.u - u, l.v - v);
         if (d < l.reach) mixIn(sum, l, l.power * (1 - d / l.reach) ** 1.4, l.x - x, (l.y - y) * 2);
       }
@@ -154,8 +156,6 @@ export class StreetLight {
     this.Texture = Texture;
     this.map = new LightMap();
     this.beams = [];
-    this.lits = [];
-    this.shades = [];
     this.shadeTex = [];
     this.on = false;
     this.tick = 0;
@@ -175,7 +175,6 @@ export class StreetLight {
   begin(on, objects, agents, view) {
     this.on = on;
     this.n = 0;
-    this.m = 0;
     this.made = 0;
     if (!on) return;
     this.beams = beamsOf(agents);
@@ -183,7 +182,7 @@ export class StreetLight {
       this.map.clear();
       this.solids = [];
       for (const { entry, sprite } of objects.values()) {
-        if (!entry || !sprite) continue;
+        if (!entry || !sprite || sprite.renderable === false) continue;
         const bx = sprite.x - entry.offX;
         const by = sprite.y - entry.offY;
         const { life } = entry;
@@ -210,8 +209,11 @@ export class StreetLight {
    * @param {object} art   dueño de la imagen: guarda sus copias iluminadas en `art.lit`
    * @param {Function} px  () → { data, w, h } de la imagen de `art`
    * @param {{x,y,z,size?:number, self?:object}} at  pies en el mundo, orden de dibujo y tamaño de la sombra
+   * @param {{lit?:Sprite, shade?:Sprite}} own  sprites propios de quien pregunta: la luz se queda puesta entre un
+   *   cálculo y el siguiente, sin repetirlo en cada fotograma
    */
-  cast(s, art, px, { x, y, z, size = 1, self = null }) {
+  cast(s, art, px, { x, y, z, size = 1, self = null }, own) {
+    StreetLight.off(own);
     if (!this.on || this.n >= POOL || s.alpha <= 0.05) return;
     const light = this.map.at(x, y, this.beams, self);
     if (!light || this.covered(x, y - 3, z)) return;
@@ -220,7 +222,8 @@ export class StreetLight {
     if (s.scale.x < 0 && (side === 'l' || side === 'r')) side = side === 'l' ? 'r' : 'l'; // figura espejada
     const texture = art.loose ? this._loose(art, side) : this._kept(art, side, px);
     if (!texture) return;
-    const o = this._take(this.lits, this.n++, this.layers.lit, 'add');
+    this.n++;
+    const o = this._take(own, 'lit', this.layers.lit, 'add');
     o.texture = texture;
     o.anchor.copyFrom(s.anchor);
     o.scale.copyFrom(s.scale);
@@ -230,7 +233,7 @@ export class StreetLight {
     if (light.focus < 0.3 || light.dy > 0.85) return; // la sombra quedaría detrás de la propia figura
     const k = ((Math.round((Math.atan2(-light.dy, -light.dx) / (Math.PI * 2)) * SIDES) % SIDES) + SIDES) % SIDES;
     if (!this.shadeTex[k]) this.shadeTex[k] = this._texture(SHADOW.W, SHADOW.H, shadowPixels(k));
-    const d = this._take(this.shades, this.m++, this.layers.shade, 'normal');
+    const d = this._take(own, 'shade', this.layers.shade, 'normal');
     d.texture = this.shadeTex[k];
     d.anchor.set(0.5);
     d.scale.set(0.25 * size);
@@ -268,19 +271,26 @@ export class StreetLight {
     return art.tex;
   }
 
-  _take(list, i, layer, blend) {
-    if (!list[i]) {
-      list[i] = new this.Sprite(this.Texture.EMPTY);
-      list[i].blendMode = blend;
-      layer.addChild(list[i]);
+  _take(own, name, layer, blend) {
+    if (!own[name]) {
+      own[name] = new this.Sprite(this.Texture.EMPTY);
+      own[name].blendMode = blend;
+      layer.addChild(own[name]);
     }
-    list[i].visible = true;
-    return list[i];
+    own[name].visible = true;
+    return own[name];
   }
 
-  end() {
-    for (let i = this.n; i < this.lits.length; i++) this.lits[i].visible = false;
-    for (let i = this.m; i < this.shades.length; i++) this.shades[i].visible = false;
+  /** Quien llevaba esta luz sigue iluminado igual, pero se ha movido. */
+  static follow(own, s, x, y) {
+    if (own.lit && own.lit.visible) own.lit.position.copyFrom(s.position);
+    if (own.shade && own.shade.visible) own.shade.position.set(x, y);
+  }
+
+  /** Apaga la luz y la sombra de alguien (se fue, o ya no le alumbra nada). */
+  static off(own) {
+    if (own.lit && own.lit.visible) own.lit.visible = false;
+    if (own.shade && own.shade.visible) own.shade.visible = false;
   }
 
   /** Suelta las copias iluminadas de una imagen que se descarta. */

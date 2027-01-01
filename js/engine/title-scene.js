@@ -12,6 +12,7 @@ import { nightGlow } from './pixel/night-glow.js';
 import { ISLAND } from './pixel/title-art.js';
 
 const FRAME_MS = 40;
+const CALM_MS = 250; // durante la pantalla de carga: el teléfono está ocupado dibujando la ciudad
 const NIGHT_TINT = 'rgb(84, 104, 182)'; // multiplica los colores de noche
 const SEA = { day: ['#2f86bd', '#3b97cb', '#63b4dc'], night: ['#13284f', '#193260', '#2c4c82'] };
 
@@ -51,10 +52,11 @@ export class TitleScene {
   start() {
     if (this.raf) return;
     window.addEventListener('resize', this.onResize);
+    this.calm = false;
     this._layout();
     const loop = (t) => {
       this.raf = requestAnimationFrame(loop);
-      if (t - this.last < FRAME_MS) return;
+      if (t - this.last < (this.calm ? CALM_MS : FRAME_MS)) return;
       this.last = t;
       this.draw(t / 1000);
     };

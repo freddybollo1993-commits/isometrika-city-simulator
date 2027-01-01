@@ -81,6 +81,24 @@ function footTurn(cx, cy, a, b, lane, u, w) {
   return { x: corner.x + d.dx * k, y: corner.y + d.dy * k, rate: Math.min(6, r / Math.max(0.05, Math.abs(side))) };
 }
 
+/** Reparte los coches por bloques de 4×4 casillas; devuelve los que quedan a menos de un bloque de uno dado. */
+function nearby(cars) {
+  const cells = new Map();
+  for (const c of cars) {
+    const k = (c.px >> 2) * 1024 + (c.py >> 2);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(c);
+  }
+  return ({ px, py }) => {
+    const out = [];
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const c = cells.get(((px >> 2) + i) * 1024 + (py >> 2) + j);
+      if (c) out.push(...c);
+    }
+    return out;
+  };
+}
+
 export class Traffic {
   constructor() {
     this.agents = [];
@@ -273,7 +291,7 @@ export class Traffic {
 
     const w = CONFIG.MAP.ROAD_WIDTH;
     const half = w / 2;
-    const lane = this.agents.filter((a) => a.kind === 'car');
+    const lane = nearby(this.agents.filter((a) => a.kind === 'car')); // cada coche mira solo a los de alrededor
     const busy = this.parking.cars.filter((c) => c.state !== 'parked'); // los que entran o salen también cortan el paso
     this._crossing = this.agents.filter((a) => a.crossing && !a.inside);
     this._queue = this.agents.filter((a) => a.waiting && !a.inside); // esperan en la acera a que se ponga en verde
@@ -291,7 +309,7 @@ export class Traffic {
         || (a.t < TURN_R && (a.pdx !== a.dx || a.pdy !== a.dy));
       const before = a.t;
       const { gx, gy, dx, dy, pdx, pdy, ndx, ndy } = a;
-      a.t += dt * a.speed * (a.kind === 'car' ? (turningNow ? TURN_SLOW : 1) * this._pace(a, lane, busy, dt, grid) : (a.rate || 1) * (a.run ? FLEE : a.crossing ? HURRY : 1));
+      a.t += dt * a.speed * (a.kind === 'car' ? (turningNow ? TURN_SLOW : 1) * this._pace(a, lane(a), busy, dt, grid) : (a.rate || 1) * (a.run ? FLEE : a.crossing ? HURRY : 1));
       if (a.kind === 'car' && this.parking.invite(a, before, a.t, hour)) { this.agents.splice(i, 1); continue; }
       while (a.t >= 1) {
         a.t -= 1;

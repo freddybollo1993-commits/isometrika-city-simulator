@@ -350,6 +350,8 @@ export class Camera {
     if (this.keys.ArrowLeft || this.keys.KeyA) this.x += speed;
     if (this.keys.ArrowRight || this.keys.KeyD) this.x -= speed;
 
+    this.keepOnMap();
+
     // 2. Sacudida de terremoto
     if (this.shakeIntensity > 0.3) {
       this.shakeOffsetX = (Math.random() - 0.5) * this.shakeIntensity * 2;
@@ -360,6 +362,26 @@ export class Camera {
       this.shakeOffsetY = 0;
       this.shakeIntensity = 0;
     }
+  }
+
+  /** El centro de la pantalla no sale del mapa: más allá solo hay alrededores y niebla (pixel/outskirts.js). */
+  keepOnMap(size = CONFIG.CANVAS.GRID_SIZE) {
+    if (this.x === this.keptX && this.y === this.keptY && this.zoom === this.keptZoom) return;
+    const [cx, cy] = [this.canvas.clientWidth / 2, this.canvas.clientHeight / 2];
+    const a = (cx - this.x) / this.zoom / (CONFIG.CANVAS.TILE_WIDTH / 2);
+    const b = (cy - this.y) / this.zoom / (CONFIG.CANVAS.TILE_HEIGHT / 2);
+    const keep = (k) => Math.max(0, Math.min(size, k));
+    const [u, v] = [(b + a) / 2, (b - a) / 2];
+    const iso = IsoMath.gridToIso(keep(u), keep(v));
+    // de lejos, además, el borde del mapa no pasa de la mitad del camino entre el centro y el filo de la pantalla
+    const mid = (size * CONFIG.CANVAS.TILE_HEIGHT) / 2;
+    const roomX = Math.max(0, (size * CONFIG.CANVAS.TILE_WIDTH) / 2 - cx / this.zoom / 2);
+    const roomY = Math.max(0, mid - cy / this.zoom / 2);
+    const x = Math.max(-roomX, Math.min(roomX, iso.x));
+    const y = Math.max(mid - roomY, Math.min(mid + roomY, iso.y));
+    this.x = cx - x * this.zoom;
+    this.y = cy - y * this.zoom;
+    [this.keptX, this.keptY, this.keptZoom] = [this.x, this.y, this.zoom];
   }
 
   screenToWorld(clientX, clientY) {

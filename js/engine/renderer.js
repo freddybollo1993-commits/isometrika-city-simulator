@@ -20,6 +20,7 @@ import { nightGlow } from './pixel/night-glow.js';
 import { wildOffset, isNight, shutNow, DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
+import { MIST_HEX } from './pixel/outskirts.js';
 import { agentKey, renderAgent } from './pixel/vehicle-art.js';
 import { polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
 import { renderWarning, renderFlame, renderPuff, renderFlood, puffFor, puffColor, fireLift, FLAME } from './pixel/effects-art.js';
@@ -53,6 +54,12 @@ export class Renderer {
     this.detailVotes = 0;
   }
 
+  /** Para la pantalla de carga (game/loading.js). Este motor solo dibuja lo que está a la vista. */
+  loadProgress() {
+    if (!this.terrain || !this.terrain.grid) return { done: 0, ready: false };
+    return { done: this.pixelCache.size / (this.pixelCache.size + this.deferred || 1), ready: !this.deferred };
+  }
+
   /**
    * Imagen de pixel art de un edificio (suelo y volumen). Hornea en el hilo principal con un
    * presupuesto de tiempo; si se agota, devuelve la última imagen de esa casilla (o null).
@@ -71,7 +78,7 @@ export class Renderer {
   _pixelCached(sig, cell, job) {
     let e = this.pixelCache.get(sig);
     if (!e) {
-      if (this.pixelBaked > 0 && performance.now() > this.pixelDeadline) return this.pixelLast.get(cell) || null;
+      if (this.pixelBaked > 0 && performance.now() > this.pixelDeadline) { this.deferred++; return this.pixelLast.get(cell) || null; }
       this.pixelBaked++;
       const out = renderPixelJob(job());
       e = { S: out.S, ground: out.ground.toCanvas(), body: out.body.toCanvas(), ox: out.ox, oy: out.oy, W: out.W, H: out.H, emitters: out.emitters || [], glow: glowCanvas(out.glow) };
@@ -90,6 +97,13 @@ export class Renderer {
     c.getContext('2d').putImageData(new ImageData(img.data, img.w, img.h), 0, 0);
     this.terrainCanvas = c;
     this.terrainOriginX = img.originX;
+    this.around = img.around.map((part) => {
+      const pc = document.createElement('canvas');
+      pc.width = part.w;
+      pc.height = part.h;
+      pc.getContext('2d').putImageData(new ImageData(part.data, part.w, part.h), 0, 0);
+      return { c: pc, x: part.x, y: part.y, w: part.w * part.scale, h: part.h * part.scale };
+    });
     // casillas de agua con destellos (también en invierno)
     this.waterTiles = [];
     const n = d.size;
@@ -117,6 +131,7 @@ export class Renderer {
     if (!this.terrainCanvas) return;
     // De lejos se suaviza (con píxeles exactos el césped parpadearía al mover la cámara)
     ctx.imageSmoothingEnabled = camera.zoom < 1;
+    for (const o of this.around) ctx.drawImage(o.c, o.x, o.y, o.w, o.h);
     ctx.drawImage(this.terrainCanvas, -this.terrainOriginX, -1);
     ctx.imageSmoothingEnabled = false;
     const z = camera.zoom;
@@ -162,7 +177,8 @@ export class Renderer {
     this.terrain.update(grid, this.season.look);
     this._updateDetail(camera);
     this.pixelBaked = 0;
-    this.pixelDeadline = performance.now() + PIXEL_BAKE_MS;
+    this.deferred = 0; // piezas a la vista que se quedan sin dibujar en este fotograma
+    this.pixelDeadline = performance.now() + (this.loading ? 60 : PIXEL_BAKE_MS);
 
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -170,10 +186,7 @@ export class Renderer {
 
     ctx.clearRect(0, 0, w, h);
 
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, '#f1f5f9');
-    bgGrad.addColorStop(1, '#e2e8f0');
-    ctx.fillStyle = bgGrad;
+    ctx.fillStyle = MIST_HEX; // la niebla de más allá de los alrededores
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();

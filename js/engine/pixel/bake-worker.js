@@ -7,9 +7,10 @@
  */
 
 import { renderPixelJob } from './pixel-buildings.js';
-import { paintTerrain } from './terrain-art.js';
+import { paintMap } from './terrain-art.js';
 import { renderVehicle } from './vehicle-art.js';
 import { renderCreature } from './creature-model.js';
+import { paintGrassChunk } from './ground-hd.js';
 import { nightGlow } from './night-glow.js';
 import { paintIsland } from './title-art.js';
 
@@ -20,8 +21,14 @@ self.onmessage = (e) => {
   try {
     if (kind === 'terrain') {
       // suelo de todo el mapa (terrain-baker.js)
-      const t = paintTerrain(params.d, params.look, params.seed || 0);
-      self.postMessage({ id, terrain: { w: t.w, h: t.h, originX: t.originX, buf: t.data.buffer } }, [t.data.buffer]);
+      const t = paintMap(params.d, params.look);
+      self.postMessage({ id, terrain: t }, [t, ...t.around].map((i) => i.data.buffer));
+      return;
+    }
+    if (kind === 'grass') {
+      const { d, look, cx, cy, S } = params; // trozo de césped de cerca (terrain-hd.js); null si no hay nada que pintar
+      const g = paintGrassChunk(d, look, cx, cy, S);
+      self.postMessage({ id, grass: g && { w: g.w, h: g.h, data: g.data } }, g ? [g.data.buffer] : []);
       return;
     }
     if (kind === 'island') {

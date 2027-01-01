@@ -1,13 +1,12 @@
 /**
  * HORNEADO DEL TERRENO
- * Pinta el suelo del mapa en pixel art (pixel/terrain-art.js). La primera vez con cada cuadrícula se
- * pinta en el hilo principal (durante la carga, para que nunca falte el suelo); los cambios de
- * estación y las expansiones se pintan en un trabajador, y mientras tanto sigue a la vista el
- * terreno anterior. Lo comparten los dos motores: cada uno convierte el resultado a lo suyo
+ * Pinta el suelo del mapa en pixel art (pixel/terrain-art.js) en un trabajador: la primera vez detrás de la
+ * pantalla de carga, que espera a tenerlo (`has`); en los cambios de estación y las expansiones sigue a la
+ * vista el terreno anterior. Sin trabajadores se pinta en el hilo principal. Lo comparten los dos motores: cada uno convierte el resultado a lo suyo
  * (texturas o lienzo) en `onReady`.
  */
 
-import { paintTerrain, terrainData } from './pixel/terrain-art.js';
+import { paintMap, terrainData } from './pixel/terrain-art.js';
 import { Preferences } from '../game/preferences.js';
 
 const WORKER_TIMEOUT = 20000; // un trabajador que tarda más se da por colgado
@@ -19,11 +18,12 @@ export function terrainLookKey(look) {
 }
 
 export class TerrainBaker {
-  /** @param {(r: { img: {w:number,h:number,data:Uint8ClampedArray,originX:number}, d: object }) => void} onReady */
+  /** @param {(r: { img: {w:number,h:number,data:Uint8ClampedArray,originX:number,around:object[]}, d: object }) => void} onReady */
   constructor(onReady) {
     this.onReady = onReady;
     this.grid = null;
     this.key = null; // terreno a la vista
+    this.jobs = 0;
     this.asked = null; // { key, grid, look, d, t } pedido al trabajador
     this.worker = undefined; // se crea al primer cambio de estación (null: sin trabajadores)
   }
@@ -33,18 +33,23 @@ export class TerrainBaker {
     const key = `${terrainLookKey(look)}|${grid.mapLevel || 0}`;
     const fresh = grid !== this.grid;
     if (!fresh && key === this.key) return;
-    if (this.asked && !fresh) {
+    if (this.asked && this.asked.grid === grid) {
       if (performance.now() - this.asked.t < WORKER_TIMEOUT) return; // un trabajo cada vez
       this._dropWorker();
     }
     const d = terrainData(grid);
-    if (fresh || !this._worker()) {
+    if (!this._worker()) {
       this.asked = null;
-      this._show(grid, key, paintTerrain(d, look), d);
+      this._show(grid, key, paintMap(d, look), d);
       return;
     }
-    this.asked = { key, grid, d, t: performance.now() };
-    this.worker.postMessage({ id: 0, kind: 'terrain', params: { d, look } });
+    this.asked = { id: ++this.jobs, key, grid, d, t: performance.now() };
+    this.worker.postMessage({ id: this.jobs, kind: 'terrain', params: { d, look } });
+  }
+
+  /** ¿Está ya a la vista el suelo de esta cuadrícula? */
+  has(grid) {
+    return !!grid && grid === this.grid;
   }
 
   _show(grid, key, img, d) {
@@ -70,14 +75,13 @@ export class TerrainBaker {
 
   _onPainted(msg) {
     const job = this.asked;
+    if (!job || msg.id !== job.id) return; // llegó tarde: ya se pidió el de otra partida
     this.asked = null;
-    if (!job || msg.error || !msg.terrain) {
+    if (msg.error || !msg.terrain) {
       if (msg.error) this._dropWorker();
       return;
     }
-    if (job.grid !== this.grid) return; // llegó tarde: ya hay otra cuadrícula
-    const t = msg.terrain;
-    this._show(job.grid, job.key, { w: t.w, h: t.h, originX: t.originX, data: new Uint8ClampedArray(t.buf) }, job.d);
+    this._show(job.grid, job.key, msg.terrain, job.d);
   }
 
   _dropWorker() {

@@ -181,8 +181,9 @@ export const CHUNK = 4; // casillas por lado de cada trozo del mapa
 /** ¿Casilla de césped sin agua ni arena alrededor? (las orillas las dibuja el terreno base). */
 function plainGrass(d, gx, gy) {
   const n = d.size;
-  for (let y = Math.max(0, gy - 1); y <= Math.min(n - 1, gy + 1); y++) {
-    for (let x = Math.max(0, gx - 1); x <= Math.min(n - 1, gx + 1); x++) if (d.types[y * n + x] !== 0) return false;
+  const p = d.pad || 0;
+  for (let y = Math.max(0, gy + p - 1); y <= Math.min(n - 1, gy + p + 1); y++) {
+    for (let x = Math.max(0, gx + p - 1); x <= Math.min(n - 1, gx + p + 1); x++) if (d.types[y * n + x] !== 0) return false;
   }
   return true;
 }
@@ -193,9 +194,10 @@ function plainGrass(d, gx, gy) {
  */
 export function paintGrassChunk(d, look, cx, cy, S) {
   const n = d.size;
+  const p = d.pad || 0; // casillas de alrededor incluidas en los datos (outskirts.js)
   const ok = [];
   for (let j = 0; j < CHUNK; j++) {
-    for (let i = 0; i < CHUNK; i++) ok.push(cx + i < n && cy + j < n && plainGrass(d, cx + i, cy + j));
+    for (let i = 0; i < CHUNK; i++) ok.push(cx + i + p < n && cy + j + p < n && plainGrass(d, cx + i, cy + j));
   }
   if (!ok.includes(true)) return null;
   const w = CHUNK * 32 * S;
@@ -219,7 +221,7 @@ export function paintGrassChunk(d, look, cx, cy, S) {
       const fu = u - Math.floor(u);
       const fv = v - Math.floor(v);
       if (fu < 0.02 || fv < 0.02) { r *= 0.97; g *= 0.97; b *= 0.97; } // rejilla apenas insinuada
-      const i = Math.floor(v) * n + Math.floor(u);
+      const i = (Math.floor(v) + p) * n + Math.floor(u) + p;
       if (d.locked[i]) {
         [r, g, b] = dimmed(r, g, b);
       }

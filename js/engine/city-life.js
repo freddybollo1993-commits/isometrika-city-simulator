@@ -26,6 +26,7 @@ const EXIT = 16; // segundos que tiene la gente para salir de un edificio que se
 const NEW_FIGURES = 5; // figuras nuevas por fotograma, para que no haya tirón al llegar a una zona llena
 const STEPS = 40; // fotogramas de paso por casilla
 const MAX_FIGURES = 1800; // guardadas (6 KB cada una): con tantos gestos, un tope bajo obligaba a redibujarlas sin parar
+const TURNS_AT = 40; // con más gente que esta a la vista, las parcelas se turnan para avanzar
 const MAX_PEOPLE = 110; // a la vez en pantalla; si hay más, cada edificio cede los que le tocan
 
 const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#e9e4d8', '#0f766e', '#8c2f39', '#475569'];
@@ -1057,6 +1058,24 @@ export class LotLife {
 const SHADE = 0xb9b4da; // a la sombra de un edificio
 export const lookKey = (o) => [o.seed || 0, o.shirt, o.warm ? 1 : 0, o.old ? 1 : 0, o.top, o.pants, o.hat, o.apron, o.child ? 1 : 0, o.trunk ? o.carry + o.trunk : o.carry, o.vest ? 1 : 0, o.tie, o.pack, o.sit ? 1 : 0, o.fem === undefined ? '' : o.fem ? 1 : 0].join('.');
 
+/** Reparte a los peatones por bloques de 4×4 casillas. Devuelve quién podría estar en un rectángulo (sin comprobarlo). */
+function byPlace(agents) {
+  const cells = new Map();
+  for (const a of agents) {
+    const k = (a.px >> 2) * 1024 + (a.py >> 2);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(a);
+  }
+  return (x, y, w, h) => {
+    const out = [];
+    for (let j = Math.floor(y) >> 2; j <= Math.floor(y + h) >> 2; j++) for (let i = Math.floor(x) >> 2; i <= Math.floor(x + w) >> 2; i++) {
+      const c = cells.get(i * 1024 + j);
+      if (c) out.push(...c);
+    }
+    return out;
+  };
+}
+
 export class CityLife {
   constructor(layer, { Sprite, Texture }) {
     this.layer = layer;
@@ -1064,7 +1083,11 @@ export class CityLife {
     this.Texture = Texture;
     this.lots = new Map();
     this.figures = new Map(); // figura → { px, tex, used }
+    this.owned = new WeakMap(); // persona → su sprite: mientras se la vea, no cambia de uno a otro
+    this.free = []; // sprites que nadie usó en el fotograma anterior
+    this.turn = 0;
     this.slots = []; // sprites de personas, cada uno con su lienzo para cuando algo le tapa
+    this.spare = []; // los de `extras` sin usar
     this.extras = []; // bocadillos y pelotas
     this.icons = new Map();
     this.vacated = new Set(); // casas cuyos vecinos se fueron: al arreglarse, vuelven
@@ -1170,25 +1193,49 @@ export class CityLife {
     return false;
   }
 
-  _slot(i) {
-    while (this.slots.length <= i) {
+  /** El sprite de una persona: el que ya tenía, o uno que nadie use. (Repartirlos por orden obligaba a rehacer
+   *  las figuras de todos cada vez que alguien entraba o salía de la vista.) */
+  _slot(p) {
+    let slot = this.owned.get(p);
+    if (slot && slot.owner === p) { slot.turn = this.turn; return slot; }
+    do slot = this.free.pop(); while (slot && slot.turn === this.turn);
+    if (!slot) {
       const s = new this.Sprite(this.Texture.EMPTY);
       s.anchor.set(0.5, FIG.FOOT / FIG.H);
       this.layer.addChild(s);
-      this.slots.push({ s, own: null, ctx: null, e: null, look: null, act: '', code: -1, shown: null, who: null, cut: {}, clear: true, X: 0, Y: 0, mirror: false, life: null });
+      slot = { owner: null, turn: 0, light: {}, s, own: null, ctx: null, e: null, look: null, act: '', code: -1, shown: null, who: null, cut: {}, clear: true, X: 0, Y: 0, mirror: false, life: null };
+      this.slots.push(slot);
     }
-    return this.slots[i];
+    slot.owner = p;
+    slot.turn = this.turn;
+    this.owned.set(p, slot);
+    return slot;
   }
 
-  _extra(i) {
-    while (this.extras.length <= i) {
+  /** Un sprite suelto (bocadillo o pelota); `scene`: la parcela que se lo queda hasta su próximo turno. */
+  _extra(scene) {
+    let x;
+    do x = this.spare.pop(); while (x && x.turn === this.turn);
+    if (!x) {
       const s = new this.Sprite(this.Texture.EMPTY);
       s.anchor.set(0.5, 1);
       s.scale.set(0.25);
       this.layer.addChild(s);
-      this.extras.push(s);
+      x = { s, turn: 0 };
+      this.extras.push(x);
     }
-    return this.extras[i];
+    x.turn = this.turn;
+    if (scene) scene.extras.push(x);
+    return x.s;
+  }
+
+  /** Parcela que no avanza en este fotograma: su gente se queda como estaba. Devuelve cuántas personas son. */
+  _hold(scene, street) {
+    scene.turn = this.turn;
+    for (const slot of scene.slots) slot.turn = this.turn;
+    for (const x of scene.extras) x.turn = this.turn;
+    if (street && street.heads) for (const h of scene.heads) street.heads.push(h);
+    return scene.slots.length;
   }
 
   _icon(key, make) {
@@ -1213,16 +1260,21 @@ export class CityLife {
     this.light = light;
     this.street = street;
     let n = 0;
-    let m = 0;
     let want = 0;
     this.made = 0;
+    this.turn++;
+    // peatones que podrían entrar en algún sitio: se separan una vez, no en cada parcela
+    this.passers = on && view && street && street.traffic ? byPlace(street.traffic.agents.filter((a) => a.kind === 'walker' && !a.inside && !a.dead && !a.run && !(a.nextStop > 0))) : null;
+    // con mucha gente cada parcela avanza cada dos o tres fotogramas, repartidas: el paso va a saltos de un píxel y no se nota
+    this.pace = (this.pace || 60) * 0.95 + (dt > 0 ? Math.min(120, 1 / dt) : 60) * 0.05;
+    const stride = (this.shown || 0) < TURNS_AT ? 1 : this.pace >= 45 ? 3 : 2;
     const share = this.want > MAX_PEOPLE ? MAX_PEOPLE / this.want : 1;
     this.last = this.time; // el fotograma anterior, dure lo que dure
     this.time += dt;
     if (on && view) {
       for (const [key, obj] of objects) {
         const { entry, sprite } = obj;
-        if (!entry || !sprite) continue;
+        if (!entry || !sprite || sprite.renderable === false) continue;
         const life = entry.life || this._leaving(key, obj);
         if (!life) continue;
         const bx = sprite.x - entry.offX;
@@ -1234,6 +1286,15 @@ export class CityLife {
           if (this.vacated.delete(key)) lot.homecoming();
         } else if (lot.life !== life) lot.adopt(life);
         lot.seen = this.time;
+        lot.due = (lot.due || 0) + dt;
+        if (lot.phase === undefined) lot.phase = this.phases = ((this.phases || 0) + 1) % 6;
+        if (stride > 1 && lot.scene && lot.scene.turn === this.turn - 1 && (this.turn + lot.phase) % stride) {
+          n += this._hold(lot.scene, street);
+          want += lot.scene.want;
+          continue;
+        }
+        const scene = { turn: this.turn, want: 0, slots: [], heads: [], extras: [] };
+        lot.scene = scene;
         const gu = (bx / 16 + by / 8) / 2 + life.w / 2;
         const gv = (by / 8 - bx / 16) / 2 + life.h / 2;
         const scare = threats.find((t) => !t.soft && Math.hypot(t.x - gu, t.y - gv) < t.r + life.w / 2);
@@ -1241,7 +1302,8 @@ export class CityLife {
         lot.gx = gu - life.w / 2;
         lot.gy = gv - life.h / 2;
         this._callIn(lot);
-        lot.update(Math.min(dt, 0.1), street ? street.hour : undefined);
+        for (let left = Math.min(lot.due, 0.3); left > 0; left -= 0.1) lot.update(Math.min(left, 0.1), street ? street.hour : undefined);
+        lot.due = 0;
         const zMax = (life.w + life.h) || 1;
         const depth = (d) => sprite.zIndex + 0.1 + Math.max(0, Math.min(1, d / zMax)) * 2.8;
         const room = share < 1 ? Math.max(1, Math.round(lot.people.length * share)) : 1e9;
@@ -1255,14 +1317,18 @@ export class CityLife {
           const wy = by + Y;
           if (wx < view.x0 - 6 || wx > view.x1 + 6 || wy < view.y0 - 2 || wy > view.y1 + 12) continue;
           want++;
+          scene.want++;
           if (shown++ >= room) continue;
           const z = depth(p.fixed ? (ly / 8) + (p.flat ? 0 : 0.6) : p.u + p.v);
-          this._person(this._slot(n++), p, X, Y, wx, wy, life, sprite, z);
-          if (street && street.heads && !p.flat && !p.fixed && !p.hidden) street.heads.push({ x: wx, y: wy, z: z / 4, seed: p.id * 131 + 7, alpha: sprite.alpha * p.alpha, flip: p.id % 2 === 0 });
+          n++;
+          const slot = this._slot(p);
+          scene.slots.push(slot);
+          this._person(slot, p, X, Y, wx, wy, life, sprite, z);
+          if (street && street.heads && !p.flat && !p.fixed && !p.hidden) scene.heads.push({ x: wx, y: wy, z: z / 4, seed: p.id * 131 + 7, alpha: sprite.alpha * p.alpha, flip: p.id % 2 === 0 });
         }
         if (lot.match) {
           const { ball, type } = lot.match;
-          const s = this._extra(m++);
+          const s = this._extra(scene);
           s.texture = this._icon('ball' + type, () => ballPixels(type));
           s.position.set(Math.round((bx + (ball.u - ball.v) * 16) * 4) / 4, Math.round((by + (ball.u + ball.v) * 8 - ball.z + 0.5) * 4) / 4);
           s.zIndex = depth(ball.u + ball.v + 0.05);
@@ -1272,7 +1338,7 @@ export class CityLife {
         for (const e of lot.emotes) {
           if (e.p.hidden) continue;
           const [lx, ly] = LotLife.at(e.p);
-          const s = this._extra(m++);
+          const s = this._extra(scene);
           const kind = e.kind === 'talk' ? 'talk' + (Math.floor(e.age * 4) % 3) : e.kind;
           s.texture = this._icon('e' + kind, () => emotePixels(kind));
           const rise = Math.min(1, e.age * 5);
@@ -1281,11 +1347,12 @@ export class CityLife {
           s.alpha = Math.min(1, e.age * 6, (e.life - e.age) * 4) * sprite.alpha;
           s.visible = true;
         }
+        if (street && street.heads) for (const h of scene.heads) street.heads.push(h);
       }
       // el sobresalto de los peatones que echan a correr
       for (const a of (street && street.traffic && street.traffic.agents) || []) {
         if (!(a.shout > 0) || a.inside || a.x < view.x0 || a.x > view.x1 || a.y < view.y0 || a.y > view.y1) continue;
-        const s = this._extra(m++);
+        const s = this._extra();
         s.texture = this._icon('ealert', () => emotePixels('alert'));
         s.position.set(Math.round((a.x + 2) * 4) / 4, Math.round((a.y - 8.2) * 4) / 4);
         s.zIndex = (a.px + a.py) * 4 + 3;
@@ -1299,8 +1366,18 @@ export class CityLife {
     if (!on) for (const lot of this.lots.values()) lot.empty();
     this.shown = n;
     this.want = want;
-    for (let i = n; i < this.slots.length; i++) this.slots[i].s.visible = false;
-    for (let i = m; i < this.extras.length; i++) this.extras[i].visible = false;
+    this.free.length = 0;
+    for (const slot of this.slots) {
+      if (slot.turn === this.turn) continue;
+      if (slot.s.visible) { slot.s.visible = false; StreetLight.off(slot.light); }
+      this.free.push(slot);
+    }
+    this.spare.length = 0;
+    for (const x of this.extras) {
+      if (x.turn === this.turn) continue;
+      if (x.s.visible) x.s.visible = false;
+      this.spare.push(x);
+    }
   }
 
   /**
@@ -1372,8 +1449,9 @@ export class CityLife {
     if (s && s.traffic && !lot.alarm && lot.cells.length) this._rides(lot);
     if (!s || !s.traffic || lot.alarm || !lot.cells.length || lot.closing) return;
     const { life } = lot;
-    for (const a of s.traffic.agents) {
-      if (a.kind !== 'walker' || a.inside || a.dead || a.run || a.nextStop > 0 || a.passed === lot.key) continue;
+    if (!this.passers) return;
+    for (const a of this.passers(lot.gx - 0.4, lot.gy - 0.4, life.w + 0.8, life.h + 0.8)) {
+      if (a.inside || a.nextStop > 0 || a.passed === lot.key) continue;
       const u = a.px - lot.gx;
       const v = a.py - lot.gy;
       if (u < -0.4 || v < -0.4 || u > life.w + 0.4 || v > life.h + 0.4) continue;
@@ -1399,7 +1477,7 @@ export class CityLife {
   _person(slot, p, X, Y, wx, wy, life, building, z) {
     const { s } = slot;
     const e = this._figure(p, slot);
-    if (!e) { s.visible = false; return; }
+    if (!e) { s.visible = false; StreetLight.off(slot.light); return; }
     if (slot.shown !== e || slot.who !== p || slot.X !== X || slot.Y !== Y || slot.mirror !== p.mirror || slot.life !== life) {
       Object.assign(slot, { shown: e, who: p, X, Y, mirror: p.mirror, life });
       const cut = this._cut(p, e.px, X, Y, life);
@@ -1426,6 +1504,7 @@ export class CityLife {
     s.position.set(wx, wy);
     s.alpha = p.alpha * building.alpha;
     if (s.zIndex !== z) s.zIndex = z;
-    if (this.light && (slot.clear || slot.cut.loose)) this.light.cast(s, slot.clear ? e : slot.cut, () => ({ data: e.px, w: FIG.W, h: FIG.H }), { x: wx, y: wy, z, size: p.look.child ? 0.7 : 1 });
+    if (this.light && (slot.clear || slot.cut.loose)) this.light.cast(s, slot.clear ? e : slot.cut, () => ({ data: e.px, w: FIG.W, h: FIG.H }), { x: wx, y: wy, z, size: p.look.child ? 0.7 : 1 }, slot.light);
+    else StreetLight.off(slot.light);
   }
 }

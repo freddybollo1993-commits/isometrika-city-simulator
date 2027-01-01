@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261231-1630';
+const BUILD = '20261231-1938';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -72,6 +72,7 @@ const PRECACHE = [
   '/js/engine/pixel/market-art.js',
   '/js/engine/pixel/night-glow.js',
   '/js/engine/pixel/office-art.js',
+  '/js/engine/pixel/outskirts.js',
   '/js/engine/pixel/park-art.js',
   '/js/engine/pixel/park-kit.js',
   '/js/engine/pixel/parking-plan.js',
@@ -158,6 +159,7 @@ const PRECACHE = [
   '/js/game/inspection-section.js',
   '/js/game/install.js',
   '/js/game/ledger.js',
+  '/js/game/loading.js',
   '/js/game/maintenance.js',
   '/js/game/management-hub.js',
   '/js/game/missions-hub.js',
