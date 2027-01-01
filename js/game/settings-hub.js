@@ -215,6 +215,7 @@ export class SettingsHub {
             <div class="st-lab">Detalle gráfico</div>
             <div class="st-tg three">${detailButtons}</div>
           </div>
+          ${rendererClass === 'Renderer' && detail > 2 ? `<p class="st-note">⚠️ Ahora mismo se ve como mucho en Alto, porque el juego funciona sin la tarjeta gráfica. ${canvasWhy}</p><button class="st-btn" data-action="gpu">⚡ Volver a usar la tarjeta gráfica</button>` : ''}
           <p class="st-note">${detail >= 4 ? `${DETAIL_NAMES[detail]} usa mucha memoria y puede dar tirones en móviles modestos. ` : ''}El detalle real sube al acercar el zoom.${benchNote}</p>
           <button class="st-btn" data-action="detail-test">${this.benchRunning ? '⏱ Midiendo…' : '⏱ Probar rendimiento'}</button>
           <div class="st-row">

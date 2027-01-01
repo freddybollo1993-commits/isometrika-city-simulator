@@ -7,7 +7,7 @@
 
 import { CONFIG } from './game/config.js';
 import { Preferences } from './game/preferences.js';
-import { recordError, markGpuFailed, gpuFailure, engineChoice, resolveEngine, setCurrentEngine } from './game/diagnostics.js';
+import { recordError, markGpuFailed, gpuFailure, startEngine, onlyOldFailures, setCurrentEngine } from './game/diagnostics.js';
 import { Camera } from './engine/camera.js';
 import { Renderer } from './engine/renderer.js';
 import { IsoMath } from './engine/iso.js';
@@ -38,6 +38,8 @@ window.addEventListener('unhandledrejection', (e) => recordError(`promesa: ${(e.
 const DAY_MS = 5; // ms por fotograma para calcular el día nuevo
 const AREA_PRESS_MS = 450;
 const AREA_PRESS_SLOP_PX = 10;
+
+const RETURN_KEY = 'isometrica_volver'; // la página se recarga en plena partida
 
 function webglSupported() {
   try {
@@ -148,6 +150,10 @@ export class Game {
     this.ui.updateHUD(this.simulation, this.research);
     this.ui.showTitleScreen();
     this.ui.cloudHub.start();
+    try {
+      // vuelta tras perder la GPU: se sigue donde se estaba, sin pasar por el menú
+      if (sessionStorage.getItem(RETURN_KEY)) { sessionStorage.removeItem(RETURN_KEY); this.ui.enterGame(); }
+    } catch (e) { /* sin almacenamiento de sesión */ }
 
     // El tiempo no corre en el menú de inicio: empieza al entrar en la partida (ui.hideTitleScreen)
 
@@ -276,11 +282,18 @@ export class Game {
    * se recarga la página en modo Canvas 2D (?canvas2d).
    */
   createRenderer() {
-    // Motor elegido en Ajustes (WebGL 2, WebGL 2 seguro, WebGL 1, WebGPU o compatible); si ese motor ya
-    // falló en este dispositivo, se arranca con el compatible hasta que el jugador lo reintente
-    const engine = resolveEngine(engineChoice());
+    // Motor elegido en Ajustes (WebGL 2, WebGL 2 seguro, WebGL 1, WebGPU o compatible); si ese motor acaba de
+    // fallar en este dispositivo se prueba otro que use la GPU, y solo si no queda ninguno, el compatible
+    const engine = startEngine();
     setCurrentEngine(engine);
-    const forceCanvas = engine === 'canvas' || new URLSearchParams(window.location.search).has('canvas2d');
+    const url = new URL(window.location.href);
+    const fallback = url.searchParams.get('canvas2d'); // '1' lo pone el juego tras un fallo
+    const forceCanvas = engine === 'canvas' || (fallback !== null && !(fallback === '1' && onlyOldFailures()));
+    if (fallback === '1') {
+      // vale para esta vez, no para siempre que se recargue la pestaña
+      url.searchParams.delete('canvas2d');
+      window.history.replaceState(null, '', url);
+    }
     const supported = engine === 'webgpu' ? !!navigator.gpu || webglSupported() : webglSupported();
     if (!forceCanvas && !gpuFailure(engine) && supported) {
       const pending = { render() {}, resize() {} };
@@ -1095,6 +1108,15 @@ export class Game {
         if (this._renderFails === 1) {
           recordError(`dibujo: ${(err && err.message) || err}`);
           console.error('Error al dibujar:', err);
+        }
+        if (err && err.gpuGone) {
+          // la GPU no ha vuelto: se guarda y se empieza de nuevo con ella, entrando directamente en la ciudad
+          if (!this.ui.isTitleOpen() || this.ui.isLoading()) {
+            if (!this.ui.isLoading()) this.storage.save();
+            try { sessionStorage.setItem(RETURN_KEY, '1'); } catch (e) { /* nada */ }
+          }
+          window.location.reload();
+          return;
         }
         if (this._renderFails >= 30 && this.renderer.constructor.name === 'PixiRenderer') {
           // El motor GPU falla de forma sostenida: se pasa al motor de respaldo con el aviso del motivo

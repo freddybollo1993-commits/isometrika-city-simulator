@@ -33,7 +33,7 @@ import { MIST_HEX, OUTER_TREES, outsideTile } from './pixel/outskirts.js';
 import { agentKey, renderAgent, vehicleParams, walkerParams } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME, damageTier, renderWarning, renderBeacon } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
-import { recordError, markGpuFailed, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
+import { recordError, noteGpuLoss, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
 import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
@@ -296,7 +296,9 @@ export class PixiRenderer {
     const r = this.app.renderer;
     const cv = this.app.canvas || this.canvas;
     const snap = `${kind} a los ${((this.contextLostAt - this.startedAt) / 1000).toFixed(1)} s · fotograma ${this.frame} · caché ${this.textureCache.size} (${(this.cacheBytes / 1048576).toFixed(1)} MB) · objetos ${this.objects.size} · S${this.detailS} · resolución ${r.resolution} · lienzo ${cv.width}×${cv.height}`;
-    markGpuFailed(snap);
+    this.lostFor = 0;
+    this.lostTick = this.contextLostAt;
+    noteGpuLoss(snap);
     recordError(`${this.engineLabel()}: ${snap}`);
   }
 
@@ -2273,9 +2275,13 @@ export class PixiRenderer {
       this.okMarked = true;
       setEngineResult(this.engine, true, `${this.engineLabel()}: 1 min sin fallos`);
     }
-    if (this.contextLostAt && performance.now() - this.contextLostAt > 3000) {
-      // El contexto no se recuperó: el bucle principal lo anota y cambia al motor de respaldo
-      throw new Error(`${this.engineLabel()}: la GPU se perdió y no se recuperó`);
+    if (this.contextLostAt) {
+      // solo cuenta el tiempo con el juego delante: al volver de otra aplicación la GPU tarda un momento en regresar
+      const now = performance.now();
+      this.lostFor += Math.min(1000, now - this.lostTick);
+      this.lostTick = now;
+      if (this.lostFor > 3000) throw Object.assign(new Error(`${this.engineLabel()}: la GPU se perdió y no se recuperó`), { gpuGone: true }); // main.js vuelve a empezar
+      return;
     }
     this.frame++;
     const tickNow = performance.now(); // la animación va por tiempo real, no por fotogramas
