@@ -14,7 +14,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { createDressing } from './dress-kit.js';
-import { bulbString } from './detail-kit.js';
+import { bulbString, parasolTop } from './detail-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, SNOW, STEEL, BIN, textHit, textWidth } from './lot-kit.js';
 
 export const BOULEVARD_LOT_DESIGNS = ['Setos', 'Macetas', 'Toneles', 'Bicicletas'];
@@ -109,9 +109,19 @@ export function renderBoulevard(o) {
     const [px, py] = at(f, l);
     body.rect(px, py - zPole, 1, zPole, STEEL.dark);
     if (winter || o.closed) {
+      if (kit.near) { // plegada: la lona recogida y atada, más estrecha arriba
+        const cx = px + 0.5;
+        for (let i = 0; i < 5 * S; i++) {
+          const t = i / (5 * S);
+          const half = (0.25 + Math.min(t * 1.5, 1) * 0.95 - (Math.abs(t - 0.72) < 0.05 ? 0.35 : 0)) * S;
+          for (let k = Math.round(-half); k < half; k++) body.setPhys(Math.round(cx * S) + k, Math.round((py - zPole) * S) + i, Math.abs(t - 0.72) < 0.05 ? STEEL.dark : k < -half * 0.35 ? parasolRamp.light : k > half * 0.4 ? parasolRamp.dark : (k + 99) % 4 === 0 ? parasolRamp.dark : parasolRamp.mid);
+        }
+        return;
+      }
       body.rect(px - 1, py - zPole, 3, 5, parasolRamp.dark);
       return;
     }
+    if (kit.near) { parasolTop(body, (df, dl, z) => sv(f + df, l + dl, z), front, zPole + 0.6, hs * 1.08, parasolRamp, ramp(shade(hex(st.parasol), 0.9)), snowAt); return; }
     const zr = zPole - 2;
     const apex = sv(f, l, zPole);
     const panel = (a, b, k) => body.surface([a, b, apex], (u, v, z, x, y) => (snowAt(x, y, 1, 11) ? SNOW.light : parasolRamp[k]));
@@ -122,22 +132,26 @@ export function renderBoulevard(o) {
   };
   /** Mesa con dos sillas y sombrilla (vela encendida de noche). */
   const tableSet = (f, l, z0 = 0, umbrella = true) => prop(f, l, () => {
+    const wood = kind === 1 ? '#a9743f' : '#c9a06a';
     const chair = (cf, cl) => {
+      if (kit.near) { kit.near.stool(cf, cl, z0, wood, cf < f ? -1 : 1); return; }
       box(cf - 0.04, cf + 0.04, cl - 0.04, cl + 0.04, z0, z0 + 2, WOOD);
       box(cf - 0.045, cf - 0.03, cl - 0.04, cl + 0.04, z0 + 2, z0 + 4, WOOD);
     };
+    if (kit.near && umbrella && z0 === 0) kit.near.sk.contact(f, l, 0.25, 0.26);
     // una silla mira a la calle y la otra a la fachada
     chair(f - 0.13, l);
     const seated = kit.guest(f - 0.13, l, z0, { sit: true, mirror: front === 'v' }, 0.72);
-    box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, z0 + 3, z0 + 3.8, kind === 1 ? WOOD : WHITE, { top: (u, v, z, x, y) => (snowAt(x, y, 0.9) ? SNOW.light : (kind === 1 ? WOOD.light : WHITE.light)) });
+    if (kit.near) kit.near.roundTable(f, l, z0, kind === 1 ? '#b98250' : '#f4efe4', seated);
+    else box(f - 0.07, f + 0.07, l - 0.07, l + 0.07, z0 + 3, z0 + 3.8, kind === 1 ? WOOD : WHITE, { top: (u, v, z, x, y) => (snowAt(x, y, 0.9) ? SNOW.light : (kind === 1 ? WOOD.light : WHITE.light)) });
     const [x, y] = at(f, l, z0);
-    body.rect(x, y - 3, 1, 3, STEEL.dark);
+    if (!kit.near) body.rect(x, y - 3, 1, 3, STEEL.dark);
     if (night && lit) {
       const [cx, cy] = at(f, l, z0 + 3.8);
       body.set(cx, cy - 1, hex('#fde047'));
       if (z0 === 0) lightPool(f, l, 6, 0.3);
     }
-    if (uhd && seated) {
+    if (uhd && seated && !kit.near) {
       const [px, py] = at(f, l, z0 + 3.8);
       body.rect(px - 1, py - 1, 1.5, 1, WHITE.light); // taza y plato
     }

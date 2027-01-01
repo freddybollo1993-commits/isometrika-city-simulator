@@ -115,7 +115,10 @@ export function renderSchool(o) {
   ck.block(M);
   ck.hvac(0.6, 0.55, M.h, 0.13);
   if (!tier3) ck.hvac(0.6, 1.45, M.h, 0.12);
-  prop((Wk.F0 + Wk.F1) / 2, (Wk.L0 + Wk.L1) / 2, () => ck.block(Wk));
+  prop((Wk.F0 + Wk.F1) / 2, (Wk.L0 + Wk.L1) / 2, () => {
+    ck.block(Wk);
+    if (!tier3) ck.topping((r) => [r.skylight(0.72, 2.02, Wk.h, 0.13, 0.15), r.skylight(0.72, 2.38, Wk.h, 0.13, 0.15), r.vent(0.42, 2.45, Wk.h, 3)]);
+  });
   prop((C.F0 + C.F1) / 2, (C.L0 + C.L1) / 2, () => {
     ck.block(C);
     const cp = ramp(kind === 1 ? '#16a34a' : st.cornice);

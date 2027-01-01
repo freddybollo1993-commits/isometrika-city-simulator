@@ -17,6 +17,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { drawFigure, FIG } from './people-art.js';
+import { enlarge } from './enlarge.js';
 import { toneRamp } from './hi-bit.js';
 import { renderCarModel, MODELS } from './car-model.js';
 
@@ -371,6 +372,14 @@ export function walkerLook(type, seed = 0, style = 0) {
   return look;
 }
 
+/** El peatón de muy cerca: la misma figura al doble. */
+function walkerMax(o, S) {
+  const v = walkerHD(o, S / 2);
+  const pc = new PixelCanvas(v.W, v.H, v.ox, v.oy, S);
+  pc.data.set(enlarge(v.canvas.data, v.canvas.pw, v.canvas.ph));
+  return { ...v, canvas: pc, S };
+}
+
 function walkerHD({ type, seed = 0, frame = 0, dir, style: wear = 0, look: own, run = 0 }, S) {
   const style = run && wear === 2 ? 0 : wear; // al huir se cierra el paraguas
   const [W, H, OX, OY] = [18, 14, 9, 12];
@@ -447,6 +456,7 @@ const STRIDE = [2, 1, 0, -2, -1, 0];
 export function renderWalker(o) {
   const S = o.S || 1;
   const type = WALKERS[o.type] ? o.type : 'man';
+  if (S >= 8) return walkerMax({ ...o, type }, S);
   if (S >= 4) return walkerHD({ ...o, type }, S);
   const seed = o.seed || 0;
   const frame = (o.frame || 0) % WALK_FRAMES;
@@ -628,5 +638,8 @@ export const vehicleParams = (a, night, look, S) => ({ type: a.type, dir: a.dir,
 /** Dibuja un agente del tráfico. */
 export function renderAgent(a, night, look, S) {
   if (a.kind === 'car') return renderVehicle(vehicleParams(a, night, look, S));
-  return renderWalker({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), look: a.look, run: runOf(a), S });
+  return renderWalker(walkerParams(a, look, S));
 }
+
+/** Lo que necesita renderWalker para dibujar un peatón del tráfico. */
+export const walkerParams = (a, look, S) => ({ type: a.type, seed: a.seed % 8, dir: a.dir, frame: a.frame, style: walkerStyle(a, look), look: a.look, run: runOf(a), S });

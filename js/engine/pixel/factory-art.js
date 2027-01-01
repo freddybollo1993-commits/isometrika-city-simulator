@@ -14,6 +14,7 @@
 
 import { PixelCanvas, hex, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
+import { createDressing } from './dress-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, ASPHALT, SNOW, STEEL, CAR_COLORS, textHit, textWidth } from './lot-kit.js';
 
 export const FACTORY_LOT_DESIGNS = ['Césped', 'Contenedores', 'Aparcamiento grande', 'Depósitos'];
@@ -121,7 +122,7 @@ export function renderFactory(o) {
   const fence = (fa, la, fb, lb) => prop((fa + fb) / 2, (la + lb) / 2, () => {
     body.surface([sv(fa, la, 0), sv(fb, lb, 0), sv(fb, lb, 5), sv(fa, la, 5)], (u, v, z, x, y) => {
       if (z > 4.6) return STEEL.light;
-      const m = hd ? 4 : 3;
+      const m = S >= 8 ? 10 : hd ? 4 : 3;
       return ((x + y) % m === 0 || (x - y + 300) % m === 0) ? (snowAt(x, y, 0.4) ? SNOW.light : STEEL.mid) : null;
     });
     const n = Math.max(1, Math.round(Math.hypot(fb - fa, lb - la) / 0.5));
@@ -362,6 +363,10 @@ export function renderFactory(o) {
     side: officeSide,
     top: (u, v, z, x, y) => (snowAt(x, y, 1.15, 7) ? SNOW.light : [190, 196, 205, 255]),
   });
+  if (kit.near) { // de muy cerca, la cubierta de las oficinas lleva sus máquinas
+    const { roof, onRoof } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+    onRoof([roof.chiller(OF[0] + 0.35, OL[0] + 0.4, officeH, 2), roof.skylight(OF[0] + 0.5, (OL[0] + OL[1]) / 2 + 0.25, officeH, 0.14, 0.2), roof.vent(OF[0] + 0.25, OL[1] - 0.3, officeH, 3), roof.hatch(OF[1] - 0.4, OL[0] + 0.35, officeH)]);
+  }
   // rótulo sobre el tejado de las oficinas
   const sl0 = OL[0] + 0.15;
   const sl1 = OL[1] - 0.15;

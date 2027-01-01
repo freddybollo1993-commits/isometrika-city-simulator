@@ -17,6 +17,17 @@ import { FIG } from './people-art.js';
 export { stage };
 export const NAV = 8; // celdas por casilla
 
+/** Lo más cercano de cada bloque de 8×8 píxeles de `dep`: descarta deprisa a quien nada tapa (city-life.js). */
+export function nearMap({ dep, pw, ph }) {
+  const bw = Math.ceil(pw / 8);
+  const near = new Uint8Array(bw * Math.ceil(ph / 8));
+  for (let y = 0, n = 0; y < ph; y++) for (let x = 0; x < pw; x++, n++) {
+    const b = (y >> 3) * bw + (x >> 3);
+    if (dep[n] > near[b]) near[b] = dep[n];
+  }
+  return near;
+}
+
 /** Prepara la escena para un dibujo con vecinos vivos (o la apaga). Devuelve cómo restaurarla. */
 export function openStage(on, mute = false) {
   const saved = { ...stage };

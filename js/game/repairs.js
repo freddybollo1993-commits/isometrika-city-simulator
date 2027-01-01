@@ -197,7 +197,7 @@ export class RepairSystem {
     if (!t || !t.building || t.damage > 0) return false;
     g.damageTile(t.gx, t.gy, amount);
     this._brokenAt = -1;
-    g.accessStale = true;
+    g.redraw = g.accessStale = true;
     if (e) e.roads = (e.roads || 0) + 1;
     return true;
   }

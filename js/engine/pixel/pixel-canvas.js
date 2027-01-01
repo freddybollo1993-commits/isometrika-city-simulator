@@ -151,6 +151,8 @@ export class PixelCanvas {
     this.pw = width * S;
     this.ph = height * S;
     this.data = new Uint8ClampedArray(this.pw * this.ph * 4);
+    this.done = S >= 8 ? new Uint8Array(this.pw * this.ph) : null; // piezas que ya traen su volumen y su luz
+    this.made = 0;
     if (stage.survey && S < 4) this.track(); // edificio dañado de lejos: también hace falta su volumen
   }
 
@@ -172,11 +174,20 @@ export class PixelCanvas {
     this.dep = new Float32Array(this.pw * this.ph);
   }
 
+  /** Pinta con draw() una pieza ya modelada, que el acabado de cerca (fine-kit.js) no retoca; 2: follaje. */
+  finished(draw, made = 1) {
+    const old = this.made;
+    this.made = made;
+    draw();
+    this.made = old;
+  }
+
   /** Píxel real (sin escalar). */
   setPhys(px, py, c) {
     if (px < 0 || py < 0 || px >= this.pw || py >= this.ph) return;
     const i = (py * this.pw + px) * 4;
     if (this.geo) this.geo[i + 3] = 0;
+    if (this.done) this.done[i >> 2] = this.made;
     if (this.tick) {
       this.tick[i >> 2] = stage.tick;
       if (stage.key) this.dep[i >> 2] = stage.key;
@@ -251,6 +262,7 @@ export class PixelCanvas {
   /** Disco con luz arriba-izquierda (4 tonos de la rampa). `keep(x, y)` descarta píxeles reales (follaje que cae). */
   disk(cx, cy, r, rp, keep = null) {
     const S = this.S;
+    if (S >= 8) { this.ball(cx, cy, r, rp, keep); return; }
     const lim = r * r + r * 0.5;
     for (let py = (cy - r) * S; py < (cy + r + 1) * S; py++) {
       for (let px = (cx - r) * S; px < (cx + r + 1) * S; px++) {
@@ -264,13 +276,40 @@ export class PixelCanvas {
     }
   }
 
+  /** El disco de muy cerca: esfera en siete tonos, o mata de contorno irregular si es verde. */
+  ball(cx, cy, r, rp, keep) {
+    const S = this.S;
+    const R = Math.sqrt(r * r + r * 0.5);
+    const leafy = rp.mid[1] > rp.mid[0] + 10 && rp.mid[1] > rp.mid[2] + 6;
+    const [x0, y0] = [cx + 0.5, cy + 0.5];
+    for (let py = Math.floor((y0 - R - 1) * S); py < (y0 + R + 1) * S; py++) {
+      for (let px = Math.floor((x0 - R - 1) * S); px < (x0 + R + 1) * S; px++) {
+        const dx = (px + 0.5) / S - x0;
+        const dy = (py + 0.5) / S - y0;
+        const a = leafy ? Math.atan2(dy, dx) : 0;
+        const edge = leafy ? R * (0.96 + 0.07 * Math.sin(a * 5 + cx) + 0.05 * Math.sin(a * 9 + cy * 2)) : R;
+        const d = (dx * dx + dy * dy) / (edge * edge);
+        if (d > 1 || (keep && !keep(px, py))) continue;
+        let t = (-0.55 * dx - 0.72 * dy) / R + Math.sqrt(1 - d) * 0.45 - 0.2;
+        if (leafy) t += Math.sin(dx * 2.3 + cx) * Math.sin(dy * 2.9 + cy) * 0.3;
+        const q = Math.round(Math.max(0, Math.min(3, 1.55 + t * 2)) * 2) / 2; // 0 sombra … 3 luz
+        const ramp4 = [rp.shadow, rp.dark, rp.mid, rp.light];
+        const k = Math.min(2, Math.floor(q));
+        this.setPhys(px, py, mix(ramp4[k], ramp4[k + 1], q - k));
+      }
+    }
+  }
+
   /**
    * Cara plana a partir de vértices 3D [[u, v, z], …]. `fn(u, v, z, x, y)` devuelve el color del
    * píxel real (x, y) (o null para dejarlo transparente); u, v y z son continuos.
    */
   surface(verts, fn) {
     const S = this.S;
-    const pts = verts.map(([u, v, z]) => this.project(u, v, z));
+    // de muy cerca los vértices caen en el píxel real: las piezas finas conservan su grosor
+    const pts = S >= 8
+      ? verts.map(([u, v, z]) => [Math.round((this.ox + (u - v) * HX) * S) / S, Math.round((this.oy + (u + v) * HY - z) * S) / S])
+      : verts.map(([u, v, z]) => this.project(u, v, z));
     const inv = makeInverse(verts, this.ox, this.oy);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const [x, y] of pts) {

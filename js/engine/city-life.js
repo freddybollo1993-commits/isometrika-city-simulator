@@ -12,8 +12,10 @@
  * los edificios que se ven y de cerca. El movimiento va por segundos, igual en 60 que en 120 Hz.
  */
 
-import { ACTS, FIG, figurePixels, emotePixels, ballPixels } from './pixel/people-art.js';
-import { NAV } from './pixel/life-kit.js';
+import { enlarge } from './pixel/enlarge.js';
+import { ACTS, FIG, poseOf, figurePixels, emotePixels, ballPixels } from './pixel/people-art.js';
+import { rank, hide, show, enter } from './depth.js';
+import { NAV, nearMap } from './pixel/life-kit.js';
 import { StreetLight } from './street-light.js';
 import { partOf, weigh, choose, secsOf, meeting, stopBy, stayOf, carryOut } from './behavior.js';
 import { walkerLook } from './pixel/vehicle-art.js';
@@ -26,7 +28,10 @@ const EXIT = 16; // segundos que tiene la gente para salir de un edificio que se
 const NEW_FIGURES = 5; // figuras nuevas por fotograma, para que no haya tirón al llegar a una zona llena
 const STEPS = 40; // fotogramas de paso por casilla
 const MAX_FIGURES = 1800; // guardadas (6 KB cada una): con tantos gestos, un tope bajo obligaba a redibujarlas sin parar
+const NEW_LOTS = 2; // parcelas que estrenan gente (o imagen) por fotograma
 const TURNS_AT = 40; // con más gente que esta a la vista, las parcelas se turnan para avanzar
+const TURN_MS = 3.5; // ms por fotograma para hacer avanzar parcelas cuando se turnan: las demás esperan al siguiente
+const LATE = 0.22; // s que puede esperar una parcela como mucho
 const MAX_PEOPLE = 110; // a la vez en pantalla; si hay más, cada edificio cede los que le tocan
 
 const SHIRTS = ['#d9542c', '#2f6fd0', '#e8a22c', '#c2447c', '#3f9a63', '#7c5cc4', '#e9e4d8', '#0f766e', '#8c2f39', '#475569'];
@@ -94,6 +99,8 @@ export const CAST_KINDS = Object.keys(CAST);
 
 const LOOKS = new Map(); // vecinos ya inventados de cada tipo de edificio: comparten imágenes
 const CROWD = 14;
+const TOWN = 34; // aspectos de la gente corriente, los mismos en toda la ciudad: con uno propio para cada tipo de edificio nunca se repetía una imagen
+const KIDS = 10; // …y de los niños
 
 /** Hacia dónde mira quien se mueve en (du, dv): de espaldas si se aleja, espejado si va a la izquierda. */
 export function facing(du, dv) {
@@ -317,18 +324,22 @@ export class LotLife {
   /** Un vecino del grupo de este tipo de edificio que no esté ya en la parcela. */
   _look(role) {
     const warm = this.life.snow > 0.3;
-    const key = `${this.life.kind}|${role}|${warm ? 1 : 0}`;
-    if (!LOOKS.has(key)) LOOKS.set(key, Array.from({ length: CROWD }, () => this._newLook(role, warm)));
-    const list = LOOKS.get(key);
+    const c = this.cast;
+    const wear = role === 'staff' ? c.wear : c.dress;
+    const child = role !== 'staff' && this.random() < (c.kids || 0);
+    const common = role !== 'staff' && !wear;
+    const key = `${common ? 'calle' : `${this.life.kind}|${role}`}|${warm ? 1 : 0}|${child ? 1 : 0}`;
+    if (!LOOKS.has(key)) LOOKS.set(key, Array.from({ length: child ? KIDS : common ? TOWN : role === 'staff' ? CROWD / 2 : CROWD }, () => this._newLook(role, warm, child)));
+    let list = LOOKS.get(key);
+    if (c.elders === 0) list = list.filter((l) => !l.old);
     const free = list.filter((l) => !this.people.some((p) => p.face === l));
     return this._pick(free.length ? free : list);
   }
 
-  _newLook(role, warm) {
+  _newLook(role, warm, child) {
     const r = this.random;
     const c = this.cast;
     const wear = (role === 'staff' ? c.wear : c.dress) || {};
-    const child = role !== 'staff' && r() < (c.kids || 0);
     const look = {
       seed: Math.floor(r() * 240),
       shirt: this._pick(wear.shirts || SHIRTS),
@@ -341,7 +352,7 @@ export class LotLife {
     if (wear.pack && r() < 0.6) look.pack = wear.pack;
     if (wear.carry && r() < 0.5) look.carry = wear.carry;
     if (child) look.child = true;
-    else if (role !== 'staff' && c.elders !== 0 && r() < 0.12) look.old = true;
+    else if (role !== 'staff' && r() < 0.12) look.old = true;
     if (warm) {
       look.warm = true;
       if (!look.hat && r() < 0.6) look.hat = '#c0392b';
@@ -1076,9 +1087,22 @@ function byPlace(agents) {
   };
 }
 
+/** El mismo recorte en la figura al doble: cada píxel tapado de la pequeña quita cuatro. */
+function hideBig(big, small, px) {
+  const out = new Uint8ClampedArray(big);
+  const W = FIG.W * 2;
+  for (let j = 0, n = 3; j < FIG.H; j++) for (let i = 0; i < FIG.W; i++, n += 4) {
+    if (small[n] || !px[n]) continue;
+    const k = ((j * 2) * W + i * 2) * 4 + 3;
+    out[k] = out[k + 4] = out[k + W * 4] = out[k + W * 4 + 4] = 0;
+  }
+  return out;
+}
+
 export class CityLife {
-  constructor(layer, { Sprite, Texture }) {
+  constructor(layer, { Sprite, Texture, store }) {
     this.layer = layer;
+    this.store = store; // láminas de imágenes (atlas.js)
     this.Sprite = Sprite;
     this.Texture = Texture;
     this.lots = new Map();
@@ -1095,29 +1119,24 @@ export class CityLife {
     this.shown = 0;
   }
 
-  _canvas(w, h, data) {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    if (data) c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
-    return c;
-  }
-
-  _texture(canvas) {
-    const t = this.Texture.from(canvas);
-    t.source.scaleMode = 'nearest';
-    return t;
-  }
-
   _figure(p, slot) {
-    const f = LotLife.frame(p);
+    const f = poseOf(p.act, LotLife.frame(p));
     const code = f * 2 + (p.back ? 1 : 0);
-    if (slot.look === p.look && slot.act === p.act && slot.code === code && slot.e) { slot.e.used = this.time; return slot.e; }
+    if (slot.look === p.look && slot.act === p.act && slot.code === code && slot.e && (slot.e.big || !this.big)) { slot.e.used = this.time; return slot.e; }
     if (p.keyLook !== p.look) { p.keyLook = p.look; p.key = lookKey(p.look); }
     const key = `${p.key}|${p.act}|${code}`;
     let e = this.figures.get(key);
+    if (this.desk && this.desk.open && (!e || (this.big && !e.big))) {
+      const big = !!this.big;
+      this.desk.ask(`${key}|${big ? 2 : 1}`, 'figure', { look: p.look, back: p.back, act: p.act, f, big, night: !!(this.light && this.light.on) }, (m) => {
+        const had = this.figures.get(key);
+        const shown = { px: big ? m.big : m.px, tex: null, fit: m.fit, lights: m.lights };
+        if (had) { if (big && !had.big) had.big = shown; } else this.figures.set(key, big ? { key, px: m.px, tex: null, used: this.time, big: shown } : { key, used: this.time, ...shown });
+      });
+      if (!e) return slot.who === p ? slot.e : null; // sigue un instante con la anterior
+    }
     if (!e) {
-      if (this.made >= NEW_FIGURES) return slot.who === p ? slot.e : null; // sigue un instante con la anterior
+      if (this.made >= (this.pace < 45 ? 2 : NEW_FIGURES)) return slot.who === p ? slot.e : null; // sigue un instante con la anterior
       this.made++;
       e = { key, px: figurePixels({ ...p.look, back: p.back }, p.act, f), tex: null, used: 0 };
       this.figures.set(key, e);
@@ -1134,8 +1153,11 @@ export class CityLife {
     const live = new Set(this.slots.map((s) => s.e)); // las que siguen puestas en un sprite no se tocan
     for (const [k, e] of this.figures) {
       if (this.time - e.used < 15 || live.has(e)) continue;
-      if (e.tex) e.tex.destroy(true);
-      StreetLight.free(e);
+      for (const art of [e, e.big]) {
+        if (!art) continue;
+        if (art.tex) this.store.drop(art.tex);
+        StreetLight.free(art, this.store);
+      }
       this.figures.delete(k);
     }
   }
@@ -1181,13 +1203,7 @@ export class CityLife {
   /** Descarte rápido por bloques de 8×8: ¿hay algo más cercano que `lim` en ese rectángulo? */
   _covered(life, x0, y0, x1, y1, lim) {
     const bw = Math.ceil(life.pw / 8);
-    if (!life.near) {
-      life.near = new Uint8Array(bw * Math.ceil(life.ph / 8));
-      for (let y = 0, n = 0; y < life.ph; y++) for (let x = 0; x < life.pw; x++, n++) {
-        const b = (y >> 3) * bw + (x >> 3);
-        if (life.dep[n] > life.near[b]) life.near[b] = life.dep[n];
-      }
-    }
+    if (!life.near) life.near = nearMap(life); // sin trabajadores
     const [i1, j1] = [Math.min(life.pw - 1, x1) >> 3, Math.min(life.ph - 1, y1) >> 3];
     for (let j = Math.max(0, y0) >> 3; j <= j1; j++) for (let i = Math.max(0, x0) >> 3; i <= i1; i++) if (life.near[j * bw + i] > lim) return true;
     return false;
@@ -1202,8 +1218,8 @@ export class CityLife {
     if (!slot) {
       const s = new this.Sprite(this.Texture.EMPTY);
       s.anchor.set(0.5, FIG.FOOT / FIG.H);
-      this.layer.addChild(s);
-      slot = { owner: null, turn: 0, light: {}, s, own: null, ctx: null, e: null, look: null, act: '', code: -1, shown: null, who: null, cut: {}, clear: true, X: 0, Y: 0, mirror: false, life: null };
+      enter(this.layer, s);
+      slot = { owner: null, turn: 0, light: {}, s, own: null, e: null, look: null, act: '', code: -1, shown: null, who: null, cut: {}, clear: true, X: 0, Y: 0, mirror: false, life: null };
       this.slots.push(slot);
     }
     slot.owner = p;
@@ -1214,13 +1230,13 @@ export class CityLife {
 
   /** Un sprite suelto (bocadillo o pelota); `scene`: la parcela que se lo queda hasta su próximo turno. */
   _extra(scene) {
-    let x;
-    do x = this.spare.pop(); while (x && x.turn === this.turn);
+    let x = scene && scene.before && scene.before.find((q) => q.turn !== this.turn); // los que ya tenía: no se apaga uno y se enciende otro
+    if (!x) do x = this.spare.pop(); while (x && x.turn === this.turn);
     if (!x) {
       const s = new this.Sprite(this.Texture.EMPTY);
       s.anchor.set(0.5, 1);
       s.scale.set(0.25);
-      this.layer.addChild(s);
+      enter(this.layer, s);
       x = { s, turn: 0 };
       this.extras.push(x);
     }
@@ -1242,7 +1258,7 @@ export class CityLife {
     let t = this.icons.get(key);
     if (!t) {
       const { w, h, data } = make();
-      t = this._texture(this._canvas(w, h, data));
+      t = this.store.add(data, w, h);
       this.icons.set(key, t);
     }
     return t;
@@ -1261,39 +1277,48 @@ export class CityLife {
     this.street = street;
     let n = 0;
     let want = 0;
+    let opened = 0;
     this.made = 0;
     this.turn++;
     // peatones que podrían entrar en algún sitio: se separan una vez, no en cada parcela
     this.passers = on && view && street && street.traffic ? byPlace(street.traffic.agents.filter((a) => a.kind === 'walker' && !a.inside && !a.dead && !a.run && !(a.nextStop > 0))) : null;
     // con mucha gente cada parcela avanza cada dos o tres fotogramas, repartidas: el paso va a saltos de un píxel y no se nota
-    this.pace = (this.pace || 60) * 0.95 + (dt > 0 ? Math.min(120, 1 / dt) : 60) * 0.05;
-    const stride = (this.shown || 0) < TURNS_AT ? 1 : this.pace >= 45 ? 3 : 2;
+    this.pace = (this.pace || 60) * 0.95 + (dt > 0 ? Math.min(120, (this.halved ? 2 : 1) / dt) : 60) * 0.05;
+    const stride = (this.shown || 0) < TURNS_AT ? 1 : this.pace >= 45 && !this.halved ? 3 : 2;
     const share = this.want > MAX_PEOPLE ? MAX_PEOPLE / this.want : 1;
     this.last = this.time; // el fotograma anterior, dure lo que dure
     this.time += dt;
     if (on && view) {
-      for (const [key, obj] of objects) {
+      const from = performance.now();
+      let rest = false; // se acabó el tiempo de este fotograma
+      for (const [key, obj] of this._queueOf((street && street.shown) || objects, stride)) {
         const { entry, sprite } = obj;
         if (!entry || !sprite || sprite.renderable === false) continue;
-        const life = entry.life || this._leaving(key, obj);
+        let life = entry.life || this._leaving(key, obj);
         if (!life) continue;
         const bx = sprite.x - entry.offX;
         const by = sprite.y - entry.offY;
         if (bx + life.w * 16 < view.x0 || bx - life.h * 16 > view.x1 || by + (life.w + life.h) * 8 < view.y0 || by - 24 > view.y1) continue;
         let lot = this.lots.get(key);
         if (!lot || lot.life.kind !== life.kind || lot.life.w !== life.w || (lot.out && entry.life)) {
+          if (opened++ >= NEW_LOTS) continue;
           lot = this._newLot(life, key);
           if (this.vacated.delete(key)) lot.homecoming();
-        } else if (lot.life !== life) lot.adopt(life);
+        } else if (lot.life !== life) {
+          if (opened++ < NEW_LOTS) lot.adopt(life);
+          else life = lot.life; // le toca en los siguientes fotogramas
+        }
         lot.seen = this.time;
+        lot.asleep = false;
         lot.due = (lot.due || 0) + dt;
         if (lot.phase === undefined) lot.phase = this.phases = ((this.phases || 0) + 1) % 6;
-        if (stride > 1 && lot.scene && lot.scene.turn === this.turn - 1 && (this.turn + lot.phase) % stride) {
+        if (stride > 1 && !rest) rest = performance.now() - from > (this.turnMs || TURN_MS);
+        if (stride > 1 && lot.scene && lot.scene.turn === this.turn - 1 && lot.due < LATE && (rest || (this.turn + lot.phase) % stride)) {
           n += this._hold(lot.scene, street);
           want += lot.scene.want;
           continue;
         }
-        const scene = { turn: this.turn, want: 0, slots: [], heads: [], extras: [] };
+        const scene = { turn: this.turn, want: 0, slots: [], heads: [], extras: [], before: lot.scene && lot.scene.turn === this.turn - 1 ? lot.scene.extras : null };
         lot.scene = scene;
         const gu = (bx / 16 + by / 8) / 2 + life.w / 2;
         const gv = (by / 8 - bx / 16) / 2 + life.h / 2;
@@ -1331,9 +1356,9 @@ export class CityLife {
           const s = this._extra(scene);
           s.texture = this._icon('ball' + type, () => ballPixels(type));
           s.position.set(Math.round((bx + (ball.u - ball.v) * 16) * 4) / 4, Math.round((by + (ball.u + ball.v) * 8 - ball.z + 0.5) * 4) / 4);
-          s.zIndex = depth(ball.u + ball.v + 0.05);
+          rank(s, depth(ball.u + ball.v + 0.05));
+          show(s);
           s.alpha = sprite.alpha;
-          s.visible = true;
         }
         for (const e of lot.emotes) {
           if (e.p.hidden) continue;
@@ -1343,9 +1368,9 @@ export class CityLife {
           s.texture = this._icon('e' + kind, () => emotePixels(kind));
           const rise = Math.min(1, e.age * 5);
           s.position.set(Math.round((bx + lx + 2) * 4) / 4, Math.round((by + ly - (e.p.look.child ? 5.8 : 7.2) - rise) * 4) / 4);
-          s.zIndex = sprite.zIndex + 3;
+          rank(s, sprite.zIndex + 3);
+          show(s);
           s.alpha = Math.min(1, e.age * 6, (e.life - e.age) * 4) * sprite.alpha;
-          s.visible = true;
         }
         if (street && street.heads) for (const h of scene.heads) street.heads.push(h);
       }
@@ -1355,12 +1380,12 @@ export class CityLife {
         const s = this._extra();
         s.texture = this._icon('ealert', () => emotePixels('alert'));
         s.position.set(Math.round((a.x + 2) * 4) / 4, Math.round((a.y - 8.2) * 4) / 4);
-        s.zIndex = (a.px + a.py) * 4 + 3;
+        rank(s, (a.px + a.py) * 4 + 3);
+        show(s);
         s.alpha = Math.min(1, a.shout * 4);
-        s.visible = true;
       }
-      for (const lot of this.lots.values()) if (lot.seen !== this.time) lot.empty();
-      if (this.lots.size > 60) for (const [k, l] of this.lots) if (this.time - l.seen > 20 || !objects.has(k)) this.lots.delete(k);
+      for (const lot of this.lots.values()) if (lot.seen !== this.time && !lot.asleep) { lot.empty(); lot.asleep = true; }
+      if (this.lots.size > 60 && this.turn % 60 === 0) for (const [k, l] of this.lots) if (this.time - l.seen > 20 || !objects.has(k)) this.lots.delete(k);
       this._trim();
     }
     if (!on) for (const lot of this.lots.values()) lot.empty();
@@ -1369,15 +1394,26 @@ export class CityLife {
     this.free.length = 0;
     for (const slot of this.slots) {
       if (slot.turn === this.turn) continue;
-      if (slot.s.visible) { slot.s.visible = false; StreetLight.off(slot.light); }
-      this.free.push(slot);
+      hide(slot.s);
+      StreetLight.off(slot.light);
+      if (!slot.s.gone) this.free.push(slot); // (el que acaba de irse, cuando salga de la lista de dibujo)
     }
     this.spare.length = 0;
     for (const x of this.extras) {
       if (x.turn === this.turn) continue;
-      if (x.s.visible) x.s.visible = false;
-      this.spare.push(x);
+      hide(x.s);
+      if (!x.s.gone) this.spare.push(x);
     }
+  }
+
+  /** Los edificios a la vista; cuando las parcelas se turnan, primero las que llevan más tiempo esperando. */
+  _queueOf(shown, stride) {
+    if (stride === 1) return shown;
+    const due = (pair) => { const lot = this.lots.get(pair[0]); return lot ? lot.due || 0 : 0; };
+    const list = this.line || (this.line = []);
+    list.length = 0;
+    for (const pair of shown) if (pair[1].entry && (pair[1].entry.life || pair[1].tier >= 1 || this.lots.has(pair[0]))) { pair.due = due(pair); list.push(pair); }
+    return list.sort((a, b) => b.due - a.due);
   }
 
   /**
@@ -1476,35 +1512,39 @@ export class CityLife {
 
   _person(slot, p, X, Y, wx, wy, life, building, z) {
     const { s } = slot;
-    const e = this._figure(p, slot);
-    if (!e) { s.visible = false; StreetLight.off(slot.light); return; }
+    const base = this._figure(p, slot);
+    if (!base) { hide(s); StreetLight.off(slot.light); return; }
+    if (this.big && !base.big && !(this.desk && this.desk.open)) base.big = { px: enlarge(base.px, FIG.W, FIG.H), tex: null };
+    const e = (this.big && base.big) || base;
+    const M = e === base ? 1 : 2; // de muy cerca, la figura al doble (enlarge.js)
+    const [W, H] = [FIG.W * M, FIG.H * M];
     if (slot.shown !== e || slot.who !== p || slot.X !== X || slot.Y !== Y || slot.mirror !== p.mirror || slot.life !== life) {
       Object.assign(slot, { shown: e, who: p, X, Y, mirror: p.mirror, life });
-      const cut = this._cut(p, e.px, X, Y, life);
-      slot.cut.loose = cut && !p.hidden ? { px: cut, w: FIG.W, h: FIG.H } : null;
+      const small = this._cut(p, base.px, X, Y, life);
+      const cut = small && M > 1 ? hideBig(e.px, small, base.px) : small;
+      slot.cut.loose = cut && !p.hidden ? { px: cut, w: W, h: H } : null;
       slot.clear = !cut;
       if (cut) {
-        if (!slot.own) {
-          const c = this._canvas(FIG.W, FIG.H);
-          slot.ctx = c.getContext('2d');
-          slot.own = this._texture(c);
-        }
-        slot.ctx.putImageData(new ImageData(cut, FIG.W, FIG.H), 0, 0);
-        slot.own.source.update();
+        if (slot.own && slot.own.width !== W) { s.texture = this.Texture.EMPTY; this.store.drop(slot.own); slot.own = null; }
+        if (slot.own) this.store.write(slot.own, cut);
+        else slot.own = this.store.add(cut, W, H, 'small', { fixed: true });
         s.texture = slot.own;
       } else {
-        if (!e.tex) e.tex = this._texture(this._canvas(FIG.W, FIG.H, new Uint8ClampedArray(e.px)));
+        if (!e.tex) e.tex = e.fit ? this.store.fitted(e.fit, 'small') : this.store.add(e.px, W, H);
         s.texture = e.tex;
       }
       const c = p.fixed ? -1 : Math.floor(p.v * NAV) * life.w * NAV + Math.floor(p.u * NAV);
       s.tint = c >= 0 && life.nav[c] === 2 ? SHADE : 0xffffff;
     }
-    s.visible = true;
-    s.scale.set(p.mirror ? -0.25 : 0.25, 0.25);
+    show(s);
+    s.scale.set((p.mirror ? -0.25 : 0.25) / M, 0.25 / M);
     s.position.set(wx, wy);
     s.alpha = p.alpha * building.alpha;
-    if (s.zIndex !== z) s.zIndex = z;
-    if (this.light && (slot.clear || slot.cut.loose)) this.light.cast(s, slot.clear ? e : slot.cut, () => ({ data: e.px, w: FIG.W, h: FIG.H }), { x: wx, y: wy, z, size: p.look.child ? 0.7 : 1 }, slot.light);
+    rank(s, z);
+    // la luz de cada uno se recalcula cada pocos fotogramas; entre medias le sigue
+    const turnOf = this.pace < 45 ? 4 : 2;
+    if (this.light && this.light.on && slot.lightOf === p && slot.lightArt === (slot.clear ? e : null) && ++slot.lightAge < turnOf) StreetLight.follow(slot.light, s, wx, wy);
+    else if (this.light && (slot.clear || slot.cut.loose)) this.light.cast(s, slot.clear ? e : slot.cut, () => ({ data: e.px, w: W, h: H }), { x: wx, y: wy, z, size: p.look.child ? 0.7 : 1 }, slot.light), Object.assign(slot, { lightOf: p, lightArt: slot.clear ? e : null, lightAge: 0 });
     else StreetLight.off(slot.light);
   }
 }

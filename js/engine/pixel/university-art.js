@@ -128,6 +128,7 @@ export function renderUniversity(o) {
   prop(Hm.F0 + 0.2, Hm.L0 + 0.2, () => {
     ck.block(Hm);
     ck.hvac(0.8, 4.3, Hm.h, 0.14);
+    if (!Hm.solar && !Hm.green) ck.topping((r) => [r.chiller(0.85, 1.75, Hm.h, 2), r.skylight(1.4, 1.85, Hm.h, 0.14, 0.26), r.skylight(1.35, 4.05, Hm.h, 0.14, 0.26), r.vent(0.72, 2.25, Hm.h, 3), r.hatch(0.8, 3.85, Hm.h)]);
     if (Pv) {
       ck.block(Pv);
       ck.dome(1.2, 3.0, Pv.h, 11, ramp('#efe6d2'), stone, 4.5);

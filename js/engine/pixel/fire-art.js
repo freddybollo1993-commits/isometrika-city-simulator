@@ -103,11 +103,15 @@ export function renderFire(o) {
   if (tier3) M.solar = [M.F0 + 0.12, M.F1 - 0.12, M.L0 + 0.12, 1.5];
   ck.block(M);
   // sirena y climatización en la cubierta
+  ck.topping((r) => [!tier3 && r.skylight(0.72, 1.12, M.h, 0.13, 0.24), !tier3 && r.skylight(1.3, 1.5, M.h, 0.13, 0.24), r.hatch(1.38, 2.02, M.h), r.vent(0.5, 0.5, M.h, 3), r.vent(0.72, 0.5, M.h, 3), r.duct(0.95, 1.9, 0.95, 1.65, M.h)]);
   ck.hvac(0.6, 1.95, M.h, 0.13);
   {
     const [x, y] = at(1.35, tier3 ? 1.85 : 0.6, M.h);
-    body.rect(x - 1, y - 2, 3, 2, STEEL.mid);
-    body.disk(x - 1, y - 5, 2, ramp(on ? '#f87171' : '#dc2626'));
+    if (kit.near) kit.near.siren(1.35, tier3 ? 1.85 : 0.6, M.h, on);
+    else {
+      body.rect(x - 1, y - 2, 3, 2, STEEL.mid);
+      body.disk(x - 1, y - 5, 2, ramp(on ? '#f87171' : '#dc2626'));
+    }
     if (on) ck.glowAt(1.6, 1.2, 14, [255, 80, 80, 255], 0.18);
   }
   // torre de maniobras y secado de mangueras
@@ -158,6 +162,7 @@ export function renderFire(o) {
   // devanadera de mangueras
   prop(1.3, 2.5, () => {
     const [x, y] = at(1.3, 2.5);
+    if (kit.near) { kit.near.reel(x, y, 2.5); return; }
     body.rect(x - 2, y - 5, 1, 5, STEEL.dark);
     body.rect(x + 2, y - 5, 1, 5, STEEL.dark);
     body.disk(x - 1, y - 5, 2, ramp('#b91c1c'));
@@ -176,6 +181,7 @@ export function renderFire(o) {
     prop(2.35, 2.62, () => {
       box(2.27, 2.43, 2.54, 2.7, 0, 3, ramp('#a8a29e'), { top: roofTop(ramp('#a8a29e')) });
       const [x, y] = at(2.35, 2.62, 3);
+      if (kit.near) { kit.near.bell(x, y); return; }
       body.rect(x - 2, y - 6, 1, 6, WOOD.dark);
       body.rect(x + 2, y - 6, 1, 6, WOOD.dark);
       body.rect(x - 2, y - 7, 5, 1, WOOD.mid);
@@ -185,6 +191,7 @@ export function renderFire(o) {
     // zona de maniobras: neumáticos apilados y un coche de prácticas
     prop(2.3, 2.6, () => {
       for (let i = 0; i < 3; i++) {
+        if (kit.near) { kit.near.tyre(2.3 + (i % 2) * 0.012, 2.6, i * 1.3); continue; }
         const [x, y] = at(2.3, 2.6, i * 1.2);
         body.disk(x - 1, y - 1, 2, ramp('#27272a'));
       }

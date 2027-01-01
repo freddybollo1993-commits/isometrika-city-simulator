@@ -71,6 +71,26 @@ export function computeFades(buildings, target) {
   return fade;
 }
 
+/**
+ * Puntos del suelo de la obra, en píxeles lógicos: cuatro por casilla (uno en las zonas grandes). Con ellos el motor GPU
+ * comprueba qué dibujos tapan de verdad la obra, sin fiarse de la altura calculada.
+ */
+export function zonePoints({ gx, gy, w, h }) {
+  const at = w * h > 36 ? [0.5] : [0.25, 0.75];
+  const { TILE_WIDTH: tw, TILE_HEIGHT: th } = CONFIG.CANVAS;
+  const out = [];
+  for (let y = gy; y < gy + h; y++) {
+    for (let x = gx; x < gx + w; x++) for (const dv of at) for (const du of at) out.push([(x + du - y - dv) * (tw / 2), (x + du + y + dv) * (th / 2)]);
+  }
+  return out;
+}
+
+/** ¿Puede tapar la zona algo que ocupa desde (gx, gy) w × h casillas? Solo si no queda detrás de ella. */
+export const inFrontOf = (t, gx, gy, w, h) => gx + w > t.gx && gy + h > t.gy;
+
+/** Parte del suelo de la obra que puede quedar tapada sin que estorbe. */
+export const HIDDEN_SHARE = 0.01;
+
 /** Edificios que deben verse translúcidos ahora mismo (vacío si no se está colocando nada). */
 export function placementFades(grid, ghostState) {
   const target = occlusionEnabled() ? placementTarget(ghostState) : null;

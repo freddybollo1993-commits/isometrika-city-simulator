@@ -69,7 +69,7 @@ export function drawPost(box, light, near, arm) {
     box(0, -HEIGHT, 0.25, HEIGHT, '#7d8694'); // canto iluminado
     box(-0.5, -1, 2, 1, '#2a313d'); // base
   }
-  const n = Math.abs(hx) * (near ? 4 : 1);
+  const n = Math.abs(hx) * (near || 1);
   for (let k = 0; k <= n; k++) box((hx * k) / n, -HEIGHT + ((hy + HEIGHT) * k) / n, near ? 0.5 : 1, near ? 0.75 : 1, '#3b4554');
   const y0 = hy;
   box(hx - 1, y0, 3, 6.5, '#1f2937');
@@ -80,6 +80,12 @@ export function drawPost(box, light, near, arm) {
     if (!near) { box(on ? hx - 1 : hx, y0 + k * 2, on ? 3 : 1, 2, color); return; }
     const top = y0 + 0.25 + k * 2; // disco de 7 × 7 píxeles reales
     if (on) box(hx - 0.75, top, 2.5, 1.75, mixed[l]); // resplandor dentro de la caja
+    if (near > 4) { // de muy cerca, lente redonda con su brillo
+      for (let y = 0; y < 14; y++) { const r = Math.sqrt(49 - (y - 6.5) ** 2); box(hx + 0.5 - r / 8, top + y / 8, r / 4, 0.125, y < 3 && !on ? '#8a95a6' : color); }
+      if (on) box(hx + 0.125, top + 0.375, 0.5, 0.375, '#ffffff');
+      box(hx - 0.625, top - 0.125, 2.25, 0.25, '#0b1220');
+      return;
+    }
     for (const [y, x, w] of [[0, 2, 3], [1, 1, 5], [2, 0, 7], [3, 0, 7], [4, 0, 7], [5, 1, 5], [6, 2, 3]]) box(hx - 0.375 + x / 4, top + y / 4, w / 4, 0.25, color);
     if (on) box(hx + 0.125, top + 0.5, 0.5, 0.5, '#ffffff');
     box(hx - 0.625, top, 2.25, 0.25, '#0b1220'); // visera
@@ -96,8 +102,8 @@ export function signalPost(light, S, arm) {
   const canvas = document.createElement('canvas');
   canvas.width = POST.w * S;
   canvas.height = POST.h * S;
-  const g = canvas.getContext('2d');
-  drawPost((x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round((x + POST.ox) * S), Math.round((y + POST.oy) * S), Math.round(w * S), Math.round(h * S)); }, light, S >= 4, arm);
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  drawPost((x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round((x + POST.ox) * S), Math.round((y + POST.oy) * S), Math.round(w * S), Math.round(h * S)); }, light, S >= 4 ? S : 0, arm);
   posts[key] = { key, canvas, ...POST };
   return posts[key];
 }
@@ -121,8 +127,9 @@ export function signalLine(light, S, arm) {
   const canvas = document.createElement('canvas');
   canvas.width = LINE.w * S;
   canvas.height = LINE.h * S;
-  const g = canvas.getContext('2d');
-  g.fillStyle = LIGHTS[light];
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  const image = g.createImageData(canvas.width, canvas.height); // de una vez: punto a punto se notaba el parón
+  const [r, gr, b] = [1, 3, 5].map((i) => parseInt(LIGHTS[light].slice(i, i + 2), 16));
   const [ax, ay] = arm.map(Math.sign);
   const [bx, by] = [ay, -ax]; // hacia atrás, por donde llegan los coches
   for (let y = 0; y < canvas.height; y++) {
@@ -132,10 +139,10 @@ export function signalLine(light, S, arm) {
       const across = u * ax + v * ay;
       const back = u * bx + v * by;
       if (Math.abs(across) > 0.26 || back < -0.045 || back > 0.5) continue;
-      g.globalAlpha = back < 0.045 ? 0.95 : 0.34 * (1 - (back - 0.045) / 0.455);
-      g.fillRect(x, y, 1, 1);
+      image.data.set([r, gr, b, Math.round(255 * (back < 0.045 ? 0.95 : 0.34 * (1 - (back - 0.045) / 0.455)))], (y * canvas.width + x) * 4);
     }
   }
+  g.putImageData(image, 0, 0);
   lines[key] = { key, canvas, ...LINE };
   return lines[key];
 }
@@ -153,7 +160,7 @@ export function signalGlow(light) {
   if (halos[light]) return halos[light];
   const c = document.createElement('canvas');
   c.width = c.height = 14;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   const n = parseInt(LIGHTS[light].slice(1), 16);
   for (let y = 0; y < 14; y++) {
     for (let x = 0; x < 14; x++) {

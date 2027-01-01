@@ -14,6 +14,7 @@
 
 import { PixelCanvas, hex, mix, shade, ramp, hash01 } from './pixel-canvas.js';
 import { stampCar } from './car-model.js';
+import { createSolidKit } from './solid-kit.js';
 import { parasolTop, bulbString } from './detail-kit.js';
 import { createLotKit, WHITE, WOOD, PAVE, SNOW, STEEL, BIN, textHit, textWidth } from './lot-kit.js';
 
@@ -114,11 +115,27 @@ export function renderMarket(o) {
   // -------------------------------------------------------------------------
 
   /** Puesto con mostrador de género, cuatro postes y toldo a rayas de dos colores. */
+  /** Género de muy cerca: piezas redondas en hileras, cada compartimento con lo suyo. */
+  const heap = (goods, f0, l0, l1, parts) => (u, v) => {
+    const a = (lOf(u, v) - l0) / (l1 - l0);
+    const part = Math.floor(a * parts);
+    if (Math.abs(a * parts - Math.round(a * parts)) < 0.035 * parts * (0.1 / (l1 - l0)) + 0.01) return WOOD.dark; // separador
+    const q = 0.034;
+    const row = Math.floor((fOf(u, v) - f0) / q);
+    const t = (lOf(u, v) - l0) / q + (row % 2) * 0.5;
+    const [dx, dy] = [(fOf(u, v) - f0) / q - row - 0.5, t - Math.floor(t) - 0.5];
+    const c = goods[part % goods.length];
+    const d = Math.hypot(dx, dy);
+    if (d > 0.5) return shade(c, 0.5);
+    const n = hash01(row, Math.floor(t), seed + 16 + part);
+    return d < 0.16 && dx < 0.05 ? shade(c, 1.35) : shade(c, (dx + dy > 0.25 ? 0.74 : 1) * (0.9 + n * 0.2));
+  };
   const stall = (f, l, type, flip = false) => prop(f, l, () => {
     const goods = PRODUCE[type % PRODUCE.length];
     box(f - 0.13, f + 0.13, l - 0.2, l + 0.2, 0, 3, WOOD, {
       top: (u, v, z, x, y) => {
         if (snowAt(x, y, 0.6)) return SNOW.light;
+        if (kit.near) return heap(goods, f - 0.13, l - 0.2, l + 0.2, 3)(u, v);
         return hash01(x >> (hd ? 1 : 0), y, seed + 15) < 0.85 ? goods[Math.floor(hash01(x, y >> (hd ? 1 : 0), seed + 16) * goods.length)] : WOOD.light;
       },
     });
@@ -154,7 +171,7 @@ export function renderMarket(o) {
       const cf = f + (i % 2) * 0.14;
       const cl = l + Math.floor(i / 2) * 0.16 + (i % 2) * 0.05;
       prop(cf, cl, () => box(cf - 0.06, cf + 0.06, cl - 0.07, cl + 0.07, 0, 2.5, WOOD, {
-        top: (u, v, z, x, y) => (snowAt(x, y, 0.8) ? SNOW.light : PRODUCE[type][Math.floor(hash01(x, y, seed + 17) * 3)]),
+        top: (u, v, z, x, y) => (snowAt(x, y, 0.8) ? SNOW.light : kit.near ? heap([PRODUCE[type][i % PRODUCE[type].length]], cf - 0.06, cl - 0.07, cl + 0.07, 1)(u, v) : PRODUCE[type][Math.floor(hash01(x, y, seed + 17) * 3)]),
       }));
     }
   };
@@ -166,7 +183,7 @@ export function renderMarket(o) {
     const [hx, hy] = at(f, l + 0.14, 3);
     body.line(hx, hy, hx + 2, hy - 1, WOOD.dark);
   });
-  const fountain = (f, l) => prop(f, l, () => {
+  const fountain = (f, l) => kit.near ? createSolidKit(kit, o, { body, ground, front, S, seed, look }).fountain(f, l, 0.24, { on: lit, bowls: 1 }) : prop(f, l, () => {
     box(f - 0.2, f + 0.2, l - 0.2, l + 0.2, 0, 2, stone, {
       top: (u, v, z, x, y) => {
         const d = Math.max(Math.abs(fOf(u, v) - f), Math.abs(lOf(u, v) - l));

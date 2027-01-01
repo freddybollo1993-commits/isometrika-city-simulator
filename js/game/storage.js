@@ -38,6 +38,7 @@ export class StorageManager {
 
   /** La partida actual en texto, tal como se guarda y se exporta. */
   snapshot() {
+    if (this.simulation && this.simulation.finishDay) this.simulation.finishDay(); // nunca un día a medias
     const ecoInstance = this.economy || (this.simulation && this.simulation.economy);
     const economyData = ecoInstance && typeof ecoInstance.serialize === 'function' ? ecoInstance.serialize() : null;
 

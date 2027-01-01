@@ -115,6 +115,54 @@ const walking = (t, k = 1) => {
 const scared = { L: [-6, -7], R: [6, -7], head: [1, 1], mouth: true, behind: false }; // manos a la cabeza: los brazos en alto son de fiesta
 const tool = (g, x0, y0, x1, y1, c = C.wood) => g.line(x0, y0, x1, y1, c, 2);
 
+/**
+ * Posturas que se repiten dentro de un gesto: para cada paso (en base 36), el primero que se dibuja igual. Sin esto cada
+ * repetición era otra imagen que dibujar y subir a la GPU. Lo comprueba tests/figures.test.js.
+ */
+const SAME = {
+  idle: '00004540888454',
+  talk: '01230567',
+  listen: '0020206766',
+  wave: '0121',
+  jump: '01234360',
+  phone: '01010161',
+  photo: '0000000700',
+  read: '000005000900',
+  drink: '0000006660',
+  clip: '01230167',
+  point: '01010167',
+  serve: '0101016767',
+  pay: '01030565',
+  stretch: '010010678876',
+  dribble: '01234361',
+  peek: '00220066',
+  lock: '0101454789',
+  watch: '011315',
+  yawn: '00233367',
+  eat: '0023400234',
+  guitar: '01230567',
+  clap: '0103',
+  laugh: '012321',
+  shrug: '010044',
+  stoop: '01222210',
+  lookup: '00234566',
+  sitLaugh: '012321',
+  sitYawn: '00233367',
+  sit: '000045077754',
+  sitTalk: '01230567',
+  sitListen: '0020206766',
+  sitRead: '000005000900',
+  sitPhone: '01010161',
+  sitEat: '000345000345',
+  sitDrink: '0000006660',
+  aim0: '0122',
+  aim1: '0122',
+  aim2: '0122',
+};
+const SAME_AS = Object.fromEntries(Object.entries(SAME).map(([act, list]) => [act, [...list].map((c) => parseInt(c, 36))]));
+/** El paso que hay que dibujar de verdad. */
+export const poseOf = (act, f) => (SAME_AS[act] ? SAME_AS[act][f] : f);
+
 export const ACTS = {
   stand: { n: 1, fps: 1, at: () => ({}) },
   idle: {

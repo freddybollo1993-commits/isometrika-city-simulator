@@ -8,6 +8,7 @@
 import { hex, ramp, shade, hash01 } from './pixel-canvas.js';
 import { stampCar, parkedModel } from './car-model.js';
 import { addLamp } from './night-glow.js';
+import { streetLampHD, classicLampHD } from './props-hd.js';
 
 const TIRE = hex('#1f2329');
 const HUB = hex('#cbd5e1');
@@ -28,7 +29,7 @@ const rawDot = dot; // streetLamp lo refleja para mirar a la izquierda
 export function foliage(pc, cx, cy, r, rp, keep = null, seed = 0) {
   pc.disk(cx, cy, r, rp, keep);
   const S = pc.S;
-  if (S < 2) return;
+  if (S < 2 || S >= 8) return; // de muy cerca las hojas las pone fine-kit.js
   const unit = S >> 1;
   const lim = r * r + r * 0.5;
   for (let py = (cy - r) * S; py < (cy + r + 1) * S; py++) {
@@ -75,6 +76,7 @@ export function parkedCar(body, u, v, axis, color, { night = false, snow = false
 export function streetLamp(pc, x, y, h, on, dir = 1) {
   const S = pc.S;
   if (on) addLamp(pc, x + 0.5 + dir * 3.5, y - h, h + 1);
+  if (S >= 8) { streetLampHD(pc, x, y, h, on, dir); return; }
   const dot = (c, px, py, dx, dy, w, k, col) => rawDot(c, px, py, dir > 0 ? dx : S - dx - w, dy, w, k, col);
   const u = S >> 1;
   const pole = ramp('#3b4a5e');
@@ -101,6 +103,7 @@ export function classicLamp(pc, x, y, h, on) {
   const u = S >> 1;
   const iron = ramp('#263241');
   if (on) addLamp(pc, x + 0.5, y - h - 1, h + 1);
+  if (S >= 8) { classicLampHD(pc, x, y, h, on); return; }
   dot(pc, x, y, -S - u, -S, 4 * S, S, iron.dark);
   dot(pc, x, y, -S, -2 * S, 3 * S, S, iron.mid);
   dot(pc, x, y, -u, -3 * S, 2 * S, S, iron.mid);

@@ -178,6 +178,7 @@ export function renderStall(o) {
     stool(0.74, 0.4);
     // pizarra del menú y maceta junto al carrito
     prop(0.86, 0.12, () => {
+      if (kit.near) { kit.near.board(0.86, 0.14); return; }
       const [x, y] = at(0.86, 0.12);
       body.rect(x - 2, y - 6, 5, 5, WOOD.mid);
       body.rect(x - 1, y - 5, 3, 3, hex('#1f2937'));
@@ -187,6 +188,7 @@ export function renderStall(o) {
       body.rect(x + 2, y - 1, 1, 2, WOOD.dark);
     });
     prop(0.14, 0.86, () => {
+      if (kit.near) { kit.near.pot(0.14, 0.86); return; }
       const [x, y] = at(0.14, 0.86);
       body.rect(x - 1, y - 3, 3, 3, ramp('#b45309').mid);
       body.rect(x - 1, y - 3, 3, 1, ramp('#b45309').light);

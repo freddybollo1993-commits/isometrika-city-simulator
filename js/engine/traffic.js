@@ -82,6 +82,8 @@ function footTurn(cx, cy, a, b, lane, u, w) {
 }
 
 /** Reparte los coches por bloques de 4×4 casillas; devuelve los que quedan a menos de un bloque de uno dado. */
+const SLOW = 0.045; // s por fotograma: por debajo de 22 fps se calcula en todos
+const LEAP = 12; // px lógicos: más lejos no ha andado, ha cambiado de sitio
 function nearby(cars) {
   const cells = new Map();
   for (const c of cars) {
@@ -267,14 +269,51 @@ export class Traffic {
     }, null) || choose(mask, a.dx, a.dy);
   }
 
+  /**
+   * Un fotograma de tráfico. Con `alternate`, los coches y peatones se calculan uno sí y uno no, y entre medias se
+   * dibujan a mitad de camino: el movimiento sigue siendo continuo y cuesta la mitad.
+   */
+  frame(grid, dt, population, hour, outing) {
+    this._owed = (this._owed || 0) + dt;
+    this.computed = false;
+    if (this._halfway) {
+      this._halfway = false;
+      for (const list of [this.agents, this.parking.cars]) for (const a of list) if (a.tx !== undefined) { a.x = a.tx; a.y = a.ty; }
+      if (dt < SLOW && !grid.accessStale) return;
+    }
+    const owed = Math.min(0.1, this._owed);
+    this._owed = 0;
+    const turn = this._turn = (this._turn || 0) + 1;
+    for (const list of [this.agents, this.parking.cars]) for (const a of list) { a.fx = a.x; a.fy = a.y; a.fturn = turn; }
+    this.update(grid, owed, population, hour, outing);
+    this._halfway = this.computed = dt < SLOW;
+    for (const list of [this.agents, this.parking.cars]) for (const a of list) {
+      a.tx = a.x;
+      a.ty = a.y;
+      if (a.fturn !== turn || !this._halfway || a.inside || Math.abs(a.fx - a.x) + Math.abs(a.fy - a.y) > LEAP) continue;
+      a.x = (a.fx + a.x) / 2;
+      a.y = (a.fy + a.y) / 2;
+    }
+  }
+
   /** Avanza la animación `dt` segundos y calcula la posición en pantalla de cada agente. `outing` (0–1): cuánta gente deja salir el tiempo. */
   update(grid, dt, population = 0, hour = 0.3, outing = 1) {
     this._scanAt -= dt;
     if (this._scanAt <= 0 || grid.accessStale) {
       this._scan(grid);
       this._scanAt = 1;
+      // las entradas de coches, solo cuando algo cambia (y cada 30 s por si acaso): repasar todo el mapa daba un tirón
+      if (grid.accessStale || !this._access || this._accessOf !== grid || --this._accessIn <= 0) {
+        this._access = refreshAccess(grid);
+        this._accessOf = grid;
+        this._accessIn = 30;
+        this._syncIn = 0;
+      }
       grid.accessStale = false;
-      this.parking.sync(refreshAccess(grid), hour);
+      if (!(this._syncIn-- > 0)) { // obras acabadas, cierres o mejoras: se notan a los pocos segundos
+        this.parking.sync(this._access, hour);
+        this._syncIn = 3;
+      }
     }
     clock.time += dt;
     const n = this._roads.length;

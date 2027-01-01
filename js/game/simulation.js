@@ -83,6 +83,7 @@ export class Simulation {
     this.policies = JSON.parse(JSON.stringify(CONFIG.POLICIES));
     this.speed = 1;
     this.isPaused = false;
+    this.dayRun = null; // el día que se está calculando por tramos
     this.difficultyId = 'normal';
     this.maintenance = new MaintenanceSystem(this);
     this.demands = new DemandSystem(this);
@@ -648,11 +649,44 @@ export class Simulation {
   }
 
   tick(camera) {
-    if (this.isPaused || this.speed === 0) return;
+    this.finishDay();
+    if (this.beginDay(camera)) this.finishDay();
+  }
 
+  /** Empieza a calcular el día siguiente, que se completa con `stepDay` o `finishDay`. Devuelve si hay algo que calcular. */
+  beginDay() {
+    this.finishDay();
+    if (this.isPaused || this.speed === 0) return false;
     this.day++;
     this.dayClock = 0;
+    this.dayRun = this._dayParts();
+    return true;
+  }
 
+  /** Avanza el día durante unos `ms`: una ciudad grande daba un parón si se calculaba de golpe. Devuelve si ha terminado. */
+  stepDay(ms) {
+    if (this._inDay) return false; // lo pide algo que corre dentro del propio día
+    const until = performance.now() + ms;
+    while (this.dayRun) {
+      let done = true; // si falla, no se reintenta
+      this._inDay = true;
+      try {
+        ({ done } = this.dayRun.next());
+      } finally {
+        this._inDay = false;
+        if (done) this.dayRun = null;
+      }
+      if (!done && performance.now() >= until) return false;
+    }
+    return true;
+  }
+
+  /** Termina el día que estuviera a medias. Devuelve si lo había. */
+  finishDay() {
+    return !!this.dayRun && this.stepDay(Infinity);
+  }
+
+  * _dayParts() {
     // Saldos al abrir el día: el flujo neto diario se mide contra ellos en el libro contable
     const stateStartFunds = this.economy.stateFunds;
     const corpStartFunds = this.economy.corporateFunds;
@@ -686,10 +720,13 @@ export class Simulation {
 
     // 1. SISTEMA DE CIUDADANOS AUTÓNOMOS, ESTUDIOS Y PUGNA SALARIAL (PÚBLICO VS PRIVADO)
     this.citizens.syncWithGrid(this.grid, this.population, this.education);
-    this.citizens.matchJobs(this.grid, this.economy);
+    yield;
+    yield* this.citizens.matchingJobs(this.grid, this.economy);
+    yield;
 
     // Cobertura de servicios por vivienda y exigencias ciudadanas
     this.events.push(...this.demands.update(this.day));
+    yield;
 
     const isPioneerPhase = this.population < 20;
 
@@ -736,6 +773,7 @@ export class Simulation {
 
     // 2. Recorrido de estructuras (solo celdas raíz) evaluando operarios reales y nivel de estudios
     for (let gy = 0; gy < this.grid.size; gy++) {
+      if (gy % 8 === 7) yield;
       for (let gx = 0; gx < this.grid.size; gx++) {
         const tile = this.grid.tiles[gy][gx];
         if (!tile || !tile.building || !tile.building.isRoot) continue;
@@ -984,10 +1022,13 @@ export class Simulation {
     }
 
     // 4. BUCLE DE ECONOMÍA ESPACIAL DE LOS CIUDADANOS (Fricción Manhattan, Remanente y Escalado Orgánico)
-    const citizenReport = this.citizens.processDailyTick(this.grid, this.economy, {
+    yield;
+    const citizenReport = yield* this.citizens.dailyParts(this.grid, this.economy, {
       utilityEfficiency: Math.min(this.powerRatio, this.waterRatio),
       commercialCapacity: totalCommercialRevenue,
     });
+
+    yield;
 
     // 5. ACTUALIZACIÓN DE EMPRESAS (RAMAS MASIVA VS CALIFICADA)
     const corpResult = this.corporations.update(
@@ -1196,6 +1237,7 @@ export class Simulation {
       }
     });
 
+    yield;
     {
       const ecoResult = this.economy.calculateTick({
         day: this.day,
@@ -1238,6 +1280,7 @@ export class Simulation {
       this.netCashflow = ecoResult.netCashflow;
     }
 
+    yield;
     // Reparaciones: cada sector paga lo suyo
     this.events.push(...this.repairs.update());
 
@@ -1379,6 +1422,7 @@ export class Simulation {
 
   deserialize(data) {
     if (!data) return;
+    this.dayRun = null;
     if (typeof data.day === 'number') this.day = data.day;
     if (typeof data.stateFunds === 'number') {
       this.stateFunds = data.stateFunds;

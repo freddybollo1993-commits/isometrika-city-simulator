@@ -364,10 +364,22 @@ export class Camera {
     }
   }
 
+  /** Centro del lienzo. Se guarda: preguntar su tamaño en cada fotograma obliga al navegador a recolocar toda la interfaz. */
+  _middle() {
+    if (this.middle) return this.middle;
+    const at = [this.canvas.clientWidth / 2, this.canvas.clientHeight / 2];
+    if (!this.sizeWatch && typeof ResizeObserver !== 'undefined') {
+      this.sizeWatch = new ResizeObserver(() => { this.middle = null; });
+      this.sizeWatch.observe(this.canvas);
+    }
+    if (this.sizeWatch) this.middle = at;
+    return at;
+  }
+
   /** El centro de la pantalla no sale del mapa: más allá solo hay alrededores y niebla (pixel/outskirts.js). */
   keepOnMap(size = CONFIG.CANVAS.GRID_SIZE) {
     if (this.x === this.keptX && this.y === this.keptY && this.zoom === this.keptZoom) return;
-    const [cx, cy] = [this.canvas.clientWidth / 2, this.canvas.clientHeight / 2];
+    const [cx, cy] = this._middle();
     const a = (cx - this.x) / this.zoom / (CONFIG.CANVAS.TILE_WIDTH / 2);
     const b = (cy - this.y) / this.zoom / (CONFIG.CANVAS.TILE_HEIGHT / 2);
     const keep = (k) => Math.max(0, Math.min(size, k));

@@ -152,6 +152,7 @@ export function renderHospital(o) {
   // climatización y helicóptero sanitario
   ck.hvac(0.65, 2.0, T.h, 0.14);
   if (kind !== 1) ck.hvac(1.75, 0.65, T.h, 0.12);
+  if (T.pad) ck.topping((r) => [-1, 1].flatMap((i) => [-1, 1].map((j) => r.beacon(T.pad[0] + i * 0.4, T.pad[1] + j * 0.4, T.h))));
   if (tier3 && lit) {
     const [x, y] = at(1.2, 1.3, T.h);
     ck.helicopter(x + 2, y, '#dc2626');
@@ -159,6 +160,7 @@ export function renderHospital(o) {
   prop((E.F0 + E.F1) / 2, (E.L0 + E.L1) / 2, () => {
     ck.block(E);
     ck.hvac(0.8, 3.0, E.h, 0.13);
+    if (!tier3) ck.topping((r) => [r.skylight(1.45, 2.72, E.h, 0.14, 0.26), r.skylight(2.1, 2.72, E.h, 0.14, 0.26), r.duct(1.0, 3.2, 2.0, 3.2, E.h), r.hatch(2.35, 3.2, E.h), r.vent(0.62, 2.55, E.h, 3)]);
   });
   // marquesina de la entrada sobre el bucle de acceso
   prop(2.25, 1.3, () => {

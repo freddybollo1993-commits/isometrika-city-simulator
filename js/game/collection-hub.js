@@ -207,12 +207,22 @@ export class CollectionHub {
     this._paint();
   }
 
+  /** La densidad máxima que cabe entera en el lienzo; girando solo, una menos, que son muchos dibujos seguidos. */
+  _density(canvas) {
+    if (this.view.spin) return 4;
+    if (this.item.type === 'creature') return 4;
+    if (this.item.type !== 'building') return 8;
+    const size = CONFIG.BUILDINGS[this.item.id].size || 1;
+    return size * 256 <= canvas.width && (size * 16 + 50) * 8 <= canvas.height ? 8 : 4;
+  }
+
   _paint() {
     const canvas = this.el.querySelector('.col-stage canvas');
     if (!canvas) return;
-    canvas.width = canvas.clientWidth || 640;
-    canvas.height = canvas.clientHeight || 320;
-    this._draw(canvas, this._render(this.item, this.view, 4));
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    canvas.width = Math.round((canvas.clientWidth || 640) * dpr);
+    canvas.height = Math.round((canvas.clientHeight || 320) * dpr);
+    this._draw(canvas, this._render(this.item, this.view, this._density(canvas)));
   }
 
   _onClick(e) {

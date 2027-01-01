@@ -12,6 +12,8 @@
 
 import { CONFIG } from './config.js';
 
+const PART = 150; // vecinos por tramo al calcular el día (simulation.js)
+
 export class Citizen {
   constructor(id, homeBuildingId, educationLevel = 0) {
     this.id = id;
@@ -263,6 +265,12 @@ export class CitizenManager {
    * entre las instituciones del Estado y las empresas del Magnate.
    */
   matchJobs(grid, economy) {
+    const run = this.matchingJobs(grid, economy);
+    while (!run.next().done);
+  }
+
+  /** Lo mismo por tramos (simulation.js reparte el día en varios fotogramas). */
+  * matchingJobs(grid, economy) {
     this.economy = economy;
 
     const publicVacancies = [];
@@ -281,6 +289,7 @@ export class CitizenManager {
 
     // 1. Recorrer grilla e identificar puestos de trabajo disponibles
     for (let gy = 0; gy < grid.size; gy++) {
+      if (gy % 16 === 15) yield;
       for (let gx = 0; gx < grid.size; gx++) {
         const tile = grid.tiles[gy][gx];
         if (!tile || !tile.building || !tile.building.isRoot) continue;
@@ -489,7 +498,9 @@ export class CitizenManager {
     const choices = new Map(); // nivel de estudios → vacante, para la casa en curso
     let choicesHome = null;
 
+    let turn = 0;
     for (const citizen of citizensList) {
+      if (++turn % PART === 0) yield;
       const home = this.residentialBuildings.get(citizen.homeBuildingId);
       const homeX = home ? home.x : 0;
       const homeY = home ? home.y : 0;
@@ -671,7 +682,15 @@ export class CitizenManager {
     return Math.round(total * 100) / 100;
   }
 
-  processDailyTick(grid, economy, { utilityEfficiency = 1.0, commercialCapacity = 0 } = {}) {
+  processDailyTick(grid, economy, options) {
+    const run = this.dailyParts(grid, economy, options);
+    let step;
+    do step = run.next(); while (!step.done);
+    return step.value;
+  }
+
+  /** Lo mismo por tramos. */
+  * dailyParts(grid, economy, { utilityEfficiency = 1.0, commercialCapacity = 0 } = {}) {
     this.grid = grid;
     this.economy = economy;
     const ledger = economy && economy.ledger;
@@ -712,7 +731,8 @@ export class CitizenManager {
     // =========================================================================
     // PASO 1: CALCULAR COSTOS DE DESPLAZAMIENTO Y FRICCIÓN ESPACIAL
     // =========================================================================
-    this.citizens.forEach((citizen) => {
+    let turn = 0;
+    const travel = (citizen) => {
       // Registrar nivel educativo
       if (citizen.educationLevel === 2) eduCounts.superior++;
       else if (citizen.educationLevel === 1) eduCounts.basic++;
@@ -741,14 +761,18 @@ export class CitizenManager {
 
       sumTransport += citizen.transportCost;
       totalTransportSpent += citizen.transportCost;
-    });
+    };
+    for (const citizen of this.citizens.values()) {
+      travel(citizen);
+      if (++turn % (PART * 2) === 0) yield;
+    }
 
     // =========================================================================
     // PASO 2: PROCESAR ECONOMÍA PERSONAL, DEL MAGNATE Y DEL ALCALDE
     // =========================================================================
     const taxRate = (economy && economy.taxRates) ? economy.taxRates.residential : 0.09;
 
-    this.citizens.forEach((citizen) => {
+    const live = (citizen) => {
       const salary = citizen.currentJob ? citizen.currentJob.salary : 0;
       const resBuilding = residentialMap.get(citizen.homeBuildingId);
       const building = buildingOf(citizen.homeBuildingId);
@@ -845,7 +869,11 @@ export class CitizenManager {
           inFinancialStressCount++;
         }
       }
-    });
+    };
+    for (const citizen of this.citizens.values()) {
+      live(citizen);
+      if (++turn % PART === 0) yield;
+    }
 
     // Compras en comercios locales, limitadas por lo que los comercios pueden atender
     const totalWish = purchaseWishes.reduce((s, [, w]) => s + w, 0);

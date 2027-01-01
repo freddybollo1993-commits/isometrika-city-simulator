@@ -18,6 +18,7 @@ import { drawWildTree } from './trees-hd.js';
 import { foliage, trunk, parkedCar, parasolTop } from './detail-kit.js';
 import { createDiorama } from './diorama-kit.js';
 import { toneRamp } from './hi-bit.js';
+import { createPropsHD, NEAR_S } from './props-hd.js';
 import { grassAt, snowOnPixel } from './ground-hd.js';
 import { inTheWay, noCar, paintDrive } from './parking-plan.js';
 
@@ -203,6 +204,8 @@ export function renderHouse(o) {
     body.box(Math.min(ua, ub), Math.max(ua, ub), Math.min(va, vb), Math.max(va, vb), z0, z1, rp, fns);
   };
 
+  const near = S >= NEAR_S ? createPropsHD({ box, uv, snowAt }, { body, ground, front, S, seed, look }) : null; // objetos de muy cerca
+
   const tree = (f, l, r) => {
     if (inTheWay(f, l)) return;
     prop(f, l, () => {
@@ -258,6 +261,12 @@ export function renderHouse(o) {
     }
     pts.forEach(([f, l], i) => {
       prop(f, l, () => {
+        if (near) {
+          const to = pts[i + 1];
+          if (to && Math.hypot(to[0] - f, to[1] - l) < 0.4) near.fence(f, l, to[0], to[1]);
+          if (i % 3 === 0 || !to) near.post(f, l);
+          return;
+        }
         const [x, y] = at(f, l);
         body.rect(x, y - 5, 1, 5, WHITE.mid);
         body.set(x, y - 6, WHITE.light);
@@ -272,6 +281,7 @@ export function renderHouse(o) {
   };
 
   const mailbox = (f, l) => inTheWay(f, l, 0) || prop(f, l, () => {
+    if (near) { near.mailbox(f, l); return; }
     const [x, y] = at(f, l);
     body.rect(x, y - 5, 1, 5, WOOD.dark);
     body.rect(x - 1, y - 8, 4, 3, ramp('#e11d48').mid);
@@ -290,12 +300,14 @@ export function renderHouse(o) {
 
   const parasol = (f, l, color) => prop(f, l, () => {
     const [x, y] = at(f, l);
-    body.rect(x, y - 10, 1, 10, WHITE.dark);
+    if (near) near.sk.contact(f, l, 0.24, 0.26);
+    body.rect(x, y - 10, 1, near ? 6 : 10, WHITE.dark); // de muy cerca, el pie sale de la mesa
     if (S >= 2) parasolTop(body, (df, dl, z) => [...uv(f + df, l + dl), z], front, 12, 0.23, ramp(color), WHITE);
     else body.disk(x, y - 11, 4, ramp(color));
   });
 
   const pot = (f, l) => prop(f, l, () => {
+    if (near) { near.pot(f, l); return; }
     const [x, y] = at(f, l);
     body.rect(x - 1, y - 2, 3, 2, ramp('#c2410c').mid);
     body.disk(x, y - 3, 2, ramp('#4ba35d'));
@@ -318,6 +330,12 @@ export function renderHouse(o) {
     const d = big ? 0.12 : 0.1;
     flowerBed(A1, A1 + d, A0 + 0.06, c - gap);
     flowerBed(A1, A1 + d, c + gap, A1 - 0.06);
+  }
+  // La casa estrecha, de muy cerca: escalón y una maceta a cada lado de la puerta
+  if (near && !big) {
+    const wide = (A1 - A0) / 2 - 0.1;
+    prop(A1 + 0.01, c, () => box(A1, A1 + 0.07, c - 0.1, c + 0.1, 0, 0.7, STONE));
+    [-1, 1].forEach((s) => prop(A1 + 0.07, c + s * wide, () => near.pot(A1 + 0.07, c + s * wide, s < 0 ? '#b9562f' : '#8a9bb5', 1.1)));
   }
   // Entrada del garaje (sobre la acera la pinta paintDrive)
   if (hasGarage) {
@@ -367,10 +385,14 @@ export function renderHouse(o) {
       const [u1, v1] = uv(A1 + 0.62, A1 + 0.12);
       ground.floor(Math.min(u0, u1), Math.max(u0, u1), Math.min(v0, v1), Math.max(v0, v1), 0,
         paved(STONE, (u, v) => (((u * 4) % 1) < 0.1) || (((v * 4) % 1) < 0.1)));
-      box(A1 + 0.22, A1 + 0.42, c - 0.1, c + 0.1, 0, 3, WOOD);
+      if (near) prop(A1 + 0.32, c, () => near.roundTable(A1 + 0.32, c));
+      else box(A1 + 0.22, A1 + 0.42, c - 0.1, c + 0.1, 0, 3, WOOD);
       parasol(A1 + 0.32, c, ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'][Math.floor(hash01(seed, 2, 2) * 4)]);
-      box(A1 + 0.5, A1 + 0.58, c - 0.3, c - 0.2, 0, 2, WOOD);
-      box(A1 + 0.5, A1 + 0.58, c + 0.2, c + 0.3, 0, 2, WOOD);
+      if (near) [-0.25, 0.25].forEach((d) => prop(A1 + 0.54, c + d, () => near.stool(A1 + 0.54, c + d, 0, '#a9743f', 1)));
+      else {
+        box(A1 + 0.5, A1 + 0.58, c - 0.3, c - 0.2, 0, 2, WOOD);
+        box(A1 + 0.5, A1 + 0.58, c + 0.2, c + 0.3, 0, 2, WOOD);
+      }
       pot(A1 + 0.1, A0 + 0.05);
       pot(A1 + 0.1, A1 - 0.05);
       tree(w - 0.5, w - 0.4, 4);
@@ -911,6 +933,11 @@ export function renderHouse(o) {
 
   if (rich) {
     const edge = (a, b) => {
+      if (near) { // zócalo y bajante finos, pegados al muro
+        const p = ([u, v, z]) => [body.ox + (u - v) * 16, body.oy + (u + v) * 8 - z];
+        near.stroke(...p(a), ...p(b), '#4a5266', 3);
+        return;
+      }
       const [x0, y0] = body.project(...a);
       const [x1, y1] = body.project(...b);
       body.line(x0, y0, x1, y1, hex('#22283a'));

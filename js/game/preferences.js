@@ -20,7 +20,21 @@ function load() {
   } catch (e) {
     // Sin almacenamiento disponible: se usan los valores por defecto
   }
+  if (!cache.sawMax) {
+    // Una sola vez: quien había elegido Ultra cuando era el tope pasa al nuevo, Máximo
+    if (cache.detail === 4) delete cache.detail;
+    cache.sawMax = true;
+    save();
+  }
   return cache;
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(cache));
+  } catch (e) {
+    // Se mantiene en memoria durante la sesión
+  }
 }
 
 export const Preferences = {
@@ -29,10 +43,6 @@ export const Preferences = {
   },
   set(key, value) {
     load()[key] = value;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(cache));
-    } catch (e) {
-      // Se mantiene en memoria durante la sesión
-    }
+    save();
   },
 };

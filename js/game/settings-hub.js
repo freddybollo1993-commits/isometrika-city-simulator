@@ -12,14 +12,14 @@ import { APP_BUILD } from '../version.js';
 import { openReport } from './report.js';
 import { recentErrors, gpuFailure, clearGpuFailure, ENGINES, engineName, engineChoice, resolveEngine, engineResults, getCurrentEngine } from './diagnostics.js';
 
-const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra' };
+const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra', 8: 'Máximo' };
 const SOUND_NOTES = {
   ok: '✅ El juego está sonando. Si no lo oyes: sube el volumen multimedia del teléfono, mira si el Bluetooth lo manda a unos auriculares o al coche, y comprueba que la pestaña no esté silenciada.',
   blocked: '⚠️ El navegador no deja salir el sonido. Cierra la pestaña, abre el juego otra vez y toca la pantalla. Si sigue igual, mira en el candado de la dirección que el permiso de sonido esté activado.',
   none: '⚠️ Este navegador no puede tocar el sonido del juego. Prueba con Chrome.',
   muted: 'El sonido está apagado.',
 };
-const DETAIL_DEFAULT = () => 4; // el mismo que defaultDetail() del motor
+const DETAIL_DEFAULT = () => 8; // el mismo que defaultDetail() del motor
 
 /** Mide cuánto tarda dibujar un edificio a cada densidad de detalle en este dispositivo (ms, mediana). */
 function benchmarkDetail() {
@@ -27,7 +27,7 @@ function benchmarkDetail() {
   const house = CONFIG.BUILDINGS.residential_low;
   const shop = CONFIG.BUILDINGS.commercial_store;
   const out = {};
-  for (const S of [1, 2, 4]) {
+  for (const S of [1, 2, 4, 8]) {
     const times = [];
     for (let i = 0; i < 6; i++) {
       const t0 = performance.now();
@@ -42,8 +42,11 @@ function benchmarkDetail() {
     times.sort((a, b) => a - b);
     out[S] = times[Math.floor(times.length / 2)];
   }
-  // Recomendación: el nivel más alto cuyo dibujo cabe en un fotograma cómodo
-  out.best = out[4] <= 40 ? 4 : out[2] <= 20 ? 2 : 1;
+  // Recomendación. Los edificios se dibujan en segundo plano: el tiempo solo decide cuánto tarda en afinarse
+  // la imagen. Sin trabajadores se dibuja en el fotograma y el margen es mucho menor.
+  const apart = typeof Worker !== 'undefined' && Preferences.get('workers') !== false;
+  const [max, ultra, high] = apart ? [700, 250, 60] : [0, 40, 20];
+  out.best = out[8] <= max ? 8 : out[4] <= ultra ? 4 : out[2] <= high ? 2 : 1;
   return out;
 }
 
@@ -146,7 +149,7 @@ export class SettingsHub {
     const fpsCap = Preferences.get('fpsCap') !== false;
     const sound = !(this.game.audio && this.game.audio.muted);
     const stored = Preferences.get('detail');
-    const detail = [1, 2, 4].includes(stored) ? stored : DETAIL_DEFAULT();
+    const detail = [1, 2, 4, 8].includes(stored) ? stored : DETAIL_DEFAULT();
     const bench = this.benchResult;
     let canvasWhy = 'Motivo desconocido.';
     try {
@@ -161,9 +164,9 @@ export class SettingsHub {
       // sin almacenamiento de sesión
     }
     const benchNote = bench
-      ? ` Prueba: Estándar ${bench[1].toFixed(0)} ms · Alto ${bench[2].toFixed(0)} ms · Ultra ${bench[4].toFixed(0)} ms por edificio → recomendado: ${DETAIL_NAMES[bench.best]}.`
+      ? ` Prueba: Estándar ${bench[1].toFixed(0)} ms · Alto ${bench[2].toFixed(0)} ms · Ultra ${bench[4].toFixed(0)} ms · Máximo ${bench[8].toFixed(0)} ms por edificio → recomendado: ${DETAIL_NAMES[bench.best]}.`
       : '';
-    const detailButtons = [1, 2, 4]
+    const detailButtons = [1, 2, 4, 8]
       .map((v) => `<button data-action="detail" data-v="${v}" class="${detail === v ? 'on' : ''}">${DETAIL_NAMES[v]}</button>`)
       .join('');
     const full = !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -212,7 +215,7 @@ export class SettingsHub {
             <div class="st-lab">Detalle gráfico</div>
             <div class="st-tg three">${detailButtons}</div>
           </div>
-          <p class="st-note">${detail === 4 ? 'Ultra usa mucha memoria y puede dar tirones en móviles modestos. ' : ''}El detalle real sube al acercar el zoom.${benchNote}</p>
+          <p class="st-note">${detail >= 4 ? `${DETAIL_NAMES[detail]} usa mucha memoria y puede dar tirones en móviles modestos. ` : ''}El detalle real sube al acercar el zoom.${benchNote}</p>
           <button class="st-btn" data-action="detail-test">${this.benchRunning ? '⏱ Midiendo…' : '⏱ Probar rendimiento'}</button>
           <div class="st-row">
             <div class="st-lab">Motor gráfico</div>

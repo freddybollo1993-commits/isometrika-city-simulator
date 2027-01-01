@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20261231-1938';
+const BUILD = '20270101-0312';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -31,12 +31,16 @@ const PRECACHE = [
   '/js/audio/scene.js',
   '/js/audio/studio.js',
   '/js/engine/ambient-life.js',
+  '/js/engine/atlas.js',
+  '/js/engine/bake-queue.js',
   '/js/engine/behavior.js',
   '/js/engine/camera.js',
   '/js/engine/city-life.js',
   '/js/engine/convoy.js',
   '/js/engine/creatures.js',
   '/js/engine/dangers.js',
+  '/js/engine/depth.js',
+  '/js/engine/figure-desk.js',
   '/js/engine/iso.js',
   '/js/engine/occlusion.js',
   '/js/engine/parking.js',
@@ -53,8 +57,10 @@ const PRECACHE = [
   '/js/engine/pixel/diorama-kit.js',
   '/js/engine/pixel/dress-kit.js',
   '/js/engine/pixel/effects-art.js',
+  '/js/engine/pixel/enlarge.js',
   '/js/engine/pixel/factory-art.js',
   '/js/engine/pixel/farm-art.js',
+  '/js/engine/pixel/fine-kit.js',
   '/js/engine/pixel/fire-art.js',
   '/js/engine/pixel/garden-kit.js',
   '/js/engine/pixel/ground-hd.js',
@@ -80,6 +86,7 @@ const PRECACHE = [
   '/js/engine/pixel/pixel-buildings.js',
   '/js/engine/pixel/pixel-canvas.js',
   '/js/engine/pixel/police-art.js',
+  '/js/engine/pixel/props-hd.js',
   '/js/engine/pixel/quarry-art.js',
   '/js/engine/pixel/research-art.js',
   '/js/engine/pixel/rich-kit.js',

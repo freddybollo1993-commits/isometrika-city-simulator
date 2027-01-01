@@ -277,7 +277,8 @@ export function renderTower(o) {
         body.rect(ax - 2, ay - 9, 5, 1, STEEL.mid);
         body.rect(ax - 1, ay - 7, 3, 1, STEEL.mid);
       }
-      box(1.05, 1.45, 2.05, 2.45, z, z + 4, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
+      if (kit.near) ck.topping((r) => [r.hut(1.25, 2.25, z, st.cornice)]);
+      else box(1.05, 1.45, 2.05, 2.45, z, z + 4, ramp(st.cornice), { top: roofTop(ramp(st.cornice)) });
       if (!tier3) {
         const bed = (f0, f1, l0, l1, green) => box(f0, f1, l0, l1, z + 0.5, z + 2.3, ramp('#8a5a34'), {
           top: (u, v, zz, x, y) => (snowAt(x, y, 1) ? SNOW.light : Math.min(fOf(u, v) - f0, f1 - fOf(u, v), lOf(u, v) - l0, l1 - lOf(u, v)) < 0.02 ? sk.tone('#8a5a34', 3, x, y) : green ? gk.boxwood(2.5, x, y) : gk.bloom(['#e8578a', '#f8fafc', '#e8a22c', '#d9453a'][Math.floor((fOf(u, v) + lOf(u, v)) * 7) % 4], x, y)),
@@ -404,6 +405,7 @@ export function renderSocial(o) {
   prop(0.6, 0.6, () => {
     ck.block(A);
     ck.hvac(0.8, 3.3, A.h, 0.13);
+    if (!tier3) ck.topping((r) => [r.hut(0.82, 1.55, A.h, '#d9cbb8'), r.skylight(0.85, 2.5, A.h, 0.14, 0.24), r.vent(0.55, 2.05, A.h, 3.5), r.vent(0.55, 2.95, A.h, 3.5), r.hatch(1.1, 2.92, A.h), r.dish(0.6, 0.65, A.h, 2.2)]);
     let i = 0;
     for (let k = 1; k < floors; k++) for (let l = 1.65; l < 3.6; l += 0.55) balcony('front', l, k * floorH + 0.3, i++);
   });
@@ -413,7 +415,8 @@ export function renderSocial(o) {
     for (let k = 1; k < floors; k++) for (let f = 1.75; f < 3.0; f += 0.55) balcony('side', f, k * floorH + 0.3, i++ + 7);
     // chimeneas de ventilación (con vaho en invierno)
     const [x, y] = at(2.6, 0.7, B.h);
-    body.rect(x, y - 3, 1, 3, STEEL.mid);
+    if (kit.near && !tier3) ck.topping((r) => [r.hut(1.7, 0.72, B.h, '#d9cbb8'), r.chiller(2.3, 0.95, B.h, 1), r.vent(2.6, 0.7, B.h, 3), r.hatch(2.82, 1.05, B.h)]);
+    else body.rect(x, y - 3, 1, 3, STEEL.mid);
   });
 
   // patio según el diseño

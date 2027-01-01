@@ -46,6 +46,8 @@ import { WILD_KINDS } from './landscape.js';
 import { renderSite, siteStageOf, SITE_FAMILY } from './site-art.js';
 import { applyDamage, damageTier } from './effects-art.js';
 import { wreck, shrink } from './wreck-art.js';
+import { close as hiBit } from './hi-bit.js';
+import { refine, FINE } from './fine-kit.js';
 import { nightGlow, sleepWindows } from './night-glow.js';
 
 /** Edificios con arte en pixel art (dos capas: suelo y volumen); el resto sigue con el dibujo procedural. */
@@ -56,10 +58,10 @@ export const PIXEL_ART_IDS = new Set(['residential_tiny', 'residential_low', 'co
   'utility_power_solar', 'utility_power_plant', 'utility_water_tower', 'utility_water_plant',
   'utility_lightning_rod', 'utility_battery', 'road']);
 
-export const DETAIL_LEVELS = [1, 2, 4]; // Estándar (1/32 de casilla), Alto (1/64) y Ultra (1/128)
-// Tope por defecto: Ultra. La densidad real sigue al zoom y solo se usa en lo que está a la vista;
+export const DETAIL_LEVELS = [1, 2, 4, 8]; // Estándar (1/32 de casilla), Alto (1/64), Ultra (1/128) y Máximo (1/256)
+// Tope por defecto: Máximo. La densidad real sigue al zoom y solo se usa en lo que está a la vista;
 // si el equipo no puede, el motor baja el tope y avisa.
-export const defaultDetail = () => 4;
+export const defaultDetail = () => 8;
 
 export const isPixelBuilding = (building, def) => !!def && PIXEL_ART_IDS.has(def.id); // también en obras (site-art.js)
 
@@ -129,7 +131,7 @@ export function pixelKey(building, seasonKey, S) {
  */
 export function detailFor(zoom, dpr, max) {
   const px = zoom * dpr + 0.01;
-  return Math.min(max, px >= 4 ? 4 : px >= 2 ? 2 : 1);
+  return Math.min(max, px >= 8 ? 8 : px >= 4 ? 4 : px >= 2 ? 2 : 1);
 }
 
 /**
@@ -290,6 +292,8 @@ export function renderPixelJob(job) {
   const live = wanted && (p.damage || 0) < 2 && !p.vacant ? p.live : null; // en ruinas o desalojado no queda nadie
   const shutDrive = openDrive(p.plan || null, p.access);
   const broken = (p.damage || 0) > 1 && BREAKS(job.kind); // sin gente dentro ni en la acera
+  const smooth = hiBit.on;
+  hiBit.on = p.S >= FINE;
   const close = wanted || stage.on || broken || p.vacant ? openStage(true, !live) : null; // el edificio de dentro de una obra, sin gente
   try {
     const out = withDamage(job);
@@ -312,6 +316,7 @@ export function renderPixelJob(job) {
     if (p.night && p.shut) out.glow = nightGlow([out.body, out.ground]); // el piloto rojo de los locales cerrados
     return out;
   } finally {
+    hiBit.on = smooth;
     if (close) close();
     shutDrive();
   }
@@ -337,13 +342,15 @@ function withDamage(job) {
   let out;
   try { out = drawArt(job); } finally { if (fresh) stage.survey = false; }
   const hurt = job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt);
-  const panes = hurt ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
+  const fine = out.S >= FINE;
+  const panes = hurt || (fine && !UNLIT.has(job.kind)) ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
   if (p.night && p.vacant) sleepWindows(out.body, 1, () => 0); // vacío: todo a oscuras
   else if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
   if (p.night && !p.shut && (p.damage || 0) < 2) out.glow = nightGlow([out.body, out.ground]);
   const { geo, casters, dep } = out.body; // relight los suelta
   if (out.S < 4) out.body.geo = out.ground.geo = null;
   if (out.S >= 4 && !UNLIT.has(job.kind)) relight(out, p);
+  if (fine && job.kind !== 'site') refine(out, p, { geo, panes }); // materia de cerca
   if (hurt && geo && p.damage && BREAKS(job.kind)) {
     if (p.burnt) applyDamage(out, { ...p, damage: 0 }, panes);
     return wreck(out, p.damage, { geo, casters, dep, panes, size: p.size, seed: p.seed, night: p.night });

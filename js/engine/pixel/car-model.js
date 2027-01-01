@@ -15,7 +15,9 @@ import { toneRamp } from './hi-bit.js';
 
 const K = 22.63;
 const KZ = 1.1547;
-const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+/** Como Math.hypot, que es varias veces más lento y aquí se llama millones de veces. */
+const hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c);
+const norm = (v) => { const l = hypot(...v) || 1; return v.map((x) => x / l); };
 export const SUN = norm([-0.3, 0.55, 0.78]); // hacia el sol, en (u, v, altura)
 const VIEW = [0.612, 0.612, 0.5];
 const HALF = norm(SUN.map((x, i) => x + VIEW[i]));
@@ -88,7 +90,7 @@ const tube = (p, q, r) => (A, C, Z) => {
   const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
   const w = [A - p[0], C - p[1], Z - p[2]];
   const t = Math.max(0, Math.min(1, (w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
-  return Math.hypot(w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t) - r;
+  return hypot(w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t) - r;
 };
 
 /**
@@ -100,8 +102,8 @@ function machineSolids(m, o) {
   const add = (tone, f, look = null, gloss = 0.9) => list.push({ id: 'part', f, tone, look, gloss });
   const slab = (tone, a0, a1, hw, z0, z1, k = 0.4, look = null) => add(tone, (A, C, Z) => roundBox(A, C, Z, a0, a1, hw, z0, z1, k), look);
   /** Pareja de ruedas en A = a, a `c` del centro y de ancho `w`; tacos en la banda y llanta de color. */
-  const wheels = (a, c, r, w, rim = '#facc15') => add('#2a2f38', (A, C, Z) => Math.max(Math.hypot(A - a, Z - r) - r, Math.abs(Math.abs(C) - c) - w / 2), (A, C, Z, n) => {
-    const d = Math.hypot(A - a, Z - r);
+  const wheels = (a, c, r, w, rim = '#facc15') => add('#2a2f38', (A, C, Z) => Math.max(hypot(A - a, Z - r) - r, Math.abs(Math.abs(C) - c) - w / 2), (A, C, Z, n) => {
+    const d = hypot(A - a, Z - r);
     const ang = Math.atan2(Z - r, A - a);
     if (Math.abs(n[1]) < 0.6) return ((ang * r * 1.1 + Math.abs(C)) % 1.3 + 1.3) % 1.3 < 0.55 ? -0.9 : 0.5;
     if (d < r * 0.16) return hex('#4b5563');
@@ -116,7 +118,7 @@ function machineSolids(m, o) {
     });
     slab(tone, a0 - 0.4, a1 + 0.4, hw + 0.3, z1, z1 + 0.8, 0.35);
   };
-  const lamp = (a, c, z) => add('#fff6cf', (A, C, Z) => Math.hypot(A - a, Math.abs(C) - c, Z - z) - 0.5, (A, C, Z, n, h) => (h.lights ? hex('#fffbe0') : null));
+  const lamp = (a, c, z) => add('#fff6cf', (A, C, Z) => hypot(A - a, Math.abs(C) - c, Z - z) - 0.5, (A, C, Z, n, h) => (h.lights ? hex('#fffbe0') : null));
   const cargo = {
     hay: ['#dcb850', (A, C, Z, n, h) => (h.grain < 0.2 ? -0.9 : h.grain > 0.85 ? 0.7 : Math.abs(((A + 40) % 2.6) - 1.3) < 0.12 ? -1.2 : 0)],
     crates: ['#b27b45', (A, C, Z, n, h) => (n[2] > 0.6 ? hex(['#dc2626', '#f59e0b', '#65a30d', '#ef4444'][Math.floor(h.grain * 4)]) : ((Z * 1.1) % 1 + 1) % 1 < 0.25 ? -1 : 0)],
@@ -131,7 +133,7 @@ function machineSolids(m, o) {
       if (n[0] > 0.6) return Math.abs(C) < 0.9 && Z > 3 && Z < 4.6 ? (Math.round(Z * 3) % 2 ? hex('#1f2430') : hex('#4b5563')) : null;
       return Math.abs(n[1]) > 0.6 && A > 1 && A < 4.4 && Z < 4.4 && ((A % 0.9) + 0.9) % 0.9 < 0.4 ? -1.6 : null;
     });
-    for (const c of [-1, 1]) add('paint', (A, C, Z) => Math.max(roundBox(A, C - c * 2.7, Z, -5, 0.2, 0.85, 4.4, 6, 0.3), 2.95 - Math.hypot(A + 2.6, Z - 2.7)));
+    for (const c of [-1, 1]) add('paint', (A, C, Z) => Math.max(roundBox(A, C - c * 2.7, Z, -5, 0.2, 0.85, 4.4, 6, 0.3), 2.95 - hypot(A + 2.6, Z - 2.7)));
     cabin(-4, -0.3, 1.7, 4.8, 9);
     add('#4b5563', tube([2.6, 0.7, 5], [2.6, 0.7, 8], 0.32), null, 0);
     lamp(5.6, 1, 4.6);
@@ -144,7 +146,7 @@ function machineSolids(m, o) {
       if (kind === 'grain') {
         // caja metálica con el grano colmado
         add('paint', (A, C, Z) => smax(roundBox(A, C, Z, -15.2, -6.8, 2.7, 3.4, 6.2, 0.2), -Math.max(-14.8 - A, A + 7.2, Math.abs(C) - 2.3, 5 - Z), 0.1), (A, C, Z, n) => (Math.abs(n[1]) > 0.6 && ((A + 40) % 1.7) < 0.3 ? -1 : null));
-        add(tone, (A, C, Z) => Math.max(Math.hypot((A + 11) / 1.6, C, (Z - 4.4) * 1.1) - 2.9, Math.abs(C) - 2.35, Math.abs(A + 11) - 3.9, 4.6 - Z) * 0.75, look, 0);
+        add(tone, (A, C, Z) => Math.max(hypot((A + 11) / 1.6, C, (Z - 4.4) * 1.1) - 2.9, Math.abs(C) - 2.35, Math.abs(A + 11) - 3.9, 4.6 - Z) * 0.75, look, 0);
       } else if (kind === 'hay') for (const [a, z] of [[-12.9, 5], [-9.1, 5], [-11, 7.8]]) slab(tone, a - 1.8, a + 1.8, 2.7, z - 1.4, z + 1.4, 0.4, look);
       else for (const [a, z] of [[-13.4, 4.8], [-10.9, 4.8], [-8.4, 4.8], [-12.1, 7]]) slab(tone, a - 1.15, a + 1.15, 2.5, z - 1.2, z + 1, 0.15, look);
     }
@@ -164,7 +166,7 @@ function machineSolids(m, o) {
     add('#cbd5e1', tube([-1, 3, 8.2], [-6.6, 4.4, 9.4], 0.5));
     slab('#3b4250', 3.4, 6.2, 1.6, 1.6, 4, 0.3);
     slab('#eab308', 5.6, 7, 7.2, 0.7, 3.2, 0.2, (A, C, Z, n) => (n[2] > 0.6 || Math.abs(((C + 40) % 2) - 1) < 0.85 ? null : -1.2));
-    add('#eab308', (A, C, Z) => Math.max(Math.abs(Math.hypot(A - 7.7, Z - 2.7) - 1.35) - 0.3, Math.abs(C) - 7), (A, C) => (((C + 40) % 1.5) < 0.4 ? hex('#5b6472') : null)); // molinete
+    add('#eab308', (A, C, Z) => Math.max(Math.abs(hypot(A - 7.7, Z - 2.7) - 1.35) - 0.3, Math.abs(C) - 7), (A, C) => (((C + 40) % 1.5) < 0.4 ? hex('#5b6472') : null)); // molinete
   } else if (m.machine === 'apc') {
     // blindado de ocho ruedas: casco con proa inclinada, torreta y cañón
     for (const a of [5.1, 1.8, -1.8, -5.1]) wheels(a, 2.9, 1.5, 1.1, '#5b6472');
@@ -177,14 +179,14 @@ function machineSolids(m, o) {
       if (n[0] > 0.3 && Math.abs(C) > 0.5 && Math.abs(C) < 2.1 && Z > 4.4 && Z < 5.1) return h.night && h.lights ? hex('#ffe08a') : hex('#1f2733');
       return Math.sin(A * 0.9 + C * 0.5) + Math.sin(Z * 1.3 - A * 0.5 + 2) > 1.05 ? shade(hex('#5d683a'), n[2] > 0.6 ? 1.15 : 0.9) : null; // camuflaje
     }, 0.4);
-    slab('paint', -2.8, 1.8, 1.8, 5.6, 7.6, 0.7, (A, C, Z, n) => (n[2] > 0.6 && Math.hypot(A + 1.4, C) < 0.75 ? -1.2 : null));
+    slab('paint', -2.8, 1.8, 1.8, 5.6, 7.6, 0.7, (A, C, Z, n) => (n[2] > 0.6 && hypot(A + 1.4, C) < 0.75 ? -1.2 : null));
     add('#333a28', tube([1.4, 0, 6.8], [7.4, 0, 7.3], 0.38), null, 0);
     add('#333a28', tube([6.7, 0, 7.24], [7.5, 0, 7.3], 0.6), null, 0);
     add('#6b7280', tube([-2.4, -1.2, 7.4], [-2.9, -1.2, 9], 0.16), null, 0);
     lamp(7.2, 2.6, 3.2);
   } else if (m.machine === 'heli') {
     // cabina acristalada, cola con su deriva, patines y mástil; el rotor va aparte (squad-art.js)
-    add('paint', (A, C, Z) => (Math.hypot((A - 0.6) / 5.4, C / 2.3, (Z - 4.6) / 2.4) - 1) * 2, (A, C, Z, n, h) => {
+    add('paint', (A, C, Z) => (hypot((A - 0.6) / 5.4, C / 2.3, (Z - 4.6) / 2.4) - 1) * 2, (A, C, Z, n, h) => {
       if (A > 2.2 && Z > 4) return Math.abs(C) < 0.16 || Math.abs(A - 3.2) < 0.14 ? hex('#1f2733') : h.glass((Z - 4) / 2.6, A);
       if (Math.abs(n[1]) > 0.5 && A > -1.6 && A < 1.4 && Z > 3.2 && Z < 5.8) return A < -1.35 || A > 1.15 || Z > 5.55 ? -1.1 : hex('#262c33'); // portón abierto
       return n[2] < -0.2 ? -0.6 : null;
@@ -208,7 +210,7 @@ function machineSolids(m, o) {
     // caja con la trasera levantada y visera sobre la cabina
     add('paint', (A, C, Z) => smax(smax(roundBox(A, C, Z, -8, 2.2, 3.8, 3.4, 7.6, 0.3), (4.1 - Z) * 0.8 - (A + 8) * 0.24 + 0.6, 0.2), -Math.max(-7.6 - A, A - 1.8, Math.abs(C) - 3.4, 6.2 - Z), 0.1),
       (A, C, Z, n) => (Math.abs(n[1]) > 0.6 && ((A + 40) % 2.2) < 0.4 ? -1 : n[2] > 0.6 && Z < 7 ? hex('#4b5563') : null));
-    if (o.load !== 'empty') { const [tone, look] = cargo[o.load || 'gravel']; add(tone, (A, C, Z) => Math.max(Math.hypot((A + 2.9) / 1.5, C, (Z - 5.4) * 1.1) - 3.1, Math.abs(C) - 3.3, 5.5 - Z) * 0.8, look, 0); }
+    if (o.load !== 'empty') { const [tone, look] = cargo[o.load || 'gravel']; add(tone, (A, C, Z) => Math.max(hypot((A + 2.9) / 1.5, C, (Z - 5.4) * 1.1) - 3.1, Math.abs(C) - 3.3, 5.5 - Z) * 0.8, look, 0); }
     lamp(7.6, 2.5, 4.2);
   } else if (m.machine === 'logs') {
     wheels(6, 2.6, 1.6, 1.1, '#e5e7eb');
@@ -217,8 +219,8 @@ function machineSolids(m, o) {
     slab('#3b4250', -8.6, 8, 1.8, 1.7, 3, 0.2);
     slab('paint', 4, 8.8, 3, 1.8, 5, 0.7, (A, C, Z, n) => (n[0] > 0.6 && Math.abs(C) < 1.6 && Z > 2.4 && Z < 4.2 ? (Math.round(Z * 3) % 2 ? hex('#1f2430') : hex('#6b7280')) : null));
     cabin(4.3, 7.8, 2.5, 5, 8);
-    for (const [c, z] of [[-2, 4.2], [0, 4.2], [2, 4.2], [-1, 5.9], [1, 5.9], [0, 7.6]]) add('#8a5a2b', (A, C, Z) => Math.max(Math.hypot(C - c, Z - z) - 1, Math.abs(A + 2.7) - 6), (A, C, Z, n, h) => {
-      if (Math.abs(n[0]) > 0.6) { const d = Math.hypot(C - c, Z - z); return hex(d > 0.8 ? '#7a4f25' : d > 0.45 ? '#e3c48f' : '#c99a5b'); }
+    for (const [c, z] of [[-2, 4.2], [0, 4.2], [2, 4.2], [-1, 5.9], [1, 5.9], [0, 7.6]]) add('#8a5a2b', (A, C, Z) => Math.max(hypot(C - c, Z - z) - 1, Math.abs(A + 2.7) - 6), (A, C, Z, n, h) => {
+      if (Math.abs(n[0]) > 0.6) { const d = hypot(C - c, Z - z); return hex(d > 0.8 ? '#7a4f25' : d > 0.45 ? '#e3c48f' : '#c99a5b'); }
       return h.grain < 0.24 ? -1 : null;
     }, 0);
     for (const a of [-7.6, 2.4]) add('#4b5563', (A, C, Z) => Math.max(Math.abs(A - a) - 0.3, Math.abs(Math.abs(C) - 3) - 0.25, Z - 6.4, 2 - Z), null, 0);
@@ -230,14 +232,14 @@ function machineSolids(m, o) {
     slab('paint', 4, 8.8, 3, 1.8, 5, 0.7, (A, C, Z, n) => (n[0] > 0.6 && Math.abs(C) < 1.6 && Z > 2.4 && Z < 4.2 ? (Math.round(Z * 3) % 2 ? hex('#1f2430') : hex('#6b7280')) : null));
     cabin(4.3, 7.8, 2.5, 5, 8);
     const [q0, q1] = [[3.4, 5.2], [-7.4, 7.4]];
-    const len = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]);
+    const len = hypot(q1[0] - q0[0], q1[1] - q0[1]);
     const [da, dz] = [(q1[0] - q0[0]) / len, (q1[1] - q0[1]) / len];
     const along = (A, Z) => (A - q0[0]) * da + (Z - q0[1]) * dz;
     add('#eef1f5', (A, C, Z) => {
       const t = along(A, Z);
       const k = t / len;
       const r = k < 0.42 ? 2 + 1.3 * Math.sin((Math.max(0, k) / 0.42) * Math.PI / 2) : 3.3 - 1.9 * ((k - 0.42) / 0.58) ** 1.5;
-      return Math.max(Math.hypot(C, (A - q0[0]) * -dz + (Z - q0[1]) * da) - r, -t, t - len) * 0.8;
+      return Math.max(hypot(C, (A - q0[0]) * -dz + (Z - q0[1]) * da) - r, -t, t - len) * 0.8;
     }, (A, C, Z) => {
       const ang = Math.atan2(C, (A - q0[0]) * -dz + (Z - q0[1]) * da) / (Math.PI * 2);
       return (((along(A, Z) / 4.4 + ang) % 1) + 1) % 1 < 0.3 ? hex('#f07a1f') : null;
@@ -247,8 +249,8 @@ function machineSolids(m, o) {
     for (const c of [-1, 1]) add('#3b4250', tube([-6, c * 1.8, 2.8], [-6.4, c * 1.1, 6], 0.35), null, 0);
     lamp(8.7, 2.2, 3.4);
   } else if (m.machine === 'excavator') {
-    for (const c of [-1, 1]) add('#2b313b', (A, C, Z) => Math.max(Math.hypot(Math.max(0, Math.abs(A) - 4), Z - 1.5) - 1.5, Math.abs(C - c * 3) - 1.1), (A, C, Z, n) => {
-      if (Math.abs(n[1]) > 0.6) { const d = Math.hypot((((A + 41.1) % 2.2) - 1.1), Z - 1.5); return d < 0.75 ? hex('#6b7280') : Math.abs(Z - 1.5) > 1.1 ? 0.8 : null; }
+    for (const c of [-1, 1]) add('#2b313b', (A, C, Z) => Math.max(hypot(Math.max(0, Math.abs(A) - 4), Z - 1.5) - 1.5, Math.abs(C - c * 3) - 1.1), (A, C, Z, n) => {
+      if (Math.abs(n[1]) > 0.6) { const d = hypot((((A + 41.1) % 2.2) - 1.1), Z - 1.5); return d < 0.75 ? hex('#6b7280') : Math.abs(Z - 1.5) > 1.1 ? 0.8 : null; }
       return ((A + 40) % 1) < 0.4 ? -1 : 0.6;
     }, 0);
     slab('#3b4250', -2, 2, 2, 2.4, 3.4, 0.2);
@@ -272,14 +274,14 @@ function solidsOf(m, o) {
   const arch = (A, C, Z, f, depth = 1.1) => {
     if (Math.abs(C) < HW - depth) return f;
     let d = Infinity;
-    for (const w of wheels) d = Math.min(d, Math.hypot(A - w, Z - r) - r - 0.38);
+    for (const w of wheels) d = Math.min(d, hypot(A - w, Z - r) - r - 0.38);
     return Math.max(f, -d);
   };
   const list = [{
     id: 'wheel',
     f: (A, C, Z) => {
       let d = Infinity;
-      for (const w of wheels) d = Math.min(d, Math.hypot(A - w, Z - r) - r);
+      for (const w of wheels) d = Math.min(d, hypot(A - w, Z - r) - r);
       return Math.max(d, Math.abs(C) - HW + 0.1, HW - 1.25 - Math.abs(C));
     },
   }];
@@ -294,7 +296,7 @@ function solidsOf(m, o) {
       const deep = m.load ? 5.6 : 2.9;
       list.push({ id: 'cargo', f: (A, C, Z) => Math.max(roundBox(A, C, Z, -HL, split, HW, 2.2, m.load ? 6.6 : 4.1, 0.2), -Math.max(-HL + 0.3 - A, A - split + 0.3, Math.abs(C) - HW + 0.3, deep - Z)) });
     } else if (m.tank) {
-      list.push({ id: 'cargo', f: (A, C, Z) => smax(Math.hypot(C, (Z - 5.3) * 0.95) - HW + 0.1, Math.max(-HL - A, A - split), 0.8) });
+      list.push({ id: 'cargo', f: (A, C, Z) => smax(hypot(C, (Z - 5.3) * 0.95) - HW + 0.1, Math.max(-HL - A, A - split), 0.8) });
     } else list.push({ id: 'cargo', f: (A, C, Z) => roundBox(A, C, Z, -HL, split, HW, 2.3, 11.2, 0.4) });
     list.push({ id: 'cab', f: (A, C, Z) => arch(A, C, Z, smax(roundBox(A, C, Z, split + 0.5, HL, HW - 0.1, 1.2, 8, 0.9), (A - HL) + (Z - 4.6) * 0.3, 0.4)) });
     if (!m.garbage && !m.open && !m.tank) list.push({ id: 'cab', f: (A, C, Z) => Math.max(roundBox(A, C, Z, split + 0.6, HL - 1.2, HW - 0.5, 7.5, 10.2, 0.5), (A - split - 0.6) * 0.62 + (Z - 10.2) * 0.78) });
@@ -380,7 +382,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (!side) return Z > r * 1.5 ? TIRE_LIT : TIRE;
     let d = Infinity;
     let ang = 0;
-    for (const w of wheels) { const q = Math.hypot(A - w, Z - r); if (q < d) { d = q; ang = Math.atan2(Z - r, A - w); } }
+    for (const w of wheels) { const q = hypot(A - w, Z - r); if (q < d) { d = q; ang = Math.atan2(Z - r, A - w); } }
     if (d > r * 0.8) return Z > r && lit > 0.3 ? TIRE_LIT : TIRE;
     if (m.whitewall && d > r * 0.6) return hex('#eef0ee');
     if (d < r * 0.2) return shade(RIM, 0.7);
@@ -411,7 +413,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (side) {
       if (m.garbage) {
         if (((A % 1.7) + 1.7) % 1.7 < 0.28) return metal(box, 0, -0.7);
-        const d = Math.hypot(A + 1.6, Z - 5.8);
+        const d = hypot(A + 1.6, Z - 5.8);
         return d < 1.5 && d > 0.85 ? hex('#eafff1') : metal(box, 0.8);
       }
       // rótulo: franja del color de la empresa y paquete
@@ -477,7 +479,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
         // pasajeros tras el cristal
         const seat = Math.floor((A + 40) / 2.35);
         if (hash01(seat, 4, 9) < 0.55) {
-          const q = Math.hypot(cell - 1.35, Z - z0 - 1.35);
+          const q = hypot(cell - 1.35, Z - z0 - 1.35);
           if (q < 0.55) return hex(['#8d5a3b', '#e0ac85', '#c68a62'][seat % 3]);
           if (Math.abs(cell - 1.35) < 0.7 && Z < z0 + 0.8) return hex(['#475569', '#7c3aed', '#0f766e', '#b45309'][seat % 4]);
         }
@@ -529,7 +531,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
     if (t > from && Z > m.belt + 0.35 && top - Z > 0.62 && Z < roofZ - 0.55) {
       if (!m.posts.some((p) => Math.abs(t - p) * HL < 0.2)) {
         // reposacabezas del conductor
-        if (!night && Math.hypot(A - 0.05 * HL, Z - m.belt - 1) < 0.42) return hex('#16202f');
+        if (!night && hypot(A - 0.05 * HL, Z - m.belt - 1) < 0.42) return hex('#16202f');
         return glass((Z - m.belt - 0.3) / (roofZ - m.belt - 0.9));
       }
       return hex('#1b2230');
@@ -543,7 +545,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
   if (ends || Math.abs(t) > 0.9) {
     if (front) {
       const hz = m.prof[m.prof.length - 1][1];
-      if (m.round ? Math.hypot(Math.abs(C) - HW + 1.05, (Z - hz + 0.35) * 1.1) < 0.6 : Z > hz - 1 && Z < hz - 0.15 && Math.abs(C) > HW - 1.55) return headlight();
+      if (m.round ? hypot(Math.abs(C) - HW + 1.05, (Z - hz + 0.35) * 1.1) < 0.6 : Z > hz - 1 && Z < hz - 0.15 && Math.abs(C) > HW - 1.55) return headlight();
       if (Z > hz - 1.05 && Z < hz - 0.25 && Math.abs(C) < HW - 1.75) return m.chrome || m.clad ? (Math.round(Z * 4) % 2 ? hex('#1f2430') : metal(CHROME, 0)) : hex('#1d222c');
       if (Z < 1.75) return Math.abs(C) < 0.75 && Z > 1.15 ? hex('#f8fafc') : m.chrome ? metal(CHROME) : m.clad ? metal(PLASTIC) : metal(paint, 0, -0.8);
     } else {
@@ -556,7 +558,7 @@ function material(ctx, id, A, C, Z, n, lit, spec, px, py) {
   if (side) {
     if (m.clad) {
       let d = Infinity;
-      for (const q of wheels) d = Math.min(d, Math.hypot(A - q, Z - r));
+      for (const q of wheels) d = Math.min(d, hypot(A - q, Z - r));
       if (d < r + 0.85 || Z < 1.75) return metal(PLASTIC);
     }
     if (Z < 1.35) return metal(PLASTIC, 0);
@@ -584,6 +586,75 @@ const H = 32;
 const OX = 20;
 const OY = 22;
 const cache = new Map();
+const SHAPE_BYTES = 16 * 1048576; // lo que pueden ocupar las formas guardadas
+const shapes = new Map(); // 'tipo|sentido|…' → volumen ya calculado, a falta de pintura y luz
+
+/**
+ * Volumen de un vehículo visto desde la cámara: qué pieza toca cada píxel, dónde y hacia dónde mira. Es lo que más
+ * cuesta y no depende del color, de la hora ni de la nieve, así que los del mismo modelo lo comparten.
+ */
+function shapeOf(m, o, S, sc, at, pw, ph) {
+  const key = [o.type, o.dir, sc, S, o.load || ''].join('|');
+  const old = shapes.get(key);
+  if (old) {
+    shapes.delete(key); // al final de la lista: recién usada
+    shapes.set(key, old);
+    return old;
+  }
+  const { list, wheels } = solidsOf(m, o);
+  const topZ = (14 / KZ) * sc;
+  const forms = list.map((q) => q.f);
+  let who = 0; // pieza más cercana del último `near`
+  const near = (A, C, Z) => {
+    let best = Infinity;
+    for (let i = 0; i < forms.length; i++) { const d = forms[i](A, C, Z); if (d < best) { best = d; who = i; } }
+    return best;
+  };
+  const reach = m.HL + 0.8;
+  const side = m.HW + 0.8;
+  const spots = [];
+  const geo = [];
+  const solids = [];
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const X = (px + 0.5) / S - OX;
+      const Y = (py + 0.5) / S - OY;
+      // rayos que no llegan a cruzar la caja que lo contiene (con margen): la mayoría de los píxeles
+      const [a0, c0] = at(X, Y, 0);
+      const [a1, c1] = at(X, Y, topZ);
+      if (Math.min(a0, a1) > reach + 0.5 || Math.max(a0, a1) < -reach - 0.5 || Math.min(c0, c1) > side + 0.5 || Math.max(c0, c1) < -side - 0.5) continue;
+      let z = topZ;
+      let hit = null;
+      for (let i = 0; i < 60 && z > 0; i++) {
+        const p = at(X, Y, z);
+        // fuera de la caja que lo contiene se avanza sin evaluar la forma
+        const far = Math.max(Math.abs(p[0]) - reach, Math.abs(p[1]) - m.HW - 0.8);
+        if (far > 0.4) { z -= Math.max(0.12, far / 1.5) * sc; continue; }
+        const d = near(p[0], p[1], p[2]);
+        if (d < 0.05) { hit = p; break; }
+        z -= Math.max(0.05, d * 0.32) * sc;
+      }
+      if (!hit) continue;
+      const [A, C, Z] = hit;
+      const solid = list[who];
+      const e = 0.12;
+      const n = norm([
+        solid.f(A + e, C, Z) - solid.f(A - e, C, Z),
+        solid.f(A, C + e, Z) - solid.f(A, C - e, Z),
+        solid.f(A, C, Z + e) - solid.f(A, C, Z - e),
+      ]);
+      spots.push(py * pw + px);
+      geo.push(A, C, Z, n[0], n[1], n[2]);
+      solids.push(solid);
+    }
+  }
+  const shape = { wheels, spots: Uint32Array.from(spots), geo: Float64Array.from(geo), solids };
+  if (S >= 4) shapes.set(key, shape); // los de lejos son muchos y cuestan poco
+  let bytes = 0;
+  for (const q of shapes.values()) bytes += q.geo.byteLength;
+  for (const [k, q] of shapes) { if (bytes <= SHAPE_BYTES) break; bytes -= q.geo.byteLength; shapes.delete(k); }
+  return shape;
+}
 
 /**
  * Imagen de un vehículo modelado.
@@ -597,54 +668,29 @@ export function renderCarModel(o) {
   const key = [o.type, o.dir, o.color, sc, lights ? 1 : 0, o.night ? 1 : 0, o.snow ? 1 : 0, S, o.shadow === false ? 0 : 1, o.load || ''].join('|');
   if (cache.has(key)) return cache.get(key);
   const pc = new PixelCanvas(W, H, OX, OY, S);
-  const { list, wheels } = solidsOf(m, o);
   const alongU = o.dir % 2 === 0;
   const s = o.dir < 2 ? 1 : -1;
-  const ctx = { m, wheels, paint: toneRamp(hex(o.color)), roofPaint: m.roof ? toneRamp(hex(m.roof)) : null, night: !!o.night, lights, snow: !!o.snow };
-  const topZ = (14 / KZ) * sc;
-  const near = (A, C, Z) => {
-    let best = Infinity;
-    let id = null;
-    for (const q of list) { const d = q.f(A, C, Z); if (d < best) { best = d; id = q; } }
-    return [best, id];
-  };
+  const ctx = { m, wheels: null, paint: toneRamp(hex(o.color)), roofPaint: m.roof ? toneRamp(hex(m.roof)) : null, night: !!o.night, lights, snow: !!o.snow };
   // punto (A, C, Z) que proyecta en (X, Y) a la altura de pantalla z
   const at = (X, Y, z) => {
     const u = ((X / 16 + (Y + z) / 8) / 2) * (K / sc);
     const v = (((Y + z) / 8 - X / 16) / 2) * (K / sc);
     return alongU ? [s * u, v, (z * KZ) / sc] : [s * v, u, (z * KZ) / sc];
   };
-  const reach = m.HL + 0.8;
-  for (let py = 0; py < pc.ph; py++) {
-    for (let px = 0; px < pc.pw; px++) {
-      const X = (px + 0.5) / S - OX;
-      const Y = (py + 0.5) / S - OY;
-      let z = topZ;
-      let hit = null;
-      for (let i = 0; i < 60 && z > 0; i++) {
-        const p = at(X, Y, z);
-        // fuera de la caja que lo contiene se avanza sin evaluar la forma
-        const far = Math.max(Math.abs(p[0]) - reach, Math.abs(p[1]) - m.HW - 0.8);
-        if (far > 0.4) { z -= Math.max(0.12, far / 1.5) * sc; continue; }
-        const [d, id] = near(...p);
-        if (d < 0.05) { hit = [p, id]; break; }
-        z -= Math.max(0.05, d * 0.32) * sc;
-      }
-      if (!hit) continue;
-      const [[A, C, Z], solid] = hit;
-      const e = 0.12;
-      const n = norm([
-        solid.f(A + e, C, Z) - solid.f(A - e, C, Z),
-        solid.f(A, C + e, Z) - solid.f(A, C - e, Z),
-        solid.f(A, C, Z + e) - solid.f(A, C, Z - e),
-      ]);
-      const nu = alongU ? s * n[0] : n[1];
-      const nv = alongU ? n[1] : s * n[0];
-      const lit = Math.max(0, nu * SUN[0] + nv * SUN[1] + n[2] * SUN[2]) * (ctx.night ? 0.75 : 1);
-      const spec = ctx.night ? 0 : Math.max(0, nu * HALF[0] + nv * HALF[1] + n[2] * HALF[2]) ** 5;
-      ctx.solid = solid;
-      pc.setPhys(px, py, material(ctx, solid.id, A, C, Z, n, lit, spec, px, py));
-    }
+  const { wheels, spots, geo, solids } = shapeOf(m, o, S, sc, at, pc.pw, pc.ph);
+  ctx.wheels = wheels;
+  for (let k = 0; k < spots.length; k++) {
+    const g = k * 6;
+    const n = [geo[g + 3], geo[g + 4], geo[g + 5]];
+    const nu = alongU ? s * n[0] : n[1];
+    const nv = alongU ? n[1] : s * n[0];
+    const lit = Math.max(0, nu * SUN[0] + nv * SUN[1] + n[2] * SUN[2]) * (ctx.night ? 0.75 : 1);
+    const spec = ctx.night ? 0 : Math.max(0, nu * HALF[0] + nv * HALF[1] + n[2] * HALF[2]) ** 5;
+    const solid = solids[k];
+    ctx.solid = solid;
+    const px = spots[k] % pc.pw;
+    const py = (spots[k] - px) / pc.pw;
+    pc.setPhys(px, py, material(ctx, solid.id, geo[g], geo[g + 1], geo[g + 2], n, lit, spec, px, py));
   }
   pc.outline(0.5);
   if (o.shadow !== false) groundLight(pc, m, at, ctx.lights);
@@ -694,12 +740,14 @@ export function stampCar(body, u, v, o, z = 0) {
   const { canvas } = img;
   const dx = (x - OX) * body.S;
   const dy = (y - OY) * body.S;
-  for (let py = 0; py < canvas.ph; py++) {
-    for (let px = 0; px < canvas.pw; px++) {
-      const c = canvas.getPhys(px, py);
-      if (c[3]) body.setPhys(px + dx, py + dy, c);
+  body.finished(() => {
+    for (let py = 0; py < canvas.ph; py++) {
+      for (let px = 0; px < canvas.pw; px++) {
+        const c = canvas.getPhys(px, py);
+        if (c[3]) body.setPhys(px + dx, py + dy, c);
+      }
     }
-  }
+  });
   const m = MODELS[o.type];
   const sc = o.scale || 1;
   const [back, nose, half] = (m.span || [0.3 - m.HL, m.HL - 0.3, m.HW - 0.1]).map((q) => (q / K) * sc);

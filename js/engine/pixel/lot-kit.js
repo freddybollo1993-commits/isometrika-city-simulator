@@ -16,6 +16,7 @@ import { grassAt, grassTones, plot, snowOnPixel } from './ground-hd.js';
 import { richBox } from './rich-kit.js';
 import { drawWildTree } from './trees-hd.js';
 import { createDiorama } from './diorama-kit.js';
+import { createPropsHD, NEAR_S } from './props-hd.js';
 import { inTheWay, noCar, paintDrive, clearRuns } from './parking-plan.js';
 
 export const WHITE = ramp('#f1f5f9');
@@ -198,6 +199,11 @@ export function createLotKit(c) {
         const k = level + (n - 0.5) * 1.5 + (m - 0.5) * 0.9 + (z > h - 0.7 ? 0.7 : z < 0.9 ? -0.9 : 0);
         return t[Math.max(0, Math.min(4, Math.round(k)))];
       };
+      if (near) { // de muy cerca, hojas sueltas: las pone fine-kit.js
+        const mass = (k) => (u, v, z) => t[Math.max(0, Math.min(4, Math.round(k + (z > h - 0.7 ? 0.7 : z < 0.9 ? -0.9 : 0) + Math.sin(u * 19) * Math.sin(v * 23 + z) * 0.55)))];
+        body.finished(() => box(f0, f1, l0, l1, 0, h, rp, { left: mass(1.9), right: mass(1), top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : mass(2.5)(u, v, 1.5)) }), 2);
+        return;
+      }
       box(f0, f1, l0, l1, 0, h, rp, { left: leaf(1.9), right: leaf(1), top: (u, v, z, x, y) => (snowAt(x, y, 1.1) ? SNOW.light : leaf(2.4)(u, v, 1.5, x, y)) });
       return;
     }
@@ -206,6 +212,7 @@ export function createLotKit(c) {
     });
   });
   const bench = clear((f, l) => prop(f, l, () => {
+    if (near) { near.bench(f, l, true, 0.95); return; }
     const wood = body.S >= 2 ? { top: slats(WOOD), left: slats(WOOD, 'z'), right: slats(WOOD, 'z') } : undefined;
     box(f - 0.06, f + 0.06, l - 0.2, l + 0.2, 2, 3.5, WOOD, wood);
     box(f - 0.08, f - 0.05, l - 0.2, l + 0.2, 3.5, 6.5, WOOD, wood);
@@ -213,6 +220,7 @@ export function createLotKit(c) {
     box(f - 0.05, f + 0.05, l + 0.15, l + 0.19, 0, 2, STEEL);
   }));
   const bin = clear((f, l, rp = BIN) => prop(f, l, () => {
+    if (near) { near.bin(f, l, rp.mid); return; }
     box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 0, 6, rp);
     box(f - 0.09, f + 0.09, l - 0.09, l + 0.09, 6, 7, rp, { top: () => rp.light });
   }));
@@ -270,5 +278,8 @@ export function createLotKit(c) {
   /** Asfalto de la entrada de coches sobre la acera de la parcela (parking-plan.js). */
   const apron = () => paintDrive(fl, pave(ASPHALT, null, 0.6));
 
-  return { apron, clear, blocked, uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
+  /** Objetos pequeños con volumen, solo de muy cerca (props-hd.js). */
+  const near = body.S >= NEAR_S ? createPropsHD({ box, uv, snowAt, fl }, { body, ground, front, S: body.S, seed, look }) : null;
+
+  return { near, apron, clear, blocked, uv, sv, at, snowAt, pave, lawnShade, paint, fl, box, frontBox, lightPool, prop, drawProps, guest, customer, planter, tree, hedge, bench, bin, bikeRack, car, lamp };
 }

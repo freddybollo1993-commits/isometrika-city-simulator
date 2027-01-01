@@ -8,11 +8,13 @@
  * iluminado; se calcula una vez por imagen y lado. `lightAt`, `litPixels` y `shadowPixels` no tocan Pixi.
  */
 
+import { hide, show, enter } from './depth.js';
 const CELL = 3; // casillas por celda del índice: ninguna luz llega más lejos
 const SIDES = 8; // direcciones de sombra
 const LEVELS = [0, 0.4, 0.66, 0.92]; // claridad en tres escalones
 const BEAM = { reach: 2.6, power: 0.95, color: [255, 238, 190] };
 const POOL = 260; // sprites de luz como mucho
+const NEW_CUT = 2; // y de las recortadas (algo les tapa), que no se pueden guardar
 const NEW_LIT = 4; // imágenes iluminadas que se calculan por fotograma: las demás esperan al siguiente
 
 const NONE = [];
@@ -150,8 +152,9 @@ export function shadowPixels(k) {
 
 export class StreetLight {
   /** @param {{shade:Container, lit:Container}} layers sombras debajo, claridad encima; las dos sobre la oscuridad */
-  constructor(layers, { Sprite, Texture }) {
+  constructor(layers, { Sprite, Texture, store }) {
     this.layers = layers;
+    this.store = store; // láminas de imágenes (atlas.js)
     this.Sprite = Sprite;
     this.Texture = Texture;
     this.map = new LightMap();
@@ -159,16 +162,6 @@ export class StreetLight {
     this.shadeTex = [];
     this.on = false;
     this.tick = 0;
-  }
-
-  _texture(w, h, data) {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
-    const t = this.Texture.from(c);
-    t.source.scaleMode = 'nearest';
-    return t;
   }
 
   /** Empieza el fotograma. `objects`: edificios del motor, cada uno con las luces de su dibujo. */
@@ -181,7 +174,7 @@ export class StreetLight {
     if (this.tick++ % 20 === 0) {
       this.map.clear();
       this.solids = [];
-      for (const { entry, sprite } of objects.values()) {
+      for (const [, { entry, sprite }] of objects) {
         if (!entry || !sprite || sprite.renderable === false) continue;
         const bx = sprite.x - entry.offX;
         const by = sprite.y - entry.offY;
@@ -213,15 +206,15 @@ export class StreetLight {
    *   cálculo y el siguiente, sin repetirlo en cada fotograma
    */
   cast(s, art, px, { x, y, z, size = 1, self = null }, own) {
-    StreetLight.off(own);
-    if (!this.on || this.n >= POOL || s.alpha <= 0.05) return;
+    // (no se apaga para volver a encender: cada cambio de visibilidad rehace la lista de dibujo)
+    if (!this.on || this.n >= POOL || s.alpha <= 0.05) { StreetLight.off(own); return; }
     const light = this.map.at(x, y, this.beams, self);
-    if (!light || this.covered(x, y - 3, z)) return;
+    if (!light || this.covered(x, y - 3, z)) { StreetLight.off(own); return; }
     const level = light.level > 0.6 ? 3 : light.level > 0.3 ? 2 : 1;
     let side = sideOf(light);
     if (s.scale.x < 0 && (side === 'l' || side === 'r')) side = side === 'l' ? 'r' : 'l'; // figura espejada
     const texture = art.loose ? this._loose(art, side) : this._kept(art, side, px);
-    if (!texture) return;
+    if (!texture) { StreetLight.off(own); return; }
     this.n++;
     const o = this._take(own, 'lit', this.layers.lit, 'add');
     o.texture = texture;
@@ -230,9 +223,9 @@ export class StreetLight {
     o.position.copyFrom(s.position);
     o.alpha = LEVELS[level] * s.alpha;
     o.tint = (Math.round(light.color[0]) << 16) | (Math.round(light.color[1]) << 8) | Math.round(light.color[2]);
-    if (light.focus < 0.3 || light.dy > 0.85) return; // la sombra quedaría detrás de la propia figura
+    if (light.focus < 0.3 || light.dy > 0.85) { if (own.shade) hide(own.shade); return; } // la sombra quedaría detrás de la propia figura
     const k = ((Math.round((Math.atan2(-light.dy, -light.dx) / (Math.PI * 2)) * SIDES) % SIDES) + SIDES) % SIDES;
-    if (!this.shadeTex[k]) this.shadeTex[k] = this._texture(SHADOW.W, SHADOW.H, shadowPixels(k));
+    if (!this.shadeTex[k]) this.shadeTex[k] = this.store.add(shadowPixels(k), SHADOW.W, SHADOW.H);
     const d = this._take(own, 'shade', this.layers.shade, 'normal');
     d.texture = this.shadeTex[k];
     d.anchor.set(0.5);
@@ -245,9 +238,18 @@ export class StreetLight {
   _kept(art, side, px) {
     if (!art.lit) art.lit = {};
     if (!art.lit[side]) {
+      if (art.lights) return (art.lit[side] = this.store.fitted(art.lights[side], 'lit')); // llegó ya calculada (figure-desk.js)
+      if (this.desk && this.desk.open) {
+        const p = px();
+        if (!art.number) art.number = this.arts = (this.arts || 0) + 1;
+        this.desk.ask(`luz|${art.number}|${side}`, 'lit', { data: p.data, w: p.w, h: p.h, side }, (m) => {
+          if (!art.gone && !(art.lit || (art.lit = {}))[side]) art.lit[side] = this.store.fitted(m.fit, 'lit');
+        });
+        return Object.values(art.lit)[0] || null;
+      }
       if (this.made++ >= NEW_LIT) return Object.values(art.lit)[0] || null;
       const p = px();
-      art.lit[side] = this._texture(p.w, p.h, litPixels(p.data, p.w, p.h, side));
+      art.lit[side] = this.store.add(litPixels(p.data, p.w, p.h, side), p.w, p.h, 'lit');
     }
     return art.lit[side];
   }
@@ -255,17 +257,15 @@ export class StreetLight {
   /** La de una figura recortada (algo le tapa) cambia a cada paso: se repinta siempre en el mismo lienzo. */
   _loose(art, side) {
     const { px, w, h } = art.loose;
-    if (!art.tex) {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      art.ctx = c.getContext('2d');
-      art.tex = this.Texture.from(c);
-      art.tex.source.scaleMode = 'nearest';
+    if (art.tex && art.tex.width !== w) { // otro tamaño: la anterior puede seguir puesta este fotograma, se suelta a la siguiente
+      if (art.old) this.store.drop(art.old);
+      art.old = art.tex;
+      art.tex = null;
     }
-    if ((art.done !== px || art.side !== side) && (!art.done || this.made++ < NEW_LIT)) {
-      art.ctx.putImageData(new ImageData(litPixels(px, w, h, side), w, h), 0, 0);
-      art.tex.source.update();
+    if (!art.tex || ((art.done !== px || art.side !== side) && this.made++ < NEW_CUT)) {
+      const lit = litPixels(px, w, h, side);
+      if (art.tex) this.store.write(art.tex, lit);
+      else art.tex = this.store.add(lit, w, h, 'lit', { fixed: true });
       Object.assign(art, { done: px, side });
     }
     return art.tex;
@@ -275,28 +275,29 @@ export class StreetLight {
     if (!own[name]) {
       own[name] = new this.Sprite(this.Texture.EMPTY);
       own[name].blendMode = blend;
-      layer.addChild(own[name]);
+      enter(layer, own[name]);
     }
-    own[name].visible = true;
+    show(own[name]);
     return own[name];
   }
 
   /** Quien llevaba esta luz sigue iluminado igual, pero se ha movido. */
   static follow(own, s, x, y) {
-    if (own.lit && own.lit.visible) own.lit.position.copyFrom(s.position);
-    if (own.shade && own.shade.visible) own.shade.position.set(x, y);
+    if (own.lit) own.lit.position.copyFrom(s.position);
+    if (own.shade) own.shade.position.set(x, y);
   }
 
   /** Apaga la luz y la sombra de alguien (se fue, o ya no le alumbra nada). */
   static off(own) {
-    if (own.lit && own.lit.visible) own.lit.visible = false;
-    if (own.shade && own.shade.visible) own.shade.visible = false;
+    if (own.lit) hide(own.lit);
+    if (own.shade) hide(own.shade);
   }
 
   /** Suelta las copias iluminadas de una imagen que se descarta. */
-  static free(art) {
+  static free(art, store) {
+    art.gone = true;
     if (!art.lit) return;
-    for (const t of Object.values(art.lit)) t.destroy(true);
+    for (const t of Object.values(art.lit)) store.drop(t);
     art.lit = null;
   }
 }

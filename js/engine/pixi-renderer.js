@@ -11,10 +11,14 @@
  * juego no note el cambio. Si el navegador no tiene WebGL, main.js usa el Renderer Canvas 2D.
  */
 
-import { Application, Container, Sprite, Texture, Graphics, Batcher, AlphaFilter, Rectangle } from '../vendor/pixi.min.mjs';
+import { Application, Container, Sprite, Texture, Graphics, Batcher, AlphaFilter, Rectangle, TextureSource, BufferImageSource, GlProgram, TilingSprite, RenderTexture } from '../vendor/pixi.min.mjs';
+import { ArtStore, asLight, filterMode } from './atlas.js';
+import { FigureDesk } from './figure-desk.js';
+import { BakeQueue, RANK } from './bake-queue.js';
+import { rank, settleRanks, hide, show, enter, takeSpare } from './depth.js';
 import { CONFIG, variantAt } from '../game/config.js';
 import { nightGlow } from './pixel/night-glow.js';
-import { polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
+import { LIGHTS, polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
 import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
 import { sways } from './pixel/landscape.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
@@ -26,7 +30,7 @@ import { WreckLife } from './wreck-life.js';
 import { CityLife } from './city-life.js';
 import { StreetLight } from './street-light.js';
 import { MIST_HEX, OUTER_TREES, outsideTile } from './pixel/outskirts.js';
-import { agentKey, renderAgent, vehicleParams } from './pixel/vehicle-art.js';
+import { agentKey, renderAgent, vehicleParams, walkerParams } from './pixel/vehicle-art.js';
 import { renderFlame, renderPuff, renderFlood, puffFor, fireLift, FLAME, damageTier, renderWarning, renderBeacon } from './pixel/effects-art.js';
 import { Preferences } from '../game/preferences.js';
 import { recordError, markGpuFailed, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
@@ -38,7 +42,7 @@ import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Squads } from './squads.js';
 import { squadArt, squadKey } from './pixel/squad-art.js';
 import { Renderer } from './renderer.js';
-import { placementFades, showsGhost, FADE } from './occlusion.js';
+import { placementTarget, occlusionEnabled, zonePoints, inFrontOf, showsGhost, FADE, HIDDEN_SHARE } from './occlusion.js';
 
 const NO_OFFSET = [0, 0];
 const LOCKED_TINT = 0x8f9cb4; // vegetación de los terrenos sin comprar
@@ -46,28 +50,55 @@ const BAKE_SCALE = 1.5; // Resolución de las imágenes horneadas (nitidez al ha
 // Modo seguro (motor «WebGL 2 seguro»): en algunas GPU Adreno el sombreador de lotes con 16 texturas y
 // las subidas de texturas muy grandes provocan reinicios de la GPU («GL_GUILTY_CONTEXT_RESET»)
 const SAFE_MAX_TEXTURES = 4; // texturas por lote (sombreador más simple)
-const TERRAIN_STRIP_PX = 2048; // el terreno va en franjas de este ancho como mucho (en todos los modos)
+const TERRAIN_PIECE = 1024; // el terreno va en piezas de este lado como mucho (en todos los modos)
 const FULL_SYNC = 32; // Fotogramas entre repasos del mapa entero: lo que no se ve no corre prisa
-const CULL_PAD = 40; // Margen (píxeles de mundo) con que se dejan de dibujar las piezas fuera de pantalla
+const CULL_PAD = 8; // Margen (píxeles de mundo) con que se dejan de dibujar las piezas fuera de pantalla
 const SYNC_EVERY = 4; // Fotogramas entre sincronizaciones con la cuadrícula (~15 por segundo)
 const ANIM_FRAMES = 12; // Fotogramas pregenerados para edificios animados
 const ANIM_STEP = 0.35; // Avance del reloj de animación entre fotogramas pregenerados
 const MAX_TEXTURES = 360; // Tope de imágenes de edificios en memoria de vídeo
 const MAX_PARTICLES = 160;
+const SYNC_REST = 8; // …y entre repasos de las casillas con la vista quieta y nada pendiente
+const SYNC_BUSY = 6; // …o mientras se mueve o faltan dibujos por llegar
+const SYNC_MS = 4; // ms por fotograma para repasar las casillas a la vista: con la ciudad entera, el repaso de golpe era un tirón
+const RANK_EVERY = 4; // fotogramas entre reordenaciones de lo que se mueve (depth.js)
+const RANK_LATE = 7; // …si ninguno de los siguientes viene ligero, se hace en este
+const LIFE_TURNS = 24; // vecinos a la vista a partir de los cuales se alternan con el tráfico
+const EASY_MS = 8; // fotograma ligero: lo gastado antes de dibujar
+const BAKED_BYTES = 2.5 * 1048576; // de imágenes nuevas que se suben a la GPU en un fotograma
+const NEAR_SMOKE = 80; // de cerca, con tantas bocanadas a la vista las chimeneas esperan
 const BAKE_MS = 8; // Tiempo máximo de horneado en un fotograma de sincronización (siempre se permite uno)
-const CACHE_MB = { 1: 48, 2: 128, 4: 192 }; // Memoria de vídeo para imágenes de edificios según el detalle gráfico
-const CREATURE_MB = { 1: 12, 2: 24, 4: 64 }; // memoria de vídeo para los fotogramas de las criaturas
+const CACHE_MB = { 1: 48, 2: 128, 4: 192, 8: 256 }; // Memoria de vídeo para imágenes de edificios según el detalle gráfico
+const CREATURE_MB = { 1: 12, 2: 24, 4: 64, 8: 64 }; // memoria de vídeo para los fotogramas de las criaturas
+const CREATURE_S = 4; // y su densidad máxima: cada una ocupa muchos fotogramas
+const AGENT_MB = 96; // memoria de vídeo para coches y peatones
+const TIGHT_PAD = 20; // de muy cerca (S = 8), píxeles de mundo alrededor de la pantalla con el dibujo más fino
+const DETAIL_NAMES = { 1: 'Estándar', 2: 'Alto', 4: 'Ultra', 8: 'Máximo' };
 const LOAD_BAKE_MS = 60; // milisegundos de horneado por fotograma en la carga si no hay trabajadores
+const GHOST_REST = 120; // ms en la misma casilla para dibujar ya el diseño definitivo de la obra
+const STILL = 300; // ms sin moverse para dar la cámara por quieta
 const LOAD_JOBS = 24; // …y durante la pantalla de carga, para no dejar parado a ningún trabajador
-const MAX_JOBS = 8; // Horneados simultáneos en los trabajadores
+const LIGHT_JOBS = new Set(['vehicle', 'wildtree', 'lamp', 'road', 'grass']); // a S = 8 siguen siendo rápidos
 const MAX_CREATURE_JOBS = 3; // de ellos, cuántos pueden ser fotogramas de criaturas
 const BAKE_TIMEOUT = 15000; // Un trabajador que tarda más se da por colgado y se reinicia
+const HEAVY_TIMEOUT = 90000; // …los dibujos a S = 8, que un móvil modesto hace despacio, tienen más margen
 
 // Edificios con arte en pixel art (dos capas: suelo y volumen); el resto sigue con el dibujo procedural
 const PIXEL_HOUSES = PIXEL_ART_IDS;
 
 // Rasgos de edificio que se animan con el reloj (radar, sirenas, paneles, turbinas...)
 const ANIMATED_FLAGS = ['solarPanels', 'waterPlant', 'powerPlant', 'glow', 'siren', 'seismicRadar'];
+
+/** Muestra u oculta una pieza fija, dentro o fuera de su capa. */
+/** Borra un dibujo solo si tiene algo (borrar lo vacío también rehace la lista de dibujo). */
+function wipe(g) {
+  if (g.context.instructions.length) g.clear();
+}
+
+function put(s, on, layer) {
+  if (s.renderable !== on) s.renderable = on;
+  if (on ? !s.parent : s.parent) { if (on) layer.addChild(s); else layer.removeChild(s); }
+}
 
 export class PixiRenderer {
   /** @param {string} engine 'webgl2' | 'webgl2-safe' | 'webgl1' | 'webgpu' */
@@ -84,6 +115,9 @@ export class PixiRenderer {
     this.painter = new Renderer(document.createElement('canvas'), null);
 
     this.objects = new Map(); // clave de casilla → { sprite, sig, entry }
+    this.shown = []; // [clave, objeto] de los que asoman a la pantalla
+    this.buried = []; // sprites de lo que ya no está, hasta el próximo recorte
+    this.cullAt = null;
     this.textureCache = new Map(); // firma → { texture, offX, offY, emitters, lastUsed }
     this.cacheBytes = 0; // memoria de vídeo ocupada por las imágenes de edificios
     this.bakedThisFrame = 0;
@@ -97,12 +131,14 @@ export class PixiRenderer {
     this.lastRender = 0;
     this.slowFrames = 0;
     this.workers = null; // trabajadores de horneado (null: se hornea en el hilo principal)
+    this.queue = new BakeQueue(1); // lo que falta por dibujar durante la partida
     this.pending = new Map(); // firma → id del trabajo en curso
     this.jobs = new Map(); // id del trabajo → { sig, t, w }
     this.badSigs = new Set(); // firmas cuyo horneado se colgó: se dibujan con el estilo sencillo
     this.jobId = 0;
     this.workerTurn = 0;
     this.waterSprites = [];
+    this.waterNear = []; // los que asoman a la pantalla
     this.terrainTextures = [];
     this.terrainSmooth = false;
     this.emitters = []; // chimeneas activas en coordenadas de mundo
@@ -116,6 +152,7 @@ export class PixiRenderer {
 
   async init(width, height, resolution) {
     Batcher.defaultOptions.maxTextures = this.safe ? SAFE_MAX_TEXTURES : null;
+    GlProgram.defaultOptions.preferredFragmentPrecision = 'highp'; // en láminas de 2048 px, con precisión media se cuela el píxel de al lado
     this.app = new Application();
     await this.app.init({
       canvas: this.canvas,
@@ -137,6 +174,7 @@ export class PixiRenderer {
       setCurrentEngine('webgl2');
     }
 
+    this.store = new ArtStore(this.app.renderer, { Texture, TextureSource, BufferImageSource, Rectangle });
     this._initWorkers();
     // Si el móvil pierde el contexto WebGL el lienzo queda vacío: se anota y, si no vuelve, se pasa al motor de respaldo
     this.contextLostAt = 0;
@@ -162,7 +200,7 @@ export class PixiRenderer {
     // móvil eso hacía que el suelo de las carreteras saliera vacío a ratos).
     this.lotLayer = new Container({ isRenderGroup: true });
     this.lotLayer.sortableChildren = true;
-    this.objectLayer = new Container();
+    this.objectLayer = new Container({ isRenderGroup: true }); // aparte: el humo y el agua, que cambian a cada rato, no obligan a repasar los edificios
     this.objectLayer.sortableChildren = true;
     this.effectLayer = new Graphics(); // inundaciones y fuego
     this.ghostLayer = new Container();
@@ -170,21 +208,25 @@ export class PixiRenderer {
     this.ghostSprite = new Sprite(Texture.EMPTY);
     this.ghostSprite.alpha = 0.55;
     this.ghostLayer.addChild(this.ghostGraphics, this.ghostSprite);
+    this.ghostShape = ''; // lo que hay pintado en ghostGraphics
+    this.ghostLast = new Map(); // edificio → firma de su última vista previa, que sigue mientras llega otra
+    this.ghostFor = new Map(); // firma pedida → su edificio, hasta que llega
+    this.ghostSlide = { x: 0, y: 0, at: null }; // de casilla en casilla sin saltos
     this.particleLayer = new Container();
-    this.ambientLayer = new Container();
+    this.ambientLayer = new Container({ isRenderGroup: true });
     // hierba sin construir, para las luciérnagas (punto del mundo)
     this._meadow = (x, y) => {
       const { gx, gy } = IsoMath.isoToGrid(x, y);
       const tile = this.qGrid && this.qGrid.tiles[Math.floor(gy)]?.[Math.floor(gx)];
       return !!tile && tile.terrain === 'grass' && !tile.building;
     };
-    this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture });
+    this.ambient = new AmbientLife(this.ambientLayer, { Sprite, Texture, store: this.store });
     this.wreckLife = new WreckLife({
       spawn: (...q) => this._spawnParticle(...q),
       ghost: (obj, entry) => this._sinkGhost(obj, entry),
       fell: () => this._onCollapse(),
     });
-    this.cityLife = new CityLife(this.objectLayer, { Sprite, Texture }); // vecinos de cada edificio, ordenados con ellos
+    this.cityLife = new CityLife(this.objectLayer, { Sprite, Texture, store: this.store }); // vecinos de cada edificio, ordenados con ellos
     this.floodLayer = new Container(); // agua turbia de las inundaciones
     this.fxLayer = new Container(); // llamas de los incendios
     this.hazardLayer = new Container(); // lodo de las zonas contaminadas, sobre el suelo y bajo los edificios
@@ -207,6 +249,10 @@ export class PixiRenderer {
     this.fireSprites = [];
     this.agentSprites = []; // coches y peatones: van en objectLayer, ordenados con los edificios
     this.agentCache = new Map(); // clave de figura → { texture, ox, oy, S }
+    this.agentBytes = 0;
+    this.askRank = RANK.NOW; // prisa de lo que se está repasando (bake-queue.js)
+    this.restUntil = 0;
+    this.slotFreed = []; // cuándo entregó cada trabajador su último dibujo
     this.world.addChild(this.terrainLayer, this.waterLayer, this.lotLayer, this.hazardLayer, this.squadFloor, this.objectLayer, this.floodLayer, this.fxLayer,
       this.effectLayer, this.ghostLayer, this.squadDots, this.particleLayer);
     this.screenFx = new Graphics();
@@ -216,8 +262,11 @@ export class PixiRenderer {
     this.lightWorld = new Container({ isRenderGroup: true }); // sigue a la cámara igual que `world`
     this.glowLayer = new Container();
     this.glowLayer.sortableChildren = true;
-    this.signalSprites = [];
+    this.signalSprites = new Map(); // poste → sus piezas
     this.signalTex = new Map();
+    this.baked = []; // [clave, mensaje] de los trabajadores, por colocar
+    this.signalMade = new Set(); // piezas de semáforo ya dibujadas
+    this.signalsLeft = false; // quedan por dibujar
     // Los halos se juntan aparte, cada uno a su profundidad, y la silueta de cada edificio tapa los de detrás:
     // así la farola de la calle de atrás no ilumina un tejado. El resultado se SUMA a la ciudad.
     this.glowMix = new AlphaFilter({ blendMode: 'add', resolution: 'inherit' });
@@ -225,8 +274,10 @@ export class PixiRenderer {
     this.agentGlows = [];
     const shade = new Container(); // sombras y claridad de quien pasa junto a una luz
     const lit = new Container();
-    this.streetLight = new StreetLight({ shade, lit }, { Sprite, Texture });
+    this.streetLight = new StreetLight({ shade, lit }, { Sprite, Texture, store: this.store });
+    this.cityLife.desk = this.streetLight.desk = this.desk || null;
     this.streetLayers = [shade, lit];
+    for (const layer of [shade, lit, this.glowLayer]) layer.lane = 1; // su orden se repasa aparte (depth.js)
     this.lightWorld.addChild(shade, this.glowLayer, lit, this.squadLines, this.ambientLayer); // disparos, luciérnagas y copos, por encima de la oscuridad
     this.app.stage.addChild(this.world, this.nightSky, this.lightWorld, this.screenFx);
     this.weather = new WeatherLayers(this, this.app.stage);
@@ -309,11 +360,7 @@ export class PixiRenderer {
 
   _bakeSharedTextures() {
     // Efectos en pixel art (a densidad Alta): bocanadas blancas que se tiñen, llamas y agua turbia
-    const pixTex = (pc) => {
-      const t = Texture.from(pc.toCanvas());
-      t.source.scaleMode = 'nearest';
-      return t;
-    };
+    const pixTex = (pc) => this.store.add(pc.data, pc.pw, pc.ph);
     this.puffTex = [0, 1, 2].map((k) => pixTex(renderPuff(k, '#f8fafc', 2).canvas));
     this.puffFine = [0, 1, 2].map((k) => pixTex(renderPuff(k, '#f8fafc', 4).canvas)); // de cerca, con el píxel de los edificios
     this.dangerTex = pixTex(renderWarning(2));
@@ -326,51 +373,59 @@ export class PixiRenderer {
     this.floodTex = [0, 1, 2].map((v) => [0, 1].map((f) => pixTex(renderFlood(v, f, 2).canvas)));
     // Destellos del agua (dos fotogramas que se alternan casilla a casilla)
     const g = waterGlints();
-    this.glints = g.frames.map((data) => {
-      const c = document.createElement('canvas');
-      c.width = g.w;
-      c.height = g.h;
-      c.getContext('2d').putImageData(new ImageData(data, g.w, g.h), 0, 0);
-      const t = Texture.from(c);
-      t.source.scaleMode = 'nearest';
-      return t;
-    });
+    this.glints = g.frames.map((data) => this.store.add(data, g.w, g.h));
   }
 
   // ---------------------------------------------------------------------------
   // Terreno en pixel art (terrain-baker.js): franjas de textura y destellos sobre el agua
   // ---------------------------------------------------------------------------
 
-  /** Coloca una imagen del terreno en franjas de ≤ 2048 px: algunas GPU de móvil no toleran subir una textura mayor. */
-  _terrainStrips(img) {
-    const full = new ImageData(img.data, img.w, img.h);
-    const strips = Math.ceil(img.w / TERRAIN_STRIP_PX);
-    const sw = Math.ceil(img.w / strips);
-    for (let i = 0; i < strips; i++) {
-      const x0 = i * sw;
-      const c = document.createElement('canvas');
-      c.width = Math.min(sw, img.w - x0);
-      c.height = img.h;
-      c.getContext('2d').putImageData(full, -x0, 0, x0, 0, c.width, img.h);
-      const t = Texture.from(c);
-      t.source.scaleMode = this.terrainSmooth ? 'linear' : 'nearest';
-      const s = new Sprite(t);
-      s.scale.set(img.scale);
-      s.position.set(img.x + x0 * img.scale, img.y);
-      this.terrainLayer.addChild(s);
-      this.terrainTextures.push(t);
-    }
+  /** Un trozo del terreno, ya en la GPU: piezas de ≤ 1024 px de lado (subir una mayor para el juego, y algunos móviles no la toleran). */
+  _terrainPiece({ img, x, y, w, h }) {
+    const src = new Uint32Array(img.data.buffer, img.data.byteOffset, img.w * img.h);
+    const out = new Uint32Array(w * h);
+    for (let j = 0; j < h; j++) out.set(src.subarray((y + j) * img.w + x, (y + j) * img.w + x + w), j * w);
+    const t = this.store.tile(new Uint8ClampedArray(out.buffer), w, h, { smooth: this.terrainSmooth });
+    const s = new Sprite(t);
+    s.scale.set(img.scale);
+    s.position.set(img.x + x * img.scale, img.y + y * img.scale);
+    this.app.renderer.texture.initSource(t.source);
+    return s;
   }
 
+  /** Llega un suelo nuevo (otra estación, terreno comprado): se prepara a trozos, uno por fotograma, y se cambia cuando está entero. */
   _showTerrain({ img, d }) {
+    for (const s of (this.laying && this.laying.sprites) || []) s.destroy({ texture: true, textureSource: true });
+    const todo = [];
+    for (const part of [...img.around, img]) { // debajo, los alrededores
+      for (let y = 0; y < part.h; y += TERRAIN_PIECE) for (let x = 0; x < part.w; x += TERRAIN_PIECE) {
+        todo.push({ img: part, x, y, w: Math.min(TERRAIN_PIECE, part.w - x), h: Math.min(TERRAIN_PIECE, part.h - y) });
+      }
+    }
+    this.laying = { d, todo, sprites: [], smooth: this.terrainSmooth };
+    const other = this.terrainOf !== this.terrain.grid; // otra ciudad: el suelo de la anterior no vale ni un instante
+    this.terrainOf = this.terrain.grid;
+    if (other || this.loading) this._layTerrain(true);
+  }
+
+  _layTerrain(whole = false) {
+    const { d, todo, sprites, smooth } = this.laying;
+    do sprites.push(this._terrainPiece(todo.shift())); while (whole && todo.length);
+    if (todo.length) return;
+    this.laying = null;
     this.terrainHD.reset(this.terrainLayer, d, this.qLook); // antes de vaciar la capa
     this.terrainLayer.removeChildren().forEach((c) => c.destroy({ texture: true, textureSource: true }));
-    this.terrainTextures = [];
-    for (const part of [...img.around, img]) this._terrainStrips(part); // debajo, los alrededores
+    this.terrainTextures = sprites.map((s) => s.texture);
+    this.terrainLayer.addChild(...sprites);
+    if (smooth !== this.terrainSmooth) for (const t of this.terrainTextures) filterMode(t.source, this.terrainSmooth ? 'linear' : 'nearest');
 
+    // los destellos, solo si el agua es otra
+    if (this.waterOf && this.waterOf.length === d.types.length && this.waterOf.every((v, i) => v === d.types[i])) return;
+    this.waterOf = d.types.slice();
     // Destellos sobre el agua (también en invierno)
     this.waterLayer.removeChildren().forEach((c) => c.destroy());
     this.waterSprites = [];
+    this.waterNear = []; // los que asoman a la pantalla
     this.waterLayer.visible = true;
     const n = d.size;
     for (let i = 0; i < n * n; i++) {
@@ -440,15 +495,15 @@ export class PixiRenderer {
 
   /** Entrada de caché a partir de las tres capas ya dibujadas (lienzos). */
   _makePixelEntry(layers, ox, oy, S, emitters, glints = [], life = null, glow = null) {
-    const tex = (src) => {
-      const t = Texture.from(src);
-      t.source.scaleMode = 'nearest'; // píxeles nítidos
-      return t;
+    // capas: { w, h, buf, trim } de un trabajador o un PixelCanvas
+    const tex = (src, group) => {
+      if (!src.buf) return this.store.add(src.data, src.pw, src.ph, group);
+      return this.store.add(new Uint8Array(src.buf), src.w, src.h, S < 8 ? group : group + 'HD', { ready: !!src.trim, trim: src.trim }); // de un trabajador: sin los bordes vacíos (bake-worker.js)
     };
     return {
-      texture: tex(layers.body),
-      lotTexture: tex(layers.ground),
-      combinedTexture: tex(layers.comp),
+      texture: tex(layers.body, 'house'),
+      lotTexture: tex(layers.ground, 'lot'),
+      combinedTexture: null, // suelo y volumen juntos: se compone si hace falta (_combined)
       offX: -ox,
       offY: -oy,
       scale: 1 / S, // la textura tiene S×S píxeles reales por píxel lógico
@@ -467,27 +522,42 @@ export class PixiRenderer {
 
   /** De cerca un píxel lógico ocupa varios de pantalla: la luz se difumina para no verse a cuadros sobre el dibujo fino. */
   _softenGlow(texture) {
-    const mode = this.world.scale.x >= 2.2 ? 'linear' : 'nearest';
-    if (texture.source.scaleMode !== mode) texture.source.scaleMode = mode;
+    filterMode(texture.source, this.world.scale.x >= 2.2 ? 'linear' : 'nearest');
   }
 
   /** Halo de las luces de un dibujo (night-glow.js), a un píxel por píxel lógico. */
   _glowTexture(glow) {
     if (!glow) return null;
-    const c = document.createElement('canvas');
-    c.width = glow.w;
-    c.height = glow.h;
-    c.getContext('2d').putImageData(new ImageData(glow.data, glow.w, glow.h), 0, 0);
-    const t = Texture.from(c);
-    t.source.scaleMode = 'nearest';
-    return t;
+    return this.store.add(glow.ready ? glow.data : asLight(glow.data), glow.w, glow.h, 'soft', { ready: true });
+  }
+
+  /** Suelo y volumen en una sola imagen, para el plano translúcido de lo que se va a construir. */
+  _combined(entry) {
+    if (!entry.lotTexture) return entry.texture;
+    if (!entry.combinedTexture) {
+      const { width: w, height: h } = entry.texture;
+      const out = new Uint8Array(w * h * 4);
+      for (const { art, trim } of [entry.lotTexture, entry.texture]) {
+        if (!art) return entry.texture;
+        const [x0, y0] = trim ? [trim.x, trim.y] : [0, 0];
+        for (let y = 0; y < art.h; y++) for (let x = 0; x < art.w; x++) {
+          const i = (y * art.w + x) * 4;
+          const a = art.data[i + 3];
+          if (!a) continue;
+          const o = ((y + y0) * w + x + x0) * 4;
+          for (let c = 0; c < 4; c++) out[o + c] = (art.ready || c === 3 ? art.data[i + c] : (art.data[i + c] * a) / 255) + (out[o + c] * (255 - a)) / 255;
+        }
+      }
+      entry.combinedTexture = this.store.add(out, w, h, 'house', { ready: true });
+    }
+    return entry.combinedTexture;
   }
 
   /** Horneado en el hilo principal (vista previa, respaldo si no hay trabajadores). */
   _bakePixelHouse(building, def, dayProgress) {
     const out = renderPixelJob(this._pixelJob(building, def, dayProgress));
     return this._makePixelEntry(
-      { body: out.body.toCanvas(), ground: out.ground.toCanvas(), comp: out.comp.toCanvas() },
+      { body: out.body, ground: out.ground },
       out.ox, out.oy, out.S, out.emitters, out.glints, out.life, out.glow,
     );
   }
@@ -499,11 +569,16 @@ export class PixiRenderer {
   _initWorkers() {
     if (typeof Worker === 'undefined' || Preferences.get('workers') === false) return;
     try {
-      const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2));
+      const cores = navigator.hardwareConcurrency || 4;
+      const n = Math.max(1, Math.min(cores >= 8 ? 4 : 3, cores - 2));
       const list = [];
       for (let i = 0; i < n; i++) list.push(this._spawnWorker());
       this.workers = list;
+      this.queue.most = n;
+      // las figuras de la calle, en otro aparte: los edificios a máximo detalle tienen a los demás ocupados segundos enteros
+      if (cores >= 6) this.desk = new FigureDesk(() => new Worker(new URL('./pixel/bake-worker.js', import.meta.url), { type: 'module' }));
     } catch (err) {
+      console.warn('Sin horneado en segundo plano:', err);
       this.workers = null;
     }
   }
@@ -522,7 +597,8 @@ export class PixiRenderer {
   _reapStuckJobs() {
     const now = performance.now();
     for (const [, job] of this.jobs) {
-      if (now - job.t < BAKE_TIMEOUT || !this.workers) continue;
+      // el turno empieza a contar cuando ese trabajador termina lo anterior
+      if (now - Math.max(job.t, this.slotFreed[job.w] || 0) < (job.heavy || this._slotHeavy(job.w) ? HEAVY_TIMEOUT : BAKE_TIMEOUT) || !this.workers) continue;
       const slot = job.w;
       this.workers[slot].terminate();
       this.workers[slot] = this._spawnWorker();
@@ -538,26 +614,77 @@ export class PixiRenderer {
 
   _disableWorkers() {
     if (this.workers) this.workers.forEach((w) => w.terminate());
+    if (this.desk) this.desk.close();
     this.workers = null;
     this.pending.clear();
     this.jobs.clear();
+    this.queue.clear();
   }
 
+  _slotHeavy(w) {
+    for (const j of this.jobs.values()) if (j.w === w && j.heavy) return true;
+    return false;
+  }
+
+  /**
+   * Pide un dibujo a los trabajadores. Durante la carga sale enseguida; en la partida espera su turno en la cola.
+   * @param {() => object|null} make prepara el encargo cuando le toca (hacerlo antes de tiempo cuesta bastante)
+   */
+  _ask(sig, make, rank = this.askRank) {
+    if (!this.workers || this.pending.has(sig)) return;
+    if (!this.loading) { this.queue.want(sig, rank, make, performance.now()); return; }
+    if (this.pending.size >= LOAD_JOBS) return;
+    const job = make();
+    if (job) this._requestBake(sig, job);
+  }
+
+  /** Da trabajo a los que les toca: uno o dos mientras se juega, y otro más si falta algo que no tiene ninguna imagen. */
+  _pump() {
+    if (!this.workers || this.loading || !this.queue.size) return;
+    const now = performance.now();
+    const busy = new Set();
+    for (const j of this.jobs.values()) busy.add(j.w);
+    while (busy.size < this.workers.length) {
+      const room = busy.size < this.queue.lanes && now >= this.restUntil;
+      const over = !room && busy.size > this.queue.lanes;
+      // la vista previa de la obra no espera a que terminen los demás, pero de una en una
+      if (over && (!this.queue.list.has(this.ghostWant) || [...this.jobs.values()].some((j) => j.sig.startsWith('plan|')))) return;
+      const item = this.queue.next(now, room ? Infinity : over ? RANK.NOW : RANK.SEEN);
+      if (!item) return;
+      let w = 0;
+      while (busy.has(w)) w++;
+      busy.add(w);
+      this._post(item[0], item[1], w);
+    }
+  }
+
+  /** Encargo directo, de la pantalla de carga: se reparte entre todos. */
   _requestBake(sig, job) {
-    this._reapStuckJobs();
-    if (!this.workers || this.pending.has(sig) || this.pending.size >= (this.loading ? LOAD_JOBS : MAX_JOBS)) return;
+    // los dibujos a S = 8 tardan: uno por trabajador, y el primero queda libre para lo ligero
+    const heavy = job.params.S >= 8 && !LIGHT_JOBS.has(job.kind);
+    let w = -1;
+    if (heavy) {
+      for (let i = this.workers.length > 1 ? 1 : 0; i < this.workers.length && w < 0; i++) if (!this._slotHeavy(i)) w = i;
+      if (w < 0) return; // en el próximo repaso
+    } else {
+      w = this.workerTurn++ % this.workers.length;
+      if (this.workers.length > 1 && this._slotHeavy(w)) w = 0;
+    }
+    this._post(sig, job, w, heavy);
+  }
+
+  _post(sig, job, w, heavy = job.params.S >= 8 && !LIGHT_JOBS.has(job.kind)) {
     const id = ++this.jobId;
-    const w = this.workerTurn++ % this.workers.length;
     this.pending.set(sig, id);
-    this.jobs.set(id, { sig, t: performance.now(), w });
-    this.workers[w].postMessage({ id, kind: job.kind, params: job.params });
+    this.jobs.set(id, { sig, t: performance.now(), w, heavy });
+    this.workers[w].postMessage({ id, kind: job.kind, params: job.params, trim: true });
   }
 
   /** Césped de cerca (terrain-hd.js): lo pinta un trabajador. false: sin trabajadores, que lo pinte quien pregunta. */
   _askGrass(key, params) {
     const sig = `g|${key}`;
     if (!this.workers || this.badSigs.has(sig)) return false;
-    this._requestBake(sig, { kind: 'grass', params });
+    this._ask(sig, () => ({ kind: 'grass', params }), RANK.SEEN + 600);
     return true;
   }
 
@@ -565,35 +692,54 @@ export class PixiRenderer {
     const job = this.jobs.get(msg.id);
     if (job === undefined) return;
     const sig = job.sig;
+    this.slotFreed[job.w] = performance.now();
     this.jobs.delete(msg.id);
-    this.pending.delete(sig);
-    if (sig.startsWith('g|') && !msg.error) {
+    if (!msg.error) { // se coloca al dibujar, por turnos (_takeBaked)
+      this.baked.push([sig, msg]);
+      this.restUntil = performance.now() + this.queue.rest;
+      this._pump(); // que no se quede parado hasta el siguiente fotograma
+      return;
+    }
+    console.warn('Horneado en segundo plano desactivado:', msg.error);
+    this._disableWorkers();
+  }
+
+  /** Coloca lo que han traído los trabajadores, sin pasar de unos megas por fotograma: al cambiar el día llega todo junto y se notaba. */
+  _takeBaked() {
+    let room = this.loading ? Infinity : BAKED_BYTES;
+    const size = (o) => { const d = o && (o.buf || o.data || o); return (d && d.byteLength) || 0; };
+    while (this.baked.length && room > 0) {
+      const [sig, msg] = this.baked.shift();
+      room -= Math.max(1, size(msg.body) + size(msg.ground) + size(msg.glow) + size(msg.agent) + size(msg.grass));
+      this.pending.delete(sig);
+      this._keepBaked(sig, msg);
+    }
+  }
+
+  _keepBaked(sig, msg) {
+    if (sig.startsWith('g|')) {
       this.terrainHD.take(sig.slice(2), msg.grass);
       return;
     }
-    if (msg.error) {
-      console.warn('Horneado en segundo plano desactivado:', msg.error);
-      this._disableWorkers();
+    if (this.textureCache.has(sig)) return;
+    if (msg.ghost) {
+      const entry = { texture: this.store.fitted(msg.ghost, 'house'), lotTexture: null, combinedTexture: null, offX: -msg.ox, offY: -msg.oy, scale: 1 / msg.S, S: msg.S, pixel: true, emitters: [], glints: [], lastUsed: this.frame };
+      entry.bytes = this._entryBytes(entry);
+      this.cacheBytes += entry.bytes;
+      this.textureCache.set(sig, entry);
+      if (this.ghostFor.has(sig)) this.ghostLast.set(this.ghostFor.get(sig), sig); // aunque ya se haya pasado a otra casilla
+      this.ghostFor.delete(sig);
       return;
     }
-    if (this.textureCache.has(sig)) return;
-    const toCanvas = (l) => {
-      const c = document.createElement('canvas');
-      c.width = l.w;
-      c.height = l.h;
-      c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(l.buf), l.w, l.h), 0, 0);
-      return c;
-    };
     if (msg.agent) {
-      const texture = Texture.from(toCanvas(msg.agent));
-      texture.source.scaleMode = 'nearest';
+      const texture = this.store.add(new Uint8Array(msg.agent.buf), msg.agent.w, msg.agent.h);
       const px = { data: new Uint8ClampedArray(msg.agent.buf), w: msg.agent.w, h: msg.agent.h };
       const e = { texture, px, ox: msg.ox, oy: msg.oy, S: msg.S, glow: this._glowTexture(msg.glow), glowMargin: msg.glow ? msg.glow.margin : 0 };
       if (sig.startsWith('k|')) this._keepCreature(sig, e);
-      else this.agentCache.set(sig, e);
+      else this._keepAgent(sig, e);
       return;
     }
-    const entry = this._makePixelEntry({ body: toCanvas(msg.body), ground: toCanvas(msg.ground), comp: toCanvas(msg.comp) }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints, msg.life, msg.glow);
+    const entry = this._makePixelEntry({ body: msg.body, ground: msg.ground }, msg.ox, msg.oy, msg.S, msg.emitters, msg.glints, msg.life, msg.glow);
     entry.bytes = this._entryBytes(entry);
     this.cacheBytes += entry.bytes;
     this.textureCache.set(sig, entry);
@@ -687,7 +833,15 @@ export class PixiRenderer {
     if (!entry) {
       const bad = this.badSigs.has(sig);
       if (allowDefer && this.workers && PIXEL_HOUSES.has(def.id) && !bad) {
-        this._requestBake(sig, this._pixelJob(building, def, dayProgress));
+        const [S, look] = [this.detailS, this.qLook];
+        this._ask(sig, () => {
+          const was = [this.detailS, this.qLook];
+          [this.detailS, this.qLook] = [S, look];
+          // si mientras esperaba ha cambiado (obra, daños, estación), ya se pedirá con su aspecto nuevo
+          const job = this.textureCache.has(sig) || this._signature(building, def, dayProgress, sim) !== sig ? null : this._pixelJob(building, def, dayProgress);
+          [this.detailS, this.qLook] = was;
+          return job;
+        });
         return { sig, entry: null };
       }
       // Sin tiempo de horneado este fotograma (pasa siempre al menos uno): se conserva la imagen anterior
@@ -708,15 +862,16 @@ export class PixiRenderer {
     const sig = wildTreeKey(gx, gy, deco, this.seasonKey, this.detailS);
     let entry = this.textureCache.get(sig);
     if (!entry) {
-      const job = wildTreeJob(gx, gy, deco, this.qLook, this.detailS);
       if (this.workers && !this.badSigs.has(sig)) {
-        this._requestBake(sig, job);
+        const [S, look] = [this.detailS, this.qLook];
+        this._ask(sig, () => (this.textureCache.has(sig) ? null : wildTreeJob(gx, gy, deco, look, S)));
         return { sig, entry: null };
       }
+      const job = wildTreeJob(gx, gy, deco, this.qLook, this.detailS);
       if (this.bakedThisFrame > 0 && performance.now() > this.bakeDeadline) return { sig, entry: null };
       this.bakedThisFrame++;
       const out = renderPixelJob(job);
-      entry = this._makePixelEntry({ body: out.body.toCanvas(), ground: out.ground.toCanvas(), comp: out.comp.toCanvas() }, out.ox, out.oy, out.S, []);
+      entry = this._makePixelEntry({ body: out.body, ground: out.ground }, out.ox, out.oy, out.S, []);
       entry.bytes = this._entryBytes(entry);
       this.cacheBytes += entry.bytes;
       this.textureCache.set(sig, entry);
@@ -730,21 +885,18 @@ export class PixiRenderer {
    * así el pie no se mueve y los píxeles siguen nítidos.
    */
   _swayFrames(entry) {
-    const src = entry.texture.source.resource;
-    const base = Math.min(src.height, Math.round((8 - entry.offY) * entry.S));
+    const { data, w, h, ready } = entry.texture.art;
+    const src = new Uint32Array(data.buffer, data.byteOffset, w * h);
+    const base = Math.min(h, Math.round((8 - entry.offY) * entry.S));
     const amp = Math.max(1, Math.round(entry.S * 0.75));
     return [1, -1].map((side) => {
-      const c = document.createElement('canvas');
-      c.width = src.width;
-      c.height = src.height;
-      const ctx = c.getContext('2d');
-      for (let y = 0; y < src.height; y++) {
+      const out = new Uint32Array(w * h);
+      for (let y = 0; y < h; y++) {
         const dx = side * Math.round(amp * Math.max(0, (base - y) / base) ** 1.3);
-        ctx.drawImage(src, 0, y, src.width, 1, dx, y, src.width, 1);
+        const from = Math.max(0, -dx);
+        out.set(src.subarray(y * w + from, (y + 1) * w - Math.max(0, dx)), y * w + Math.max(0, dx));
       }
-      const t = Texture.from(c);
-      t.source.scaleMode = 'nearest';
-      return t;
+      return this.store.add(new Uint8Array(out.buffer), w, h, 'house', { ready });
     });
   }
 
@@ -752,7 +904,7 @@ export class PixiRenderer {
   _swayTrees(camera) {
     if (camera.zoom < 1) return; // de lejos no se aprecia
     const step = Math.floor(performance.now() / (this.gust > 0.3 ? 210 : 420)); // con viento fuerte, el doble de deprisa
-    for (const [key, obj] of this.objects) {
+    for (const [key, obj] of this.shown) {
       if (key[0] !== 't' || obj.still || !obj.sprite.renderable || !obj.entry || !obj.entry.pixel) continue;
       const { gx, gy } = obj;
       const entry = obj.entry;
@@ -768,26 +920,25 @@ export class PixiRenderer {
     let n = 0;
     for (const t of [entry.texture, entry.lotTexture, entry.combinedTexture, entry.glow]) {
       if (!t || t === Texture.EMPTY) continue;
-      n += ((t.source && t.source.pixelWidth) || t.width || 0) * ((t.source && t.source.pixelHeight) || t.height || 0) * 4;
+      n += ArtStore.bytes(t);
     }
     return n;
   }
 
   _evictTextures() {
-    const budget = (CACHE_MB[this.detailMax] || CACHE_MB[1]) * 1048576;
+    // sin láminas libres se suelta antes lo que ya no se ve
+    const budget = (CACHE_MB[this.detailMax] || CACHE_MB[1]) * 1048576 * (this.store.tight ? 0.5 : 1);
+    this.store.tight = false;
     if (this.textureCache.size <= MAX_TEXTURES && this.cacheBytes <= budget) return;
     const inUse = new Set([...this.objects.values()].map((o) => o.sig));
+    if (this.ghostLayer.visible) for (const sig of this.ghostLast.values()) inUse.add(sig);
     const old = [...this.textureCache.entries()]
       .filter(([sig]) => !inUse.has(sig))
       .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
     let n = this.textureCache.size;
     for (const [sig, entry] of old) {
       if (n <= MAX_TEXTURES - 40 && this.cacheBytes <= budget * 0.85) break;
-      if (entry.texture !== Texture.EMPTY) entry.texture.destroy(true);
-      if (entry.lotTexture) entry.lotTexture.destroy(true);
-      if (entry.combinedTexture) entry.combinedTexture.destroy(true);
-      if (entry.glow) entry.glow.destroy(true);
-      if (entry.sway) entry.sway.forEach((t) => t.destroy(true));
+      for (const t of [entry.texture, entry.lotTexture, entry.combinedTexture, entry.glow, ...(entry.sway || [])]) this.store.drop(t);
       this.cacheBytes -= entry.bytes || 0;
       this.textureCache.delete(sig);
       n--;
@@ -819,12 +970,12 @@ export class PixiRenderer {
     if (dt <= 0 || dt > 1000 || document.visibilityState !== 'visible') return;
     this.slowFrames = dt > 45 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 2);
     if (this.slowFrames > 120 && this.detailMax > 1) {
-      const lower = this.detailMax === 4 ? 2 : 1;
+      const lower = this.detailMax >> 1;
       Preferences.set('detail', lower);
       this.detailMax = lower;
       this.slowFrames = 0;
       const ui = window.gameInstance && window.gameInstance.ui;
-      if (ui && ui.showToast) ui.showToast(`⚠️ El juego iba lento: detalle gráfico bajado a ${lower === 2 ? 'Alto' : 'Estándar'}`);
+      if (ui && ui.showToast) ui.showToast(`⚠️ El juego iba lento: detalle gráfico bajado a ${DETAIL_NAMES[lower]}`);
     }
   }
 
@@ -833,11 +984,18 @@ export class PixiRenderer {
   // ---------------------------------------------------------------------------
 
   /** ¿La casilla cae en pantalla o cerca? El margen cubre edificios altos y el arrastre. */
-  _inView(gx, gy) {
-    const v = this.view;
+  _inView(gx, gy, v = this.view) {
     if (!v) return true;
     const { x, y } = IsoMath.gridToIso(gx, gy);
     return x > v.x0 && x < v.x1 && y > v.y0 && y < v.y1;
+  }
+
+  /** ¿El dibujo de lado `b` que empieza en esta casilla asoma a la pantalla? (los altos, hasta 110 px por encima) */
+  _onScreen(gx, gy, b) {
+    const v = this.tight;
+    if (!v) return true;
+    const { x, y } = IsoMath.gridToIso(gx, gy);
+    return x + b * 16 > v.x0 && x - b * 16 < v.x1 && y + b * 16 > v.y0 && y - 110 < v.y1;
   }
 
   _updateView(camera) {
@@ -845,14 +1003,33 @@ export class PixiRenderer {
     const z = camera.zoom;
     const x0 = -camera.x / z;
     const y0 = -camera.y / z;
+    this.tight = { x0: x0 - TIGHT_PAD, x1: x0 + width / z + TIGHT_PAD, y0: y0 - TIGHT_PAD, y1: y0 + height / z + TIGHT_PAD };
     this.view = { x0: x0 - 128, x1: x0 + width / z + 128, y0: y0 - 64, y1: y0 + height / z + 192 };
   }
 
+  /** Tiempo para una tarea que puede seguir luego: el que falte para `until` ms de este fotograma, entre `min` y `max`. */
+  _spare(min, max, until) { return Math.max(min, Math.min(max, until - (performance.now() - (this.frameFrom || performance.now())))); }
+
+  /** Un repaso seguido, o el tramo de este fotograma del que está a medias. Devuelve si ha terminado. */
+  _syncTurn(grid, dayProgress, full, whole) {
+    const zoomS = this.detailS;
+    // si cambian el detalle o el mapa, el repaso a medias ya no vale
+    if (!this.sync || whole || this.sync.zoomS !== zoomS || this.sync.grid !== grid) this.sync = { zoomS, grid, run: this._syncObjects(grid, dayProgress, full) };
+    const until = whole ? Infinity : performance.now() + this._spare(1, SYNC_MS, 7);
+    let step;
+    do step = this.sync.run.next(); while (!step.done && performance.now() < until);
+    if (step.done) this.sync = null;
+    this.detailS = zoomS;
+    this.askRank = RANK.NOW;
+    return !!step.done;
+  }
+
   /**
+   * Por tramos: cede el turno al acabar cada fila.
    * @param {boolean} full repasa todo el mapa; si no, solo las casillas a la vista (con una ciudad llena, recorrer
    *   los 88×88 cada pocos fotogramas daba tirones)
    */
-  _syncObjects(grid, dayProgress, full = true) {
+  * _syncObjects(grid, dayProgress, full = true) {
     const sim = window.gameInstance ? window.gameInstance.simulation : null;
     const seen = new Set();
     const emitters = [];
@@ -862,20 +1039,28 @@ export class PixiRenderer {
     let total = 0;
     let missing = 0;
     let waiting = 0;
+    let fresh = false;
 
     const zoomS = this.detailS;
     const nightNow = isNight(dayProgress) && this.detailMax > 1; // en calidad Normal, sin este repaso
+    const { resolution } = this.app.renderer;
+    this.glowMix.resolution = resolution >= 2 ? resolution / 2 : resolution; // la luz es blanda: a media resolución no se nota y cuesta la cuarta parte
     this.glowLayer.filters = nightNow ? [this.glowMix] : null;
     const n = grid.size;
+    const v = this.view || { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
     for (let gy = -OUTER_TREES; gy < n + OUTER_TREES; gy++) {
-      for (let gx = -OUTER_TREES; gx < n + OUTER_TREES; gx++) {
+      // casillas de esta fila a la vista: x = (gx − gy)·16 e y = (gx + gy)·8, dentro de ella
+      const from = Math.max(-OUTER_TREES, Math.floor(Math.max(v.x0 / 16 + gy, v.y0 / 8 - gy)) + 1);
+      const to = Math.min(n + OUTER_TREES, Math.ceil(Math.min(v.x1 / 16 + gy, v.y1 / 8 - gy)));
+      for (let gx = full ? Math.min(from, 0) : from; gx < (full ? Math.max(to, n) : to); gx++) {
         const inside = gx >= 0 && gy >= 0 && gx < n && gy < n;
-        const near = this._inView(gx, gy);
+        const near = gx >= from && gx < to;
         if (!near && !(full && inside)) continue;
         const tile = inside ? grid.tiles[gy][gx] : this._outside(grid, gx, gy);
         if (!tile) continue;
         // Fuera de la vista se hornea en densidad 1: así Ultra no llena la memoria de vídeo
-        this.detailS = near ? zoomS : 1;
+        // A S = 8, solo lo que asoma a la pantalla; el resto espera a S = 4
+        this.detailS = !near ? 1 : zoomS < 8 || this._onScreen(gx, gy, (tile.building && (tile.building.w || tile.building.size)) || 1) ? zoomS : 4;
         if (tile.flooded) flooded.push(tile);
         if (tile.onFire) fire.push(tile);
 
@@ -889,6 +1074,13 @@ export class PixiRenderer {
           key = `b${gx},${gy}`;
           if (tile.building.construction) sites.push({ b: tile.building, gx, gy });
           const existing = this.objects.get(key);
+          this._hurry(near, existing, gx, gy, tile.building.w || tile.building.size || 1);
+          if (this.detailS === 8 && this.workers) {
+            // recién acercado: primero la versión a S = 4, que llega enseguida
+            const now = existing && existing.entry;
+            if ((!now || (now.S || 1) < 4) && !this.textureCache.has(this._signature(tile.building, def, dayProgress, sim))) this.detailS = 4;
+            else this.askRank = RANK.FINE + (this.askRank % 1000);
+          }
           ({ sig, entry } = this._entryFor(tile.building, def, dayProgress, sim, true));
           total++;
           if (!entry) {
@@ -897,12 +1089,14 @@ export class PixiRenderer {
             // Sin presupuesto este fotograma: se mantiene la imagen actual y se reintenta luego
             if (!existing) continue; // aún sin imagen: aparece en cuanto haya tiempo de horneado
             seen.add(key);
+            this._shadeGlow(existing, nightNow && tile.building.id !== 'road' && near, IsoMath.gridToIso(gx, gy)); // también tapa las luces mientras espera su imagen de noche
             existing.entry.emitters.forEach((e) => emitters.push({ x: existing.sprite.x - existing.entry.offX + e.x, y: existing.sprite.y - existing.entry.offY + e.y, color: e.color, size: e.size, rate: e.rate }));
             continue;
           }
           texture = entry.texture;
         } else if (!tile.building && tile.deco) {
           key = `t${gx},${gy}`;
+          this._hurry(near, this.objects.get(key), gx, gy);
           ({ sig, entry } = this._treeEntry(gx, gy, tile.deco));
           total++;
           if (!entry) {
@@ -924,9 +1118,9 @@ export class PixiRenderer {
           sprite.scale.set(1 / BAKE_SCALE);
           // Orden de dibujo por el centro del edificio (los grandes no tapan a los de delante)
           const b = tile.building;
-          sprite.zIndex = (gx + gy + (b ? (b.w && b.h ? (b.w + b.h) / 2 : (b.size || 1)) - 1 : 0)) * 4;
-          this.objectLayer.addChild(sprite);
-          obj = { sprite, sig: null, gx, gy };
+          sprite.zIndex = (gx + gy + (b ? (b.w && b.h ? (b.w + b.h) / 2 : (b.size || 1)) - 1 : 0)) * 4 + (gy + OUTER_TREES) * 1e-5; // a igual profundidad, siempre en el mismo orden
+          fresh = true; // a su capa lo lleva el recorte (_cull), con los demás
+          obj = { sprite, sig: null, gx, gy, box: { x: 0, y: 0, w: 0, h: 0 } };
           this.objects.set(key, obj);
         }
         if (key[0] === 't') {
@@ -944,11 +1138,11 @@ export class PixiRenderer {
         if (entry && entry.lotTexture) {
           if (!obj.lot) {
             obj.lot = new Sprite(entry.lotTexture);
-            this.lotLayer.addChild(obj.lot);
+            fresh = true;
           }
           if (obj.lot.texture !== entry.lotTexture) obj.lot.texture = entry.lotTexture;
           obj.lot.scale.set(entry.scale || 1);
-          obj.lot.zIndex = (gx + gy) * 4 - 1;
+          obj.lot.zIndex = (gx + gy) * 4 - 1 + (gy + OUTER_TREES) * 1e-5;
           obj.lot.visible = true;
           obj.lot.position.set(Math.round((iso.x + entry.offX) * entry.S) / entry.S, Math.round((iso.y + entry.offY) * entry.S) / entry.S);
         } else if (obj.lot) {
@@ -957,8 +1151,7 @@ export class PixiRenderer {
         if (entry && entry.glow) {
           if (!obj.glow) {
             obj.glow = new Sprite(entry.glow);
-            obj.glow.blendMode = 'add';
-            this.glowLayer.addChild(obj.glow);
+            fresh = true;
           }
           if (obj.glow.texture !== entry.glow) obj.glow.texture = entry.glow;
           this._softenGlow(entry.glow);
@@ -968,21 +1161,7 @@ export class PixiRenderer {
         } else if (obj.glow) {
           obj.glow.visible = false;
         }
-        const hides = nightNow && entry && entry.pixel && key[0] === 'b' && tile.building.id !== 'road' && near;
-        if (hides && !obj.dark) {
-          obj.dark = new Sprite(entry.texture);
-          obj.dark.tint = 0;
-          obj.dark.zIndex = obj.sprite.zIndex;
-          this.glowLayer.addChild(obj.dark);
-        }
-        if (obj.dark) {
-          obj.dark.visible = hides;
-          if (hides) {
-            if (obj.dark.texture !== entry.texture) obj.dark.texture = entry.texture;
-            obj.dark.scale.set(entry.scale || 1);
-            obj.dark.position.set(Math.round((iso.x + entry.offX) * entry.S) / entry.S, Math.round((iso.y + entry.offY) * entry.S) / entry.S);
-          }
-        }
+        this._shadeGlow(obj, nightNow && key[0] === 'b' && tile.building.id !== 'road' && near, iso);
         if (entry && entry.pixel) {
           const [jx, jy] = key[0] === 't' ? wildOffset(gx, gy) : NO_OFFSET;
           obj.sprite.position.set(Math.round((iso.x + jx + entry.offX) * entry.S) / entry.S, Math.round((iso.y + jy + entry.offY) * entry.S) / entry.S);
@@ -998,25 +1177,84 @@ export class PixiRenderer {
           obj.sprite.position.set(iso.x + entry.offX, iso.y + entry.offY);
           entry.emitters.forEach((e) => emitters.push({ x: iso.x + e.x, y: iso.y + e.y, color: e.color, size: e.size }));
         }
+        const { scale } = obj.sprite; // lo que ocupa, para saber si asoma a la pantalla (_cull)
+        Object.assign(obj.box, { x: obj.sprite.x, y: obj.sprite.y, w: entry.texture.width * scale.x, h: entry.texture.height * scale.y });
       }
+      yield;
     }
 
     this.detailS = zoomS;
+    this.askRank = RANK.NOW;
+    if (zoomS === 8 && !this.loading && this.queue.size < 20) this._wishOtherPhase(grid, dayProgress, sim);
 
     for (const [key, obj] of this.objects) {
-      if (!seen.has(key) && (full || this._inView(obj.gx, obj.gy))) {
-        obj.sprite.destroy();
-        if (obj.lot) obj.lot.destroy();
-        if (obj.glow) obj.glow.destroy();
-        if (obj.dark) obj.dark.destroy();
+      if (!seen.has(key) && (full || this._inView(obj.gx, obj.gy, v))) {
+        this.buried.push(obj.sprite, obj.lot, obj.glow, obj.dark);
         this.objects.delete(key);
+        fresh = true;
       }
     }
+    if (fresh) this.cullDue = true;
     this.emitters = emitters;
     this.dynamicTiles = { flooded, fire };
     this.sites = sites;
     this.left = { total: full ? total : this.left.total, missing: full ? missing : this.left.missing, near: waiting };
     if (full) this._evictTextures();
+  }
+
+  /** Silueta negra del edificio en la capa de luces: tapa las que quedan detrás (semáforos, farolas, faros). */
+  _shadeGlow(obj, on, iso) {
+    const { entry } = obj;
+    const hides = !!(on && entry && entry.pixel);
+    if (hides && !obj.dark) {
+      obj.dark = new Sprite(entry.texture);
+      obj.dark.tint = 0;
+      obj.dark.zIndex = obj.sprite.zIndex;
+      this.cullDue = true;
+    }
+    if (!obj.dark) return;
+    obj.dark.visible = hides;
+    if (!hides) return;
+    if (obj.dark.texture !== entry.texture) obj.dark.texture = entry.texture;
+    obj.dark.scale.set(entry.scale || 1);
+    obj.dark.position.set(Math.round((iso.x + entry.offX) * entry.S) / entry.S, Math.round((iso.y + entry.offY) * entry.S) / entry.S);
+  }
+
+  /** Pixi vuelve a agrupar los dibujos de todas las capas. */
+  _regroup() {
+    for (const c of [this.app.stage, this.lotLayer, this.objectLayer, this.lightWorld, this.ambientLayer]) if (c.renderGroup) c.renderGroup.structureDidChange = true;
+  }
+
+  /** Distancia, en píxeles lógicos, del pie de una casilla al centro de la pantalla. */
+  _fromCentre(gx, gy) {
+    const v = this.tight;
+    if (!v) return 0;
+    const { x, y } = IsoMath.gridToIso(gx, gy);
+    return Math.hypot(x - (v.x0 + v.x1) / 2, y - (v.y0 + v.y1) / 2);
+  }
+
+  /** Con todo lo visible ya dibujado, se adelanta su versión de noche (o de día) para que las luces se enciendan a tiempo. */
+  _wishOtherPhase(grid, dayProgress, sim) {
+    if (this.cacheBytes > CACHE_MB[8] * 1048576 * 0.75) return;
+    const other = isNight(dayProgress) ? 0.35 : 0.8;
+    for (const [key, obj] of this.objects) {
+      if (key[0] !== 'b' || !obj.entry || obj.entry.S !== 8 || !this._onScreen(obj.gx, obj.gy, 1)) continue;
+      const { building } = grid.tiles[obj.gy][obj.gx];
+      const def = building && CONFIG.BUILDINGS[building.id];
+      if (!def || building.construction) continue;
+      this.askRank = RANK.SOON + Math.min(999, this._fromCentre(obj.gx, obj.gy));
+      this._entryFor(building, def, other, sim, true);
+    }
+    this.askRank = RANK.NOW;
+  }
+
+  /**
+   * Prisa de la casilla que se repasa: lo que no tiene imagen, lo que se ve y, al final, lo de fuera de la pantalla.
+   * Lo que está justo al lado espera su turno con el detalle fino: ya enseña algo y por distancia va detrás.
+   */
+  _hurry(near, existing, gx, gy, size = 1) {
+    const rank = !near ? RANK.AWAY + (existing ? 1000 : 0) : !existing ? RANK.NOW : this._onScreen(gx, gy, size) ? RANK.SEEN : RANK.FINE;
+    this.askRank = rank + Math.min(999, this._fromCentre(gx, gy));
   }
 
   /** Árbol o roca de los alrededores del mapa (outskirts.js); se calcula una vez por partida. */
@@ -1043,22 +1281,42 @@ export class PixiRenderer {
    * Deja de dibujar lo que no cae en pantalla: la GPU recibe solo las piezas a la vista y, al moverse
    * coches y personas, Pixi reordena unos cientos de piezas en vez de varios miles.
    */
-  _cull() {
+  _cull(tidy = false) {
     const v = this.view;
-    const x0 = v.x0 + 128 - CULL_PAD; // la vista exacta, sin el margen con que se hornea
-    const x1 = v.x1 - 128 + CULL_PAD;
-    const y0 = v.y0 + 64 - CULL_PAD;
-    const y1 = v.y1 - 192 + CULL_PAD;
-    for (const obj of this.objects.values()) {
-      const s = obj.sprite;
-      const t = s.texture;
-      const on = s.x < x1 && s.y < y1 && s.x + t.width * s.scale.x > x0 && s.y + t.height * s.scale.y > y0;
-      if (s.renderable !== on) s.renderable = on;
-      const { lot, glow, dark } = obj;
-      if (lot && lot.renderable !== on) lot.renderable = on;
-      if (glow && glow.renderable !== on) glow.renderable = on;
-      if (dark && dark.renderable !== on) dark.renderable = on;
+    let x0 = v.x0 + 128 - CULL_PAD; // la vista exacta, sin el margen con que se hornea
+    let x1 = v.x1 - 128 + CULL_PAD;
+    let y0 = v.y0 + 64 - CULL_PAD;
+    let y1 = v.y1 - 192 + CULL_PAD;
+    // se recorta con margen de sobra y no se repite hasta que la cámara lo gasta (o los edificios cambian)
+    const c = this.cullAt;
+    const wide = x1 - x0;
+    const spare = wide * 0.1;
+    if (c && c.x1 - c.x0 < wide * 1.5) {
+      const left = Math.min(x0 - c.x0, c.x1 - x1, y0 - c.y0, c.y1 - y1); // el margen que queda
+      if (left >= 0 && !(tidy && (this.cullDue || left < spare * 0.4))) return;
     }
+    this.cullDue = false;
+    const { buried } = this;
+    x0 -= spare;
+    x1 += spare;
+    y0 -= spare;
+    y1 += spare;
+    this.cullAt = { x0, x1, y0, y1 };
+    this.shown.length = 0;
+    for (const pair of this.objects) {
+      const obj = pair[1];
+      const s = obj.sprite;
+      const { box } = obj;
+      const on = box.x < x1 && box.y < y1 && box.x + box.w > x0 && box.y + box.h > y0;
+      if (on) this.shown.push(pair);
+      const { lot, glow, dark } = obj;
+      put(s, on, this.objectLayer);
+      if (lot) put(lot, on, this.lotLayer);
+      if (glow) put(glow, on, this.glowLayer);
+      if (dark) put(dark, on, this.glowLayer);
+    }
+    for (const s of buried) if (s) s.destroy(); // los edificios y árboles quitados, ya fuera de la lista
+    buried.length = 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -1066,24 +1324,56 @@ export class PixiRenderer {
   // ---------------------------------------------------------------------------
 
   _updateFadeTargets(grid, ghostState) {
-    const fades = placementFades(grid, ghostState);
-    if (!fades.size && !this.fading) return; // lo normal: nada translúcido ni volviendo a su sitio
+    const zone = occlusionEnabled() ? placementTarget(ghostState) : null;
+    if (!zone && !this.fading) return; // lo normal: nada translúcido ni volviendo a su sitio
     this.fading = true;
-    for (const [key, obj] of this.objects) obj.fadeTarget = fades.has(key) ? FADE.ALPHA : 1;
+    const points = zone ? zonePoints(zone) : [];
+    const [x0, x1] = [Math.min(...points.map((q) => q[0])), Math.max(...points.map((q) => q[0]))];
+    const [y0, y1] = [Math.min(...points.map((q) => q[1])), Math.max(...points.map((q) => q[1]))];
+    this.faders = new Set(); // los translúcidos y los que aún vuelven a su sitio
+    for (const [key, obj] of this.objects) {
+      obj.fadeTarget = 1;
+      if (obj.sprite.alpha !== 1) this.faders.add(obj);
+      const b = obj.box;
+      if (!zone || !b || b.x > x1 || b.x + b.w < x0 || b.y > y1 || b.y + b.h < y0) continue;
+      const tile = key[0] === 'b' && grid.tiles[obj.gy] && grid.tiles[obj.gy][obj.gx];
+      const building = tile && tile.building;
+      if (building && building.id === 'road') continue;
+      const size = (building && building.size) || 1;
+      if (!inFrontOf(zone, obj.gx, obj.gy, (building && building.w) || size, (building && building.h) || size)) continue;
+      if (this._covers(obj, points)) { obj.fadeTarget = FADE.ALPHA; this.faders.add(obj); }
+    }
+  }
+
+  /** ¿El dibujo de este edificio o árbol tapa los puntos (en píxeles lógicos)? Mira su imagen, píxel a píxel. */
+  _covers(obj, points) {
+    const { texture, position, scale } = obj.sprite;
+    const { art, trim } = texture;
+    if (!art) return true; // sin imagen que mirar: por si acaso
+    const [tx, ty] = trim ? [trim.x, trim.y] : [0, 0];
+    let hidden = 0;
+    for (const [x, y] of points) {
+      const px = Math.floor((x - position.x) / scale.x - tx);
+      const py = Math.floor((y - position.y) / scale.y - ty);
+      if (px >= 0 && py >= 0 && px < art.w && py < art.h && art.data[(py * art.w + px) * 4 + 3] > 128) hidden++;
+    }
+    return hidden > points.length * HIDDEN_SHARE;
   }
 
   /** Acerca el alfa de cada edificio a su objetivo, un poco por fotograma. */
   _applyFades() {
     if (!this.fading) return;
-    let left = false;
-    for (const obj of this.objects.values()) {
-      const target = obj.fadeTarget === undefined ? 1 : obj.fadeTarget;
-      const a = obj.sprite.alpha;
-      if (target < 1 || a !== target) left = true;
-      if (a === target) continue;
-      obj.sprite.alpha = Math.abs(a - target) < 0.01 ? target : a + (target - a) * FADE.SPEED;
+    const speed = 1 - (1 - FADE.SPEED) ** this.frameScale; // igual de rápido a cualquier velocidad del juego
+    for (const obj of this.faders) {
+      const target = obj.fadeTarget;
+      const a = obj.sprite.destroyed ? 1 : obj.sprite.alpha;
+      if (a === target || obj.sprite.destroyed) {
+        if (target === 1 || obj.sprite.destroyed) this.faders.delete(obj);
+        continue;
+      }
+      obj.sprite.alpha = Math.abs(a - target) < 0.01 ? target : a + (target - a) * speed;
     }
-    this.fading = left;
+    this.fading = this.faders.size > 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -1092,7 +1382,7 @@ export class PixiRenderer {
 
   _drawEffects() {
     const g = this.effectLayer;
-    g.clear();
+    wipe(g);
     // Barras de avance de las obras
     const game = window.gameInstance;
     for (const s of this.sites || []) {
@@ -1104,7 +1394,7 @@ export class PixiRenderer {
       if (p > 0) g.rect(r.x, r.y, r.w * p, r.h).fill({ color: 0xf59e0b });
     }
     const zone = landingZone(game && game.simulation && game.simulation.crisis, this.animationTick);
-    this.zoneMark.clear();
+    wipe(this.zoneMark);
     if (zone) this.zoneMark.poly(zone.pts).fill({ color: 0xef4444, alpha: zone.alpha });
 
     // Inundación: agua turbia con ondas y restos flotando
@@ -1150,7 +1440,7 @@ export class PixiRenderer {
     this._fxPool(this.beaconSprites, this.objectLayer, lamps.length);
     [...list, ...lamps].forEach((q, i) => {
       const s = i < list.length ? this.dangerSprites[i] : this.beaconSprites[i - list.length];
-      if (q.z !== undefined && s.zIndex !== q.z) s.zIndex = q.z;
+      if (q.z !== undefined) rank(s, q.z);
       s.texture = q.tex;
       s.anchor.set(0.5);
       s.scale.set(q.k / 2);
@@ -1173,7 +1463,7 @@ export class PixiRenderer {
   /** Bocanada del tamaño que toca a una partícula de humo (crece al subir). */
   _puffLook(s) {
     const { size, scale } = puffFor(s.size * 2);
-    const fine = this.detailS >= 4;
+    const fine = this.detailS >= 4; // el humo es blando: con la densidad 4 basta
     const tex = (fine ? this.puffFine : this.puffTex)[size];
     if (s.texture !== tex) s.texture = tex;
     s.scale.set(scale / (fine ? 4 : 2));
@@ -1183,8 +1473,10 @@ export class PixiRenderer {
   _sinkGhost(obj, entry) {
     const none = { move() {}, end() {} };
     if (!entry || !entry.texture || !entry.texture.source || entry.texture === obj.sprite.texture) return none;
-    const { width: w, height: h } = entry.texture;
-    const cut = new Texture({ source: entry.texture.source, frame: new Rectangle(0, 0, w, h) });
+    const { width: w, height: full, trim } = entry.texture;
+    const [tx, ty, tw, h] = trim ? [trim.x, trim.y, trim.width, trim.height] : [0, 0, w, full]; // lo pintado
+    const { x: fx, y: fy } = entry.texture.frame;
+    const cut = new Texture({ source: entry.texture.source, frame: new Rectangle(fx, fy, tw, h), ...(trim ? { orig: new Rectangle(0, 0, w, full), trim: new Rectangle(tx, ty, tw, h) } : {}) });
     const s = new Sprite(cut);
     s.scale.set(entry.scale || 1);
     s.zIndex = obj.sprite.zIndex + 0.05;
@@ -1195,6 +1487,7 @@ export class PixiRenderer {
         entry.lastUsed = this.frame; // que no se libere mientras cae
         const gone = Math.min(h - 2, Math.round(down * h * 0.62));
         cut.frame.height = h - gone;
+        if (trim) cut.trim.height = h - gone;
         cut.updateUvs();
         cut.orig.height = h - gone;
         s.onViewUpdate && s.onViewUpdate();
@@ -1216,7 +1509,8 @@ export class PixiRenderer {
 
   _spawnParticle(x, y, vx, vy, size, alpha, tint) {
     if (this.particles.length >= MAX_PARTICLES) return;
-    const s = this._particlePool && this._particlePool.length ? this._particlePool.pop() : new Sprite(this.puffTex[0]);
+    let s = this._particlePool && this._particlePool.pop();
+    if (!s) this.particleLayer.addChild(s = new Sprite(this.puffTex[0]));
     s.anchor.set(0.5);
     s.position.set(x, y);
     s.tint = tint;
@@ -1225,14 +1519,16 @@ export class PixiRenderer {
     s.vy = vy;
     s.size = size;
     this._puffLook(s);
-    s.visible = true;
-    this.particleLayer.addChild(s);
     this.particles.push(s);
   }
 
   _updateParticles() {
     // Humo de chimeneas (misma probabilidad que el dibujo original)
+    // de cerca solo echan humo las chimeneas a la vista, y no más de las que se distinguen
+    const v = this.view;
+    const close = this.detailS >= 4 && v;
     for (const e of this.emitters) {
+      if (close && (this.particles.length >= NEAR_SMOKE || e.x < v.x0 || e.x > v.x1 || e.y < v.y0 || e.y > v.y1)) continue;
       if (Math.random() < (e.rate || 0.28) * this.frameScale) {
         const [r, gr, b] = String(e.color || '120, 113, 108').split(',').map((n) => parseInt(n, 10));
         this._spawnParticle(e.x, e.y, (Math.random() - 0.5) * 0.3 + 0.5, -0.7 - Math.random() * 0.5,
@@ -1249,7 +1545,8 @@ export class PixiRenderer {
       s.size += 0.08 * k;
       this._puffLook(s);
       if (s.alpha <= 0) {
-        this.particleLayer.removeChild(s);
+        s.scale.set(0); // se queda en su capa, sin tamaño, para la próxima bocanada
+        s.alpha = 0;
         this.particles.splice(i, 1);
         this._particlePool.push(s);
       }
@@ -1261,15 +1558,15 @@ export class PixiRenderer {
     e.bytes = e.texture.width * e.texture.height * 4;
     this.creatureCache.set(key, e);
     this.creatureBytes += e.bytes;
-    const budget = CREATURE_MB[this.detailMax] * 1048576;
+    const budget = (CREATURE_MB[this.detailMax] || CREATURE_MB[1]) * 1048576;
     const inUse = new Set([...this.creatureSprites.values()].map((s) => s.texture));
     for (const [k, old] of this.creatureCache) {
       if (this.creatureBytes <= budget) break;
       if (old === e || inUse.has(old.texture)) continue;
       this.creatureCache.delete(k);
       this.creatureBytes -= old.bytes;
-      old.texture.destroy(true);
-      if (old.glow) old.glow.destroy(true);
+      this.store.drop(old.texture);
+      if (old.glow) this.store.drop(old.glow);
     }
   }
 
@@ -1279,13 +1576,13 @@ export class PixiRenderer {
     const sim = game && game.simulation;
     if (!sim) return;
     const night = isNight(dayProgress);
-    const S = this.detailS;
+    const S = Math.min(CREATURE_S, this.detailS);
     const stopped = sim.isPaused || sim.speed === 0;
     const actors = this.creatures.update(stopped ? 0 : this.frameScale / 60, {
       grid, threats: sim.threats, crisis: sim.crisis, remains: sim.remains, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
     });
     const alive = new Set();
-    let waiting = [...this.pending.keys()].filter((k) => k.startsWith('k|')).length;
+    let waiting = [...this.pending.keys(), ...this.queue.list.keys()].filter((k) => k.startsWith('k|')).length;
     for (const a of actors) {
       alive.add(a.id);
       let s = this.creatureSprites.get(a.id);
@@ -1308,14 +1605,14 @@ export class PixiRenderer {
         for (const j of jobs) {
           if (waiting >= MAX_CREATURE_JOBS) break;
           if (this.creatureCache.has(j.key) || this.badSigs.has(j.key) || this.pending.has(j.key)) continue;
-          this._requestBake(j.key, { kind: 'creature', params: j.params });
-          if (this.pending.has(j.key)) waiting++;
+          if (this.queue.list.has(j.key)) { this._ask(j.key, () => ({ kind: 'creature', params: j.params }), 500); continue; }
+          this._ask(j.key, () => ({ kind: 'creature', params: j.params }), 500); // se mueven: antes que los detalles
+          waiting++;
         }
       }
       if (!this.workers && !e && this.frame % 4 === 0) {
         const out = renderCreature(jobs[0].params);
-        const texture = Texture.from(out.canvas.toCanvas());
-        texture.source.scaleMode = 'nearest';
+        const texture = this.store.add(out.canvas.data, out.canvas.pw, out.canvas.ph);
         this._keepCreature(jobs[0].key, { texture, ox: out.ox, oy: out.oy, S: out.S, glow: this._glowTexture(out.glow), glowMargin: out.glow ? out.glow.margin : 0 });
       }
       if (!s.art) continue;
@@ -1323,7 +1620,8 @@ export class PixiRenderer {
       s.alpha = Math.max(0, a.alpha);
       s.scale.set(1 / s.art.S);
       s.position.set(Math.round((p.x - s.art.ox) * s.art.S) / s.art.S, Math.round((p.y - s.art.oy) * s.art.S) / s.art.S);
-      s.zIndex = (a.x + a.y - 1) * 4 + 0.5;
+      const z = (a.x + a.y - 1) * 4 + 0.5;
+      rank(s, z);
       // Ojos, lava y esporas lucen de noche por encima de la oscuridad
       const lit = s.art.glow && this.glowLayer.visible;
       if (lit && !s.lamp) {
@@ -1338,7 +1636,7 @@ export class PixiRenderer {
           this._softenGlow(s.art.glow);
           s.lamp.alpha = s.alpha;
           s.lamp.position.set(s.position.x - s.art.glowMargin, s.position.y - s.art.glowMargin);
-          s.lamp.zIndex = s.zIndex + 0.05;
+          rank(s.lamp, z + 0.05);
         }
       }
       // el golpe levanta polvo
@@ -1372,8 +1670,7 @@ export class PixiRenderer {
       let t = this.pieceTex.get(key);
       if (!t) {
         const art = threatPiece(piece.kind, piece.v, frame, q);
-        t = { texture: Texture.from(art.canvas.toCanvas()), ox: art.ox, oy: art.oy };
-        t.texture.source.scaleMode = 'nearest';
+        t = { texture: this.store.add(art.canvas.data, art.canvas.pw, art.canvas.ph), ox: art.ox, oy: art.oy };
         this.pieceTex.set(key, t);
       }
       const p = IsoMath.gridToIso(piece.x, piece.y);
@@ -1408,12 +1705,7 @@ export class PixiRenderer {
       if (!e && made < 2) { // pocas imágenes nuevas por fotograma; mientras, sigue la anterior
         made++;
         const art = squadArt(u.art, night, S);
-        const c = document.createElement('canvas');
-        c.width = art.w;
-        c.height = art.h;
-        c.getContext('2d').putImageData(new ImageData(art.data, art.w, art.h), 0, 0);
-        e = { texture: Texture.from(c), ox: art.ox, oy: art.oy, w: art.w / art.S, S: art.S };
-        e.texture.source.scaleMode = 'nearest';
+        e = { texture: this.store.add(art.data, art.w, art.h), ox: art.ox, oy: art.oy, w: art.w / art.S, S: art.S };
         this.squadTex.set(key, e);
       }
       if (e) { s.texture = e.texture; s.art = e; }
@@ -1424,7 +1716,7 @@ export class PixiRenderer {
       s.alpha = u.alpha;
       s.scale.set(flip / d, 1 / d);
       s.position.set(Math.round((p.x - ox * flip) * d) / d, Math.round((p.y - (u.lift || 0) - oy) * d) / d);
-      s.zIndex = u.sky ? 9000 + u.sky : (u.x + u.y - 0.125) * 4;
+      rank(s, u.sky ? 9000 + u.sky : (u.x + u.y - 0.125) * 4);
     }
     for (const [id, s] of this.squadSprites) {
       if (alive.has(id)) continue;
@@ -1440,7 +1732,7 @@ export class PixiRenderer {
       }
     }
     for (const [g, glow] of [[this.squadDots, false], [this.squadLines, true]]) {
-      g.clear();
+      wipe(g);
       const byColor = new Map(); // un solo relleno por color
       for (const q of dots) {
         if (!!q.glow !== glow) continue;
@@ -1461,7 +1753,7 @@ export class PixiRenderer {
   _updateAmbient(camera, dayProgress) {
     if (camera.zoom >= 1.2 && (this.frame % 60 === 0 || !this.glintSpots)) {
       this.glintSpots = [];
-      for (const obj of this.objects.values()) {
+      for (const [, obj] of this.shown) {
         const { entry, sprite } = obj;
         if (!entry || !entry.glints || !entry.glints.length || !sprite) continue;
         for (const g of entry.glints) this.glintSpots.push({ x: sprite.x - entry.offX + g.x, y: sprite.y - entry.offY + g.y });
@@ -1472,6 +1764,7 @@ export class PixiRenderer {
     const x0 = -camera.x / camera.zoom;
     const y0 = -camera.y / camera.zoom;
     const view = { x0, y0, x1: x0 + width / camera.zoom, y1: y0 + height / camera.zoom };
+    this.ambient.big = this.detailS >= 8;
     this.ambient.update(this.frameScale, view, { look: this.qLook, night: isNight(dayProgress), zoom: camera.zoom, glints: this.glintSpots, meadow: this._meadow });
   }
 
@@ -1484,143 +1777,253 @@ export class PixiRenderer {
     const agents = grid.vehicles || [];
     const night = isNight(dayProgress);
     const S = this.detailS;
-    if (this.agentCache.size > 900) {
-      for (const s of this.agentGlows) s.texture = Texture.EMPTY;
-      for (const e of this.agentCache.values()) {
-        e.texture.destroy(true);
-        if (e.glow) e.glow.destroy(true);
-        StreetLight.free(e);
-      }
-      this.agentCache.clear();
-    }
-    while (this.agentSprites.length < agents.length) {
-      const s = new Sprite(Texture.EMPTY);
-      s.light = {}; // su luz de noche (street-light.js)
-      this.objectLayer.addChild(s);
-      this.agentSprites.push(s);
-    }
-    let lit = 0; // halos de los faros
+    this._trimAgents();
+    // cada uno conserva su sprite mientras se le vea: repartirlos por orden los cambiaba todos cada vez que alguien se iba
+    const own = this.agentOwn || (this.agentOwn = new Map());
+    const free = this.agentFree || (this.agentFree = []);
     const v = this.view;
+    const lightTurn = this.cityLife.pace < 45 ? 5 : 3; // la luz de cada uno se recalcula cada tantos fotogramas
+    let figures = 3; // peatones nuevos que se dibujan en este fotograma; los demás, con menos detalle hasta que les toque
     let drawn = false; // sin trabajadores, un coche nuevo por fotograma como mucho
-    this.agentSprites.forEach((s, i) => {
-      const a = agents[i];
-      const far = a && v && (a.x < v.x0 - 24 || a.x > v.x1 + 24 || a.y < v.y0 - 24 || a.y > v.y1 + 24);
-      const show = !!a && !a.inside && !far; // dentro de un edificio lo dibuja city-life.js
-      if (s.visible !== show) s.visible = show;
-      if (!show) { StreetLight.off(s.light); return; }
+    agents.forEach((a) => {
+      const far = v && (a.x < v.x0 - 24 || a.x > v.x1 + 24 || a.y < v.y0 - 24 || a.y > v.y1 + 24);
+      if (a.inside || far) return; // dentro de un edificio lo dibuja city-life.js
+      let s = own.get(a);
+      if (!s) {
+        s = takeSpare(free);
+        if (!s) {
+          s = new Sprite(Texture.EMPTY);
+          s.light = {}; // su luz de noche (street-light.js)
+          s.halo = null; // el de sus faros
+          s.number = this.agentSprites.push(s);
+          enter(this.objectLayer, s);
+        }
+        own.set(a, s);
+      }
+      s.seenAt = this.frame;
+      show(s);
       let key = agentKey(a, night, this.qLook, S);
       let e = this.agentCache.get(key);
       let q = S;
       if (!e && a.kind === 'car' && S > 1) {
         // los coches con carrocería modelada se hornean aparte; hasta que llegan, la figura sencilla
         const waiting = this.workers && !this.badSigs.has(key);
-        if (waiting) this._requestBake(key, { kind: 'vehicle', params: vehicleParams(a, night, this.qLook, S) });
-        if (waiting || drawn) {
+        if (waiting && !this.pending.has(key)) {
+          const params = vehicleParams(a, night, this.qLook, S);
+          // si ya está con menos detalle (y a esta hora), puede esperar a que todo lo demás tenga su imagen
+          const good = S > 2 && this.agentCache.has(agentKey(a, night, this.qLook, S >> 1));
+          const t = this.tight; // los que aún no asoman, al final: de cerca son la mayoría
+          const seen = !t || (a.x > t.x0 && a.x < t.x1 && a.y > t.y0 && a.y < t.y1);
+          this._ask(key, () => ({ kind: 'vehicle', params }), !seen ? RANK.SOON : good ? RANK.FINE : RANK.SEEN + 300);
+        }
+        if (waiting && s.artOf === a && s.artDir === a.dir && s.art.texture && !s.art.gone) e = s.art; // al anochecer cambian todos a la vez: siguen como estaban hasta que llegan
+        else if (waiting || drawn) {
+          for (q = S >> 1; q > 1 && !e; q >>= 1) e = this.agentCache.get(agentKey(a, night, this.qLook, q)); // la que ya se tenga
+          if (!e) {
+            q = 1;
+            key = agentKey(a, night, this.qLook, q);
+            e = this.agentCache.get(key);
+          }
+        } else drawn = true;
+      } else if (!e && S > 1 && this.desk && this.desk.open) {
+        const asked = key;
+        this.desk.ask(asked, 'walker', { ...walkerParams(a, this.qLook, S), night }, (m) => {
+          if (!this.agentCache.has(asked)) this._keepAgent(asked, { texture: this.store.fitted(m.fit, 'small'), px: { data: m.px, w: m.w, h: m.h }, ox: m.ox, oy: m.oy, S: m.S, glow: null, glowMargin: 0, lights: m.lights });
+        });
+        if (s.artOf === a && s.art.texture && !s.art.gone) e = s.art; // mientras, sigue con la anterior
+        else {
           q = 1;
           key = agentKey(a, night, this.qLook, q);
           e = this.agentCache.get(key);
-        } else drawn = true;
+        }
+      } else if (!e && S > 1 && --figures < 0) {
+        for (q = S >> 1; q > 1 && !e; q >>= 1) e = this.agentCache.get(agentKey(a, night, this.qLook, q));
+        if (!e) {
+          q = 1;
+          key = agentKey(a, night, this.qLook, q);
+          e = this.agentCache.get(key);
+        }
       }
       if (!e) {
         const out = renderAgent(a, night, this.qLook, q);
-        const texture = Texture.from(out.canvas.toCanvas());
-        texture.source.scaleMode = 'nearest';
+        const texture = this.store.add(out.canvas.data, out.canvas.pw, out.canvas.ph);
         const glow = night && a.kind === 'car' && a.state !== 'parked' ? nightGlow([out.canvas]) : null;
         e = { texture, ox: out.ox, oy: out.oy, S: out.S, glow: this._glowTexture(glow), glowMargin: glow ? glow.margin : 0, px: { data: out.canvas.data, w: out.canvas.pw, h: out.canvas.ph } };
-        this.agentCache.set(key, e);
+        this._keepAgent(key, e);
       }
+      e.used = this.frame;
+      s.artOf = a;
+      s.art = e;
+      s.artDir = a.dir;
       if (e.glow && this.glowLayer.visible) {
-        let h = this.agentGlows[lit];
+        let h = s.halo;
         if (!h) {
-          h = new Sprite(e.glow);
-          h.blendMode = 'add';
-          this.glowLayer.addChild(h);
+          h = s.halo = new Sprite(e.glow);
+          enter(this.glowLayer, h);
           this.agentGlows.push(h);
         }
         if (h.texture !== e.glow) h.texture = e.glow;
         this._softenGlow(e.glow);
-        h.visible = true;
+        show(h);
+        h.alpha = 1;
         h.position.set(a.x - e.ox - e.glowMargin, a.y - e.oy - e.glowMargin);
-        h.zIndex = a.z === undefined ? (a.px + a.py) * 4 - 0.4 : a.z + 0.02;
-        lit++;
-      }
+        rank(h, a.z === undefined ? (a.px + a.py) * 4 - 0.4 : a.z + 0.02);
+      } else if (s.halo) hide(s.halo);
       if (s.texture !== e.texture) s.texture = e.texture;
       s.scale.set(1 / e.S);
       s.position.set(Math.round((a.x - e.ox) * e.S) / e.S, Math.round((a.y - e.oy) * e.S) / e.S);
-      s.zIndex = a.z === undefined ? (a.px + a.py) * 4 - 0.5 : a.z; // justo antes de un edificio de la misma profundidad; en su parcela, delante
+      const z = a.z === undefined ? (a.px + a.py) * 4 - 0.5 : a.z;
+      rank(s, z); // justo antes de un edificio de la misma profundidad; en su parcela, delante
       s.alpha = a.alpha === undefined ? 1 : a.alpha;
-      if (a.kind === 'walker') this.heads.push({ x: a.x, y: a.y, z: s.zIndex / 4, seed: a.seed, alpha: s.alpha, flip: a.seed % 2 === 0 });
+      if (a.kind === 'walker') this.heads.push({ x: a.x, y: a.y, z: z / 4, seed: a.seed, alpha: s.alpha, flip: a.seed % 2 === 0 });
       if (!this.streetLight.on || !e.px) StreetLight.off(s.light);
-      else if (s.lightOf === a && s.lightArt === e && (this.frame + i) % 3) StreetLight.follow(s.light, s, a.x, a.y);
+      else if (s.lightOf === a && s.lightArt === e && (this.frame + s.number) % lightTurn) StreetLight.follow(s.light, s, a.x, a.y);
       else {
         s.lightOf = a;
         s.lightArt = e;
-        this.streetLight.cast(s, e, () => e.px, { x: a.x, y: a.y, z: s.zIndex, size: a.kind === 'car' ? 1.7 : 1, self: a }, s.light);
+        this.streetLight.cast(s, e, () => e.px, { x: a.x, y: a.y, z, size: a.kind === 'car' ? 1.7 : 1, self: a }, s.light);
       }
     });
-    for (let i = lit; i < this.agentGlows.length; i++) this.agentGlows[i].visible = false;
+    for (const [a, s] of own) {
+      if (s.seenAt === this.frame) continue;
+      hide(s);
+      if (s.halo) hide(s.halo);
+      StreetLight.off(s.light);
+      s.lightOf = null;
+      own.delete(a);
+      free.push(s);
+    }
+  }
+
+  _keepAgent(key, e) {
+    e.used = this.frame;
+    e.bytes = e.px.w * e.px.h * 4;
+    this.agentBytes += e.bytes;
+    this.agentCache.set(key, e);
+  }
+
+  /** Coches y peatones que llevan un rato sin salir dejan sitio. */
+  _trimAgents() {
+    if (this.agentCache.size <= 900 && this.agentBytes <= AGENT_MB * 1048576) return;
+    if (this.frame < (this.nextAgentTrim || 0)) return;
+    this.nextAgentTrim = this.frame + 60;
+    for (const [k, e] of this.agentCache) {
+      if (this.frame - e.used < 180) continue;
+      for (const s of this.agentGlows) if (s.texture === e.glow) s.texture = Texture.EMPTY;
+      for (const s of this.agentSprites) if (s.texture === e.texture) s.texture = Texture.EMPTY;
+      this.store.drop(e.texture);
+      if (e.glow) this.store.drop(e.glow);
+      StreetLight.free(e, this.store);
+      this.agentBytes -= e.bytes;
+      this.agentCache.delete(k);
+    }
+  }
+
+  /** Durante la carga, una pieza de semáforo por fotograma: dibujarlas al acercarse daba tirones. */
+  _warmSignals() {
+    if (!this.signalJobs) {
+      this.signalJobs = [];
+      for (const S of [1, 4, 8]) if (S <= this.detailMax) for (const light of Object.keys(LIGHTS)) for (const { arm } of polesOf(15)) this.signalJobs.push([signalPost, light, S, arm], [signalLine, light, S, arm]);
+    }
+    const job = this.signalJobs.pop();
+    if (!job) return;
+    const [draw, light, S, arm] = job;
+    const { key, canvas } = draw(light, S, arm);
+    this._signalTexture(key, canvas, 'solid');
+    if (draw === signalLine) this._signalTexture(key + '+', canvas, 'light');
+    else this._signalTexture(light, signalGlow(light), 'halo');
+    this.signalMade.add(`${draw.name}|${light}|${S}|${arm}`);
+  }
+
+  _signalTexture(key, canvas, mode) {
+    let t = this.signalTex.get(key);
+    if (!t) {
+      const k = mode === 'halo' ? 4 : 1; // el halo, ya difuminado
+      const c = document.createElement('canvas');
+      c.width = canvas.width * k;
+      c.height = canvas.height * k;
+      const g = c.getContext('2d', { willReadFrequently: true }); // se lee enseguida: que no pase por la GPU
+      g.drawImage(canvas, 0, 0, c.width, c.height);
+      const { data } = g.getImageData(0, 0, c.width, c.height);
+      t = mode === 'solid' ? this.store.add(data, c.width, c.height) : this.store.add(asLight(data), c.width, c.height, 'small', { ready: true });
+      this.signalTex.set(key, t);
+    }
+    return t;
   }
 
   /** Semáforos a la vista con la luz que toca (signals.js), ordenados por profundidad con coches y peatones. */
   _drawSignals(grid, dayProgress) {
     const night = isNight(dayProgress);
     const v = this.view;
-    const S = this.detailS >= 4 ? 4 : 1;
-    let n = 0;
-    const texture = (key, canvas, mode) => {
-      let t = this.signalTex.get(key);
-      if (!t) {
-        t = Texture.from(canvas);
-        t.source.scaleMode = mode;
-        this.signalTex.set(key, t);
+    const S = this.detailS >= 4 ? this.detailS : 1;
+    // al acercarse, cada pieza nueva se dibuja por turnos; mientras, la de menos detalle que ya se tenga
+    let turns = 1;
+    this.signalsLeft = false;
+    const piece = (draw, light, arm) => {
+      for (const q of [S, 4, 1]) {
+        if (q > S) continue;
+        const key = `${draw.name}|${light}|${q}|${arm}`;
+        if (!this.signalMade.has(key)) {
+          if (q > 1 && turns <= 0) { this.signalsLeft = true; continue; }
+          turns--;
+          this.signalMade.add(key);
+        }
+        return { ...draw(light, q, arm), q };
       }
-      return t;
+      return null;
     };
+    const texture = (key, canvas, mode) => this._signalTexture(key, canvas, mode);
+    const cars = night ? (grid.vehicles || []).filter((a) => a.kind === 'car') : null;
     for (const { gx, gy, mask } of (v && grid.junctions) || []) {
       const iso = IsoMath.gridToIso(gx, gy);
       if (iso.x < v.x0 - 40 || iso.x > v.x1 + 40 || iso.y < v.y0 - 40 || iso.y > v.y1 + 24) continue;
       for (const pole of polesOf(mask)) {
         const light = lightOf(gx, gy, pole.axis);
         const foot = footOf(pole);
-        const p = signalPost(light, S, pole.arm);
-        let s = this.signalSprites[n];
+        const p = piece(signalPost, light, pole.arm);
+        const poleKey = `${gx},${gy},${pole.arm}`;
+        let s = this.signalSprites.get(poleKey);
         if (!s) {
           s = { post: new Sprite(Texture.EMPTY), halo: new Sprite(Texture.EMPTY), line: new Sprite(Texture.EMPTY), shine: new Sprite(Texture.EMPTY) };
-          s.halo.blendMode = s.shine.blendMode = 'add';
-          this.objectLayer.addChild(s.post, s.line);
-          this.glowLayer.addChild(s.shine, s.halo);
-          this.signalSprites.push(s);
+          s.halo.scale.set(1 / 4);
+          for (const part of [s.post, s.line]) enter(this.objectLayer, part);
+          for (const part of [s.shine, s.halo]) enter(this.glowLayer, part);
+          this.signalSprites.set(poleKey, s);
         }
-        n++;
+        s.seenAt = this.frame;
         const [x, y] = [iso.x + foot.x, iso.y + foot.y];
-        s.post.texture = texture(p.key, p.canvas, 'nearest');
-        s.post.scale.set(1 / S);
+        s.post.texture = texture(p.key, p.canvas, 'solid');
+        s.post.scale.set(1 / p.q);
         s.post.position.set(x - p.ox, y - p.oy);
-        s.post.zIndex = (gx + gy + foot.depth) * 4 - 0.5;
-        s.post.visible = true;
-        const strip = signalLine(light, S, pole.arm);
+        const z = (gx + gy + foot.depth) * 4 - 0.5;
+        rank(s.post, z);
+        show(s.post);
+        const strip = piece(signalLine, light, pole.arm);
         const at = lineOf(pole);
-        s.line.texture = texture(strip.key, strip.canvas, 'nearest');
-        s.line.scale.set(1 / S);
+        s.line.texture = texture(strip.key, strip.canvas, 'solid');
+        s.line.scale.set(1 / strip.q);
         s.line.position.set(iso.x + at.x - strip.ox, iso.y + at.y - strip.oy);
-        s.line.zIndex = (gx + gy + at.depth - 1) * 4; // en el suelo: por debajo de los coches que esperan
-        s.line.visible = true;
-        s.halo.visible = night;
-        s.shine.visible = night && !covered(grid.vehicles, gx, gy, at);
-        if (night) { // la línea también brilla
-          s.shine.texture = s.line.texture;
-          s.shine.alpha = light === 'red' ? 1 : 0.7; // el rojo alumbra menos: se iguala
+        const floor = (gx + gy + at.depth - 1) * 4; // en el suelo: por debajo de los coches que esperan
+        rank(s.line, floor);
+        show(s.line);
+        s.post.alpha = s.line.alpha = 1;
+        if (!night) { hide(s.halo); hide(s.shine); } else { // la línea también brilla
+          s.shine.texture = texture(strip.key + '+', strip.canvas, 'light');
+          show(s.shine);
+          show(s.halo);
+          s.halo.alpha = 1;
+          s.shine.alpha = covered(cars, gx, gy, at) ? 0 : light === 'red' ? 1 : 0.7; // el rojo alumbra menos: se iguala
           s.shine.scale.copyFrom(s.line.scale);
           s.shine.position.copyFrom(s.line.position);
-          s.shine.zIndex = s.line.zIndex;
-          s.halo.texture = texture(light, signalGlow(light), 'linear');
+          rank(s.shine, floor);
+          s.halo.texture = texture(light, signalGlow(light), 'halo');
           const glow = glowAt(light, pole.arm);
           s.halo.position.set(x + glow.x - 7, y + glow.y - 7);
-          s.halo.zIndex = s.post.zIndex + 0.1;
+          rank(s.halo, z + 0.1);
         }
       }
     }
-    for (let i = n; i < this.signalSprites.length; i++) for (const part of Object.values(this.signalSprites[i])) part.visible = false;
+    for (const s of this.signalSprites.values()) if (s.seenAt !== this.frame) { hide(s.post); hide(s.line); hide(s.halo); hide(s.shine); }
   }
 
   /** Plan de una zona recreativa: huella roja o verde y el diseño ya terminado en translúcido. */
@@ -1646,17 +2049,21 @@ export class PixiRenderer {
     if (!plan.valid) return;
     const def = CONFIG.BUILDINGS.recreation_zone;
     const mock = { id: def.id, level: 1, size: Math.max(z.w, z.h), w: z.w, h: z.h, zone: z, isRoot: true, damage: 0 };
-    const { entry } = this._entryFor(mock, def, 0.4, null);
+    const entry = this._ghostArt(mock, def, true);
     const s = this.planSprites[0];
-    s.texture = entry.texture;
+    s.texture = entry ? entry.image : Texture.EMPTY;
+    if (!entry) return;
+    s.scale.set(entry.scale || 1 / BAKE_SCALE);
     s.position.set(o.x + entry.offX, o.y + entry.offY);
   }
 
   _drawGhost(grid, ghost) {
     const g = this.ghostGraphics;
-    g.clear();
-    const active = showsGhost(ghost);
+    const landing = this._landing(grid, ghost);
+    const active = landing || showsGhost(ghost);
     this.ghostLayer.visible = active;
+    const slide = this.ghostSlide;
+    if (!active || ghost.area) { slide.at = null; this.ghostLayer.position.set(0, 0); }
     if (!active) return;
 
     const def = CONFIG.BUILDINGS[ghost.buildingId];
@@ -1668,6 +2075,8 @@ export class PixiRenderer {
 
     // Construcción por área: casillas marcadas y los edificios planificados
     if (ghost.area) {
+      wipe(g);
+      this.ghostShape = '';
       this.ghostSprite.visible = false;
       const plan = ghost.plan || { items: [] };
       if (plan.zone) {
@@ -1708,9 +2117,10 @@ export class PixiRenderer {
         const d = CONFIG.BUILDINGS[it.id];
         const mock = { id: it.id, level: 1, rotation: ghost.rotation || 0, size: it.size, isRoot: true, damage: 0, gx: it.gx, gy: it.gy, variant: it.variant !== undefined ? it.variant : variantAt(d, it.gx, it.gy) };
         if (it.id === 'road') Object.assign(mock, grid.roadShapeAt(it.gx, it.gy, planned)); // ya con sus cruces y puentes
-        const { entry } = this._entryFor(mock, d, 0.4, null);
+        const entry = this._ghostArt(mock, d);
         const iso = IsoMath.gridToIso(it.gx, it.gy);
-        s.texture = entry.combinedTexture || entry.texture;
+        s.texture = entry ? entry.image : Texture.EMPTY;
+        if (!entry) return;
         s.scale.set(entry.scale || 1 / BAKE_SCALE);
         s.position.set(iso.x + entry.offX, iso.y + entry.offY);
       });
@@ -1718,50 +2128,133 @@ export class PixiRenderer {
     }
     this.ghostSprite.visible = true;
     for (const s of this.planSprites) s.visible = false;
-    const valid = grid.canBuild(ghost.gx, ghost.gy, ghost.buildingId).allowed;
-    const fill = valid ? 0x4ade80 : 0xef4444;
-
-    for (let dy = 0; dy < bSize; dy++) {
-      for (let dx = 0; dx < bSize; dx++) {
-        const { x, y } = IsoMath.gridToIso(ghost.gx + dx, ghost.gy + dy);
-        g.poly([x, y, x + tw / 2, y + th / 2, x, y + th, x - tw / 2, y + th / 2])
-          .fill({ color: fill, alpha: 0.45 })
-          .stroke({ color: valid ? 0x22c55e : 0xef4444, width: 2 });
+    const valid = landing || grid.canBuild(ghost.gx, ghost.gy, ghost.buildingId).allowed;
+    const shape = [ghost.buildingId, ghost.gx, ghost.gy, ghost.rotation, valid].join('|');
+    if (shape !== this.ghostShape) { // la huella solo se repinta al cambiar
+      this.ghostShape = shape;
+      wipe(g);
+      const fill = valid ? 0x4ade80 : 0xef4444;
+      for (let dy = 0; dy < bSize; dy++) {
+        for (let dx = 0; dx < bSize; dx++) {
+          const { x, y } = IsoMath.gridToIso(ghost.gx + dx, ghost.gy + dy);
+          g.poly([x, y, x + tw / 2, y + th / 2, x, y + th, x - tw / 2, y + th / 2])
+            .fill({ color: fill, alpha: 0.45 })
+            .stroke({ color: valid ? 0x22c55e : 0xef4444, width: 2 });
+        }
       }
-    }
 
-    const edge = this.painter.getFrontEdgeCoords(ghost.gx, ghost.gy, bSize, ghost.rotation);
-    g.moveTo(edge.x1, edge.y1).lineTo(edge.x2, edge.y2).stroke({ color: 0xfacc15, width: 4 });
-    g.circle(edge.midX, edge.midY, 5).fill({ color: 0xfacc15 });
+      const edge = this.painter.getFrontEdgeCoords(ghost.gx, ghost.gy, bSize, ghost.rotation);
+      g.moveTo(edge.x1, edge.y1).lineTo(edge.x2, edge.y2).stroke({ color: 0xfacc15, width: 4 });
+      g.circle(edge.midX, edge.midY, 5).fill({ color: 0xfacc15 });
 
-    if (def.levels && def.levels[1] && def.levels[1].radius) {
-      const radius = def.levels[1].radius;
-      const c = IsoMath.gridToIso(ghost.gx + bSize / 2, ghost.gy + bSize / 2);
-      g.ellipse(c.x, c.y + th / 2, radius * (tw / 2), radius * (th / 2))
-        .fill({ color: 0x38bdf8, alpha: 0.12 })
-        .stroke({ color: 0x38bdf8, alpha: 0.5, width: 1.5 });
+      if (def.levels && def.levels[1] && def.levels[1].radius) {
+        const radius = def.levels[1].radius;
+        const c = IsoMath.gridToIso(ghost.gx + bSize / 2, ghost.gy + bSize / 2);
+        g.ellipse(c.x, c.y + th / 2, radius * (tw / 2), radius * (th / 2))
+          .fill({ color: 0x38bdf8, alpha: 0.12 })
+          .stroke({ color: 0x38bdf8, alpha: 0.5, width: 1.5 });
+      }
     }
 
     const mock = { id: ghost.buildingId, level: 1, rotation: ghost.rotation || 0, size: bSize, isRoot: true, damage: 0, gx: ghost.gx, gy: ghost.gy, variant: variantAt(def, ghost.gx, ghost.gy) };
     if (def.id === 'road') Object.assign(mock, grid.roadShapeAt(ghost.gx, ghost.gy));
-    const { entry } = this._entryFor(mock, def, 0.4, null);
+    const entry = this._ghostArt(mock, def, true);
     const iso = IsoMath.gridToIso(ghost.gx, ghost.gy);
-    this.ghostSprite.texture = entry.combinedTexture || entry.texture;
+    // pasa de una casilla a otra deslizándose, en vez de a saltos
+    const from = slide.at;
+    if (from && from.id === def.id && Math.abs(from.x - iso.x) + Math.abs(from.y - iso.y) < 160) {
+      slide.x += from.x - iso.x;
+      slide.y += from.y - iso.y;
+    } else slide.x = slide.y = 0;
+    slide.at = { id: def.id, x: iso.x, y: iso.y };
+    const keep = 0.68 ** this.frameScale;
+    slide.x = Math.abs(slide.x) < 0.1 ? 0 : slide.x * keep;
+    slide.y = Math.abs(slide.y) < 0.1 ? 0 : slide.y * keep;
+    this.ghostLayer.position.set(slide.x, slide.y);
+    this.ghostSprite.texture = entry ? entry.image : Texture.EMPTY;
+    if (!entry) return; // la primera imagen está en camino: de momento, su huella
     this.ghostSprite.scale.set(entry.scale || 1 / BAKE_SCALE);
     this.ghostSprite.position.set(iso.x + entry.offX, iso.y + entry.offY);
   }
 
+  /** Recién fijada y aún sin dibujar: la silueta sigue en su sitio hasta que aparece la obra, sin dejar un hueco. */
+  _landing(grid, ghost) {
+    if (!ghost || !ghost.active || !ghost.settled || ghost.area) return false;
+    const tile = grid.getTile(ghost.gx, ghost.gy);
+    if (!tile || !tile.building || tile.building.id !== ghost.buildingId) return false;
+    const obj = this.objects.get(`b${ghost.gx},${ghost.gy}`);
+    return !obj || !obj.entry;
+  }
+
+  /**
+   * Vista previa de lo que se va a construir. La dibuja un trabajador: al arrastrar cambia de diseño en cada casilla y
+   * hacerlo aquí paraba el juego hasta 0,4 s en una tablet. Primero sale una rápida, de menos detalle; al arrastrar se
+   * mantiene la que haya, y el diseño que toca en esa casilla se dibuja al detenerse.
+   * @param {boolean} [alone] es la única que se enseña: la pedida antes, si no ha salido, ya no hace falta
+   * @returns {object|null} con `image`, la textura que se enseña
+   */
+  _ghostArt(mock, def, alone = false) {
+    if (!this.workers || !PIXEL_HOUSES.has(def.id)) {
+      const entry = this._ghostEntry(mock, def);
+      entry.image = this._combined(entry);
+      return entry;
+    }
+    const was = this.detailS;
+    const kind = mock.zone ? `${def.id}${mock.w}x${mock.h}` : def.id; // una zona de otro tamaño no sirve de muestra
+    const last = this.textureCache.get(this.ghostLast.get(kind));
+    const [S, look] = [Math.min(last ? 4 : mock.size > 4 ? 1 : 2, was), this.qLook];
+    this.detailS = S;
+    const sig = `plan|${this._signature(mock, def, 0.4, null)}`;
+    this.detailS = was;
+    let entry = this.textureCache.get(sig);
+    const spot = `${kind},${mock.gx},${mock.gy}`;
+    if (alone && spot !== this.ghostSpot) { this.ghostSpot = spot; this.ghostRest = this._tickAt + GHOST_REST; }
+    if (entry) this.ghostLast.set(kind, sig);
+    else if (this.badSigs.has(sig)) return null;
+    else if (alone && last && this._tickAt < this.ghostRest) entry = last;
+    else {
+      if (alone && this.ghostWant !== sig) this.queue.list.delete(this.ghostWant);
+      if (alone) this.ghostWant = sig;
+      if (this.ghostFor.size > 200) this.ghostFor.clear(); // pedidas que nunca llegaron a dibujarse
+      this.ghostFor.set(sig, kind);
+      this._ask(sig, () => {
+        if (this.textureCache.has(sig)) return null;
+        const now = [this.detailS, this.qLook];
+        [this.detailS, this.qLook] = [S, look];
+        const job = this._pixelJob(mock, def, 0.4);
+        [this.detailS, this.qLook] = now;
+        job.params.asGhost = true;
+        return job;
+      }, RANK.NOW - 1);
+      entry = last;
+      if (!entry) return null;
+    }
+    entry.lastUsed = this.frame;
+    entry.image = entry.texture;
+    return entry;
+  }
+
+  /** Imagen de lo que se va a construir: se dibuja al momento, así que nunca a la densidad más cara. */
+  _ghostEntry(mock, def) {
+    const S = this.detailS;
+    this.detailS = Math.min(4, S);
+    try { return this._entryFor(mock, def, 0.4, null).entry; } finally { this.detailS = S; }
+  }
+
   _drawScreenFx(dayProgress) {
     const g = this.screenFx;
-    g.clear();
     const w = this.app.screen.width;
     const h = this.app.screen.height;
 
     const sky = skyTint(dayProgress);
     const night = (sky && sky.night) || 0;
-    if (sky && !night) g.rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
-    this.nightSky.clear();
-    if (night) this.nightSky.rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
+    const key = sky ? `${w},${h},${!!night},${sky.color},${sky.alpha.toFixed(2)}` : '';
+    if (key !== this.skyKey || g.touched) { // el cielo cambia muy despacio: no se repinta en cada fotograma
+      this.skyKey = key;
+      wipe(g);
+      wipe(this.nightSky);
+      if (sky) (night ? this.nightSky : g).rect(0, 0, w, h).fill({ color: sky.color, alpha: sky.alpha });
+    }
     this.nightSky.visible = this.glowLayer.visible = night > 0;
     this.glowLayer.alpha = night;
     const { x, y } = this.lightWorld.position;
@@ -1790,7 +2283,13 @@ export class PixiRenderer {
     this._tickAt = tickNow;
     this.bakedThisFrame = 0;
     this.bakeDeadline = performance.now() + (this.loading ? LOAD_BAKE_MS : BAKE_MS);
+    if (camera.x !== this.camX || camera.y !== this.camY || camera.zoom !== this.camZ) {
+      [this.camX, this.camY, this.camZ] = [camera.x, camera.y, camera.zoom];
+      this.movedAt = tickNow;
+    }
+    if (!this.loading) this.queue.watch(tickNow - this.lastRender, tickNow, tickNow - this.movedAt > STILL);
     this._watchPerformance(performance.now());
+    if (this.pending.size) this._reapStuckJobs();
     this._updateDetail(camera);
     this._updateView(camera);
 
@@ -1802,12 +2301,16 @@ export class PixiRenderer {
     this.lightWorld.scale.copyFrom(this.world.scale);
 
     const gridChanged = grid !== this.lastGrid;
+    this._takeBaked();
+    this._pump();
+    if (this.desk) this.desk.deliver();
     this.terrain.update(grid, this.qLook);
+    if (this.laying) this._layTerrain();
     // De lejos el terreno se suaviza (con píxeles exactos el césped parpadearía al mover la cámara)
     const smooth = camera.zoom < 1;
     if (smooth !== this.terrainSmooth) {
       this.terrainSmooth = smooth;
-      for (const t of this.terrainTextures) t.source.scaleMode = smooth ? 'linear' : 'nearest';
+      for (const t of this.terrainTextures) filterMode(t.source, smooth ? 'linear' : 'nearest');
     }
     if (gridChanged) {
       for (const obj of this.objects.values()) {
@@ -1817,49 +2320,81 @@ export class PixiRenderer {
         if (obj.dark) obj.dark.destroy();
       }
       this.objects.clear();
+      this.shown.length = 0;
       this.lastGrid = grid;
     }
 
     if (this.waterLayer.visible) {
       const v = this.view;
-      for (const s of this.waterSprites) {
-        if (s.x < v.x0 + 96 || s.x > v.x1 - 128 || s.y < v.y0 + 48 || s.y > v.y1 - 192) { if (s.visible) s.visible = false; continue; }
+      const look = this.frame % RANK_EVERY === 0; // cuáles asoman se mira cada pocos fotogramas
+      if (look) this.waterNear.length = 0;
+      for (const s of look ? this.waterSprites : this.waterNear) {
+        if (s.x < v.x0 + 96 || s.x > v.x1 - 128 || s.y < v.y0 + 48 || s.y > v.y1 - 192) { hide(s); continue; }
         const f = glintFrame(this.animationTick, s.gx, s.gy);
-        s.visible = f >= 0;
-        if (s.visible) s.texture = this.glints[f];
+        if (look) { show(s); this.waterNear.push(s); }
+        s.alpha = f >= 0 ? 1 : 0; // (ocultarlo rehace la lista de dibujo)
+        if (f >= 0) s.texture = this.glints[f];
       }
     }
 
-    if (gridChanged || this.loading || this.frame % SYNC_EVERY === 0) {
-      const full = gridChanged || this.loading || this.left.missing > 0 || this.frame - this.fullSyncAt >= FULL_SYNC;
-      if (full) this.fullSyncAt = this.frame;
-      this._syncObjects(grid, dayProgress, full);
-      this.terrainHD.update(this.view, this.detailS);
+    const whole = gridChanged || this.loading;
+    const resting = this.syncX === this.view.x0 && this.syncY === this.view.y0 && !this.pending.size && !this.queue.size && !this.left.near;
+    if (whole || this.sync || grid.redraw || this.frame - (this.syncAt || 0) >= (resting ? SYNC_REST : SYNC_BUSY)) {
+      if (!this.sync) grid.redraw = false; // (con uno a medias, otro justo después)
+      if (!this.sync) [this.syncAt, this.syncX, this.syncY] = [this.frame, this.view.x0, this.view.y0];
+      const full = whole || this.left.missing > 0 || this.frame - this.fullSyncAt >= FULL_SYNC;
+      if (full && !this.sync) this.fullSyncAt = this.frame;
+      if (this._syncTurn(grid, dayProgress, full, whole)) this.cullDue = true;
+      if (whole) this.cullAt = null;
+      if (!this.cullAt) this._cull();
     }
+    if (whole || this.frame % SYNC_EVERY === 1) this.terrainHD.update(this.view, this.detailS);
     if (this.loading) {
       // nadie ve el mapa: solo se preparan dibujos; de vez en cuando se pinta para que la GPU reciba lo que ya está
       this._drawVehicles(grid, dayProgress);
+      this._warmSignals();
+      if (!this.reserved && this.frame % 10 === 5 && this.store.pages.length) this.reserved = !this.store.reserve();
       if (this.frame % 10 === 0) {
         this._cull();
+        this.store.flush(() => this._regroup());
+        if (!this.warm) this._warmUp();
         this.app.render();
       }
       return;
     }
     this._swayTrees(camera);
-    if (gridChanged || this.frame % (SYNC_EVERY * 2) === 0) this._updateFadeTargets(grid, ghostState);
+    const zone = placementTarget(ghostState);
+    const spot = zone ? `${zone.gx},${zone.gy},${zone.w},${zone.h}` : '';
+    if (gridChanged || spot !== this.fadeSpot || this.frame % (SYNC_EVERY * 2) === 0) { // al moverla, en el mismo fotograma
+      if (spot && spot !== this.fadeSpot) this.movedAt = this._tickAt; // arrastrando una obra, el juego también va antes que los detalles
+      this.fadeSpot = spot;
+      this._updateFadeTargets(grid, ghostState);
+    }
     this._applyFades();
     this.wreckLife.jolt(this.objects.values(), this.frameScale);
     this.wreckLife.update(this.frameScale);
     this._drawDanger();
     this._drawEffects();
     this._drawGhost(grid, ghostState);
-    this.streetLight.begin(this.detailS >= 4 && isNight(dayProgress) && !!this.view, this.objects, grid.vehicles || [], this.view);
+    this.streetLight.begin(this.detailS >= 4 && isNight(dayProgress) && !!this.view, this.shown, grid.vehicles || [], this.view);
     this.heads.length = 0;
     this._drawVehicles(grid, dayProgress);
-    if (gridChanged || this.frame % SYNC_EVERY === 0) this._drawSignals(grid, dayProgress);
-    this.cityLife.update(this.frameScale / 60, this.objects, this.view, this.detailS >= 4, (window.gameInstance && window.gameInstance.dangers.list) || [], this.streetLight, {
-      traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0, heads: this.heads,
-    });
+    if (gridChanged || this.signalsLeft || this.frame % SYNC_EVERY === 2) this._drawSignals(grid, dayProgress);
+    this.cityLife.big = this.detailS >= 8; // figuras al doble
+    // con la calle llena, los vecinos avanzan en los fotogramas en que no le toca al tráfico
+    this.lifeOwed = (this.lifeOwed || 0) + this.frameScale / 60;
+    const rest = this.trafficTurn && !this.lifeRested && this.cityLife.shown > LIFE_TURNS && !gridChanged;
+    this.cityLife.halved = this.cityLife.shown > LIFE_TURNS && (rest || this.lifeRested);
+    this.lifeRested = rest;
+    if (rest) this.heads.push(...this.lifeHeads);
+    else {
+      const from = this.heads.length;
+      this.cityLife.turnMs = this._spare(1.2, this.cityLife.halved ? 5 : 3.5, 11);
+      const owed = this.lifeOwed;
+      this.lifeOwed = 0;
+      this._liveCity(owed, grid, dayProgress);
+      this.lifeHeads = this.heads.slice(from);
+    }
     this._drawCreatures(grid, dayProgress);
     this._updateParticles();
     this.qGrid = grid;
@@ -1871,7 +2406,47 @@ export class PixiRenderer {
       sim, grid, camera, width: this.app.screen.width, height: this.app.screen.height, hour: dayProgress, night: isNight(dayProgress), heads: this.heads,
     }, this.screenFx).gust;
 
-    this._cull();
+    // todo lo que rehace la lista de dibujo, en el mismo fotograma; mejor en uno con poco trabajo
+    const wait = this.frame - (this.tidyAt || 0);
+    const tidy = wait >= RANK_LATE || (wait >= RANK_EVERY && performance.now() - (this.frameFrom || 0) < EASY_MS);
+    if (tidy) this.tidyAt = this.frame;
+    const lights = !tidy && this.frame - (this.lightsAt || 0) >= RANK_EVERY && this.frame > this.tidyAt + 1; // las luces, en otro
+    if (lights) this.lightsAt = this.frame;
+    this._cull(tidy);
+    if (tidy) settleRanks(0);
+    else if (lights) settleRanks(1);
+    this.store.flush(() => this._regroup());
     this.app.render();
+  }
+
+  /** Hace avanzar `dt` segundos a los vecinos de los edificios a la vista. */
+  _liveCity(dt, grid, dayProgress) {
+    this.cityLife.update(dt, this.objects, this.view, this.detailS >= 4, (window.gameInstance && window.gameInstance.dangers.list) || [], this.streetLight, {
+      traffic: window.gameInstance && window.gameInstance.traffic, grid, hour: dayProgress, style: this.qLook.snow > 0.3 ? 1 : 0, heads: this.heads, shown: this.shown,
+    });
+  }
+
+  /**
+   * Estrena durante la carga lo que la GPU prepara la primera vez que lo usa (el filtro de las luces y el dibujo en
+   * mosaico de la lluvia y las nubes): si no, la primera noche o la primera lluvia daban un parón de medio segundo.
+   */
+  _warmUp() {
+    this.warm = true;
+    const box = new Container();
+    const lights = new Container();
+    lights.addChild(new Sprite(Texture.WHITE));
+    lights.filters = [this.glowMix];
+    const shade = new Sprite(Texture.WHITE);
+    shade.blendMode = 'multiply';
+    box.addChild(...this.weather.prepare().map((texture) => new TilingSprite({ texture, width: 16, height: 16 })), shade, new Graphics().rect(0, 0, 8, 8).fill({ color: 0xffffff, alpha: 0.5 }), lights);
+    const target = RenderTexture.create({ width: 32, height: 32 });
+    try {
+      this.app.renderer.render({ container: box, target });
+    } catch (e) {
+      recordError(`preparación: ${(e && e.message) || e}`);
+    }
+    lights.filters = null;
+    box.destroy({ children: true });
+    target.destroy(true);
   }
 }

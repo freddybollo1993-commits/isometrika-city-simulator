@@ -805,6 +805,7 @@ export function renderFarm(o) {
     if (!crop.winter && crop.grow > 0.2) {
       prop(2.7, 4.3, () => {
         const [x, y] = at(2.7, 4.3);
+        if (kit.near) { kit.near.scarecrow(x, y); return; }
         body.rect(x, y - 9, 1, 9, WOOD.dark);
         body.rect(x - 3, y - 7, 7, 1, WOOD.mid);
         body.rect(x - 1, y - 7, 3, 3, hx('#3b82f6'));
@@ -893,12 +894,13 @@ export function renderFarm(o) {
   // Zona del lote
   if (lotDesign === 0) {
     for (const [f, l] of [[4.75, 0.35], [5.35, 1.05]]) {
-      prop(f, l, () => { const [x, y] = at(f, l); for (let i = 0; i < 3; i++) body.rect(x + i * 2 - 2, y - 3 - (i % 2), 1, 3 + (i % 2), hx('#4d7c3a')); });
+      prop(f, l, () => { const [x, y] = at(f, l); if (kit.near) { kit.near.reeds(x, y, 4.5); return; } for (let i = 0; i < 3; i++) body.rect(x + i * 2 - 2, y - 3 - (i % 2), 1, 3 + (i % 2), hx('#4d7c3a')); });
     }
     if (look.snow <= 0.55) {
       prop(5.1, 0.7, () => {
         for (const [f, l] of [[5.0, 0.6], [5.2, 0.85]]) {
           const [x, y] = at(f, l);
+          if (kit.near) { kit.near.duck(x + 0.5, y - 0.6, l > 0.7); continue; }
           body.rect(x, y - 1, 2, 1, hx('#f8fafc'));
           body.set(x + 1, y - 2, hx('#f8fafc'));
           body.set(x + 2, y - 2, hx('#f97316'));

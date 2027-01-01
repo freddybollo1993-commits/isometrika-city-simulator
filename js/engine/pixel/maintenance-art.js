@@ -390,14 +390,16 @@ export function renderMaintenance(o) {
 
   const cone = (f, l) => prop(f, l, () => {
     const [x, y] = at(f, l);
-    const hgt = 5 * S;
+    const tall = S >= 8 ? 3.2 : 5; // de muy cerca se ve su tamaño: a la rodilla de un peatón
+    const hgt = Math.round(tall * S);
+    const k = tall / 5;
     for (let py = 0; py < hgt; py++) {
-      const half = 0.4 * S + (py / hgt) * 1.2 * S;
+      const half = (0.4 * S + (py / hgt) * 1.2 * S) * k;
       const t = py / hgt;
       const col = t > 0.35 && t < 0.6 ? hex('#f8fafc') : t > 0.88 ? ORANGE.dark : ORANGE.mid;
-      for (let px = Math.floor(-half); px <= Math.ceil(half); px++) body.setPhys(x * S + Math.floor(S / 2) + px, (y - 5) * S + py, px > half * 0.3 ? shade(col, 0.85) : col);
+      for (let px = Math.floor(-half); px <= Math.ceil(half); px++) body.setPhys(x * S + Math.floor(S / 2) + px, y * S - hgt + py, px > half * 0.3 ? shade(col, 0.85) : col);
     }
-    if (winter) body.set(x, y - 5, SNOW.light);
+    if (winter) body.set(x, y - tall, SNOW.light);
   });
   const barrier = (f, l) => prop(f, l, () => box(f - 0.03, f + 0.03, l - 0.22, l + 0.22, 0, 3.2, ramp('#ef4444'), {
     left: (u, v, z) => (Math.floor(lOf(u, v) * 12) % 2 ? hex('#f8fafc') : hex('#ef4444')),
@@ -553,7 +555,7 @@ export function renderMaintenance(o) {
       prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
         body.surface([sv(f0, l0, 0), sv(f1, l1, 0), sv(f1, l1, 5), sv(f0, l0, 5)], (u, v, z, x, y) => {
           if (z > 4.6) return STEEL.light;
-          const m = hd ? 4 : 3;
+          const m = S >= 8 ? 10 : hd ? 4 : 3;
           return ((x + y) % m === 0 || (x - y + 300) % m === 0) ? (snowAt(x, y, 0.4) ? SNOW.light : STEEL.mid) : null;
         });
         const [x, y] = at(f1, l1);

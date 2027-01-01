@@ -5,6 +5,7 @@
 
 import { hash01, mix } from './pixel-canvas.js';
 import { toneRamp } from './hi-bit.js';
+import { fineGround, FINE } from './fine-kit.js';
 
 const WHITE = [244, 248, 251, 255];
 const SNOW_SHADOW = [204, 219, 238, 255];
@@ -232,5 +233,6 @@ export function paintGrassChunk(d, look, cx, cy, S) {
       data[o + 3] = 255;
     }
   }
+  if (S >= FINE) fineGround(data, w, h, ox, oy, true); // hierba de verdad, que sigue en las parcelas
   return { w, h, data };
 }

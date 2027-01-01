@@ -15,6 +15,7 @@ import { stampCar } from './car-model.js';
 import { createDiorama } from './diorama-kit.js';
 import { WHITE, STEEL, SNOW } from './lot-kit.js';
 import { createSolidKit } from './solid-kit.js';
+import { createDressing } from './dress-kit.js';
 import { smooth } from './ground-hd.js';
 
 export const TIRE = ramp('#1f2937');
@@ -241,13 +242,16 @@ export function createCivicKit(kit, o, c) {
     for (let k = 3; k < h - 2; k += 3) body.line(x - Math.round((1 - k / h) * 2), y - k, x + Math.round((1 - k / h) * 2), y - k - 2, STEEL.mid);
     body.set(x, y - h - 1, on ? hex('#ef4444') : hex('#b91c1c'));
   };
+  const { near } = kit;
   const flagpole = (f, l, color = '#2563eb') => prop(f, l, () => {
+    if (near) { near.flag(f, l, 16, color); return; }
     const [x, y] = at(f, l);
     body.rect(x, y - 16, 1, 16, STEEL.light);
     const c1 = hex(color);
     for (let i = 0; i < 4; i++) body.rect(x + 1, y - 16 + i, 5 - (i === 3 ? 1 : 0), 1, i % 2 ? WHITE.light : c1);
   });
   const hydrant = (f, l) => prop(f, l, () => {
+    if (near) { near.hydrant(f, l); return; }
     const [x, y] = at(f, l);
     body.rect(x - 1, y - 3, 2, 3, hex('#dc2626'));
     body.set(x - 1, y - 4, hex('#ef4444'));
@@ -351,6 +355,22 @@ export function createCivicKit(kit, o, c) {
   /** Helicóptero posado (vista lateral simplificada, centrado en x, y). */
   const helicopter = (x, y, color = '#f97316') => {
     const c1 = ramp(color);
+    if (near) {
+      near.stroke(x - 2.5, y + 0.2, x + 4.5, y + 0.2, '#4a5568', 3);
+      for (const dx of [-1.5, 2.5]) near.stroke(x + dx, y - 1.4, x + dx - 0.3, y + 0.2, '#4a5568', 2);
+      near.stroke(x - 2, y - 3.1, x - 10, y - 4.9, color, 7);
+      near.stroke(x - 10, y - 4.6, x - 11.2, y - 7.6, color, 6);
+      near.blob(x - 10.6, y - 5.6, 1.5, 1.5, '#cfd6e2', { cut: (a, b) => Math.hypot(a, b) < 0.82 && Math.abs(a * b) > 0.03 });
+      near.blob(x, y - 2.6, 4.1, 2.4, color);
+      near.blob(x + 1.9, y - 2.9, 2, 1.7, '#8fc3e8', { shine: 0.9, cut: (a) => a < -0.35 });
+      near.stroke(x - 2.5, y - 1.9, x + 2.2, y - 1.5, '#f6f7fa', 3);
+      near.blob(x - 0.6, y - 5.1, 1.5, 0.6, '#8893a4');
+      near.stroke(x - 0.6, y - 5.4, x - 0.6, y - 6.3, '#4a5568', 3);
+      near.stroke(x - 9, y - 7.3, x + 7.8, y - 5.3, '#353d4c', 2);
+      near.stroke(x - 7.6, y - 5.2, x + 6.4, y - 7.4, '#353d4c', 2);
+      if (on) near.blob(x - 11.2, y - 7.8, 0.4, 0.4, '#ef4444');
+      return;
+    }
     body.rect(x - 4, y - 4, 7, 3, c1.mid);
     body.rect(x - 3, y - 5, 4, 1, c1.light);
     body.rect(x + 1, y - 4, 2, 2, hex('#a9cdec'));
@@ -596,7 +616,15 @@ export function createCivicKit(kit, o, c) {
     return { ground, body, comp, ox, oy, W, H, S, emitters, wallH };
   };
 
+  /** De muy cerca, una azotea lisa lleva claraboyas, trampillas y respiraderos: `list(roof)` da las piezas (dress-kit.js). */
+  const topping = (list) => {
+    if (!kit.near) return;
+    const { roof: pieces, onRoof } = createDressing({ kit, body, ground, front, S, seed, look, night, lit });
+    onRoof(list(pieces));
+  };
+
   return {
+    topping,
     night, lit, on, hd, fOf, lOf, darkFace, glassAt, roofTop, glowAt,
     facade, roof, block, gdoor, garage, hvac, radioMast, flagpole, hydrant, charger, parking,
     vehicle, patrol, ambulance, fireEngine, helicopter, drone, finish,

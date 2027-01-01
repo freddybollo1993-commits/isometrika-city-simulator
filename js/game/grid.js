@@ -807,6 +807,7 @@ export class Grid {
       }
     }
 
+    this.redraw = true; // que el motor lo dibuje ya, sin esperar a su próximo repaso
     this.accessStale = true; // entradas de coches por repasar (road-access.js)
     // Generar tráfico vehicular si es carretera
     if (buildingId === 'road') this._refreshRoadsAround(gx, gy);
@@ -908,7 +909,7 @@ export class Grid {
     if (rootTile && rootTile.building) {
       rootTile.building.rotation = (rootTile.building.rotation || 0) % 2 ? 0 : 1; // la fachada solo se ve hacia dos lados
       rootTile.building.turned = true; // girado a mano: ya no se orienta solo
-      this.accessStale = true;
+      this.redraw = this.accessStale = true;
       return true;
     }
     return false;
@@ -972,13 +973,14 @@ export class Grid {
       }
     }
     if (wasRoad) this._refreshRoadsAround(rootGx, rootGy);
-    this.accessStale = true;
+    this.redraw = this.accessStale = true;
 
     return true;
   }
 
   /** Daña el edificio de una casilla; `cause` 'fire' deja hollín en su fachada hasta que se repara. */
   damageTile(gx, gy, amount, cause = null) {
+    this.redraw = true;
     const tile = this.getTile(gx, gy);
     if (!tile || !tile.building) return;
 
@@ -1084,7 +1086,7 @@ export class Grid {
         }
       }
     });
-    this.accessStale = true;
+    this.redraw = this.accessStale = true;
     // Conexiones de las carreteras para dibujarlas y para el tráfico
     for (let gy = 0; gy < this.size; gy += CONFIG.MAP.ROAD_WIDTH) {
       for (let gx = 0; gx < this.size; gx += CONFIG.MAP.ROAD_WIDTH) this.updateRoadMask(gx, gy);

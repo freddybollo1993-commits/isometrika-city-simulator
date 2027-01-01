@@ -9,7 +9,7 @@ import { Sprite, Texture } from '../vendor/pixi.min.mjs';
 import { OUTER_HD } from './pixel/outskirts.js';
 import { paintGrassChunk, CHUNK } from './pixel/ground-hd.js';
 
-const MAX_CHUNKS = 64;
+const MAX_CHUNKS = { 2: 64, 4: 64, 8: 20 }; // a S = 8 cada uno ocupa 2 MB
 const PER_SYNC = 2; // trozos nuevos por sincronización (~unos milisegundos cada uno)
 
 export class TerrainHD {
@@ -43,9 +43,11 @@ export class TerrainHD {
   /** @param {{x0:number,x1:number,y0:number,y1:number}} view zona del mundo a la vista */
   update(view, S) {
     if (!this.d || !view) return;
-    for (const c of this.chunks.values()) if (c.sprite) c.sprite.visible = false;
     this.missing = 0;
-    if (S < 2) return;
+    this.turn = (this.turn || 0) + 1;
+    // se enciende y apaga solo lo que cambia: cada cambio rehace la lista de dibujo
+    const settle = () => { for (const c of this.chunks.values()) if (c.sprite && c.sprite.visible !== (c.turn === this.turn)) c.sprite.visible = c.turn === this.turn; };
+    if (S < 2) { settle(); return; }
     const out = this.d.pad ? OUTER_HD : 0;
     const n = this.d.size - 2 * (this.d.pad || 0) + out;
     const wanted = [];
@@ -60,7 +62,6 @@ export class TerrainHD {
       }
     }
     let baked = 0;
-    this.turn = (this.turn || 0) + 1;
     for (const w of wanted) {
       let c = this.chunks.get(w.key);
       if (!c) {
@@ -78,10 +79,10 @@ export class TerrainHD {
       }
       c.turn = this.turn;
       this.chunks.set(w.key, c);
-      if (c.sprite) c.sprite.visible = true;
     }
+    settle();
     for (const [key, c] of this.chunks) {
-      if (this.chunks.size <= MAX_CHUNKS) break;
+      if (this.chunks.size <= MAX_CHUNKS[S]) break;
       if (c.turn === this.turn) continue; // a la vista, aunque no tenga césped (se volvería a pedir sin parar)
       this._drop(c);
       this.chunks.delete(key);

@@ -9,6 +9,8 @@
  */
 
 import { hex, shade } from './pixel/pixel-canvas.js';
+import { enlarge } from './pixel/enlarge.js';
+import { hide, show } from './depth.js';
 
 export const MAX_AMBIENT = 70;
 const MIN_ZOOM = 1.2;
@@ -26,6 +28,17 @@ const ART = {
   sparkle: { frames: [['.......', '...c...', '..cac..', '...c...', '.......'], ['...c...', '...a...', 'ccaaacc', '...a...', '...c...'], ['.......', '...c...', '..cac..', '...c...', '.......']], tints: ['#ffffff'] },
 };
 export const SPECIES = Object.keys(ART);
+
+// De muy cerca (S ≥ 8) la mariposa tiene su propio dibujo, con el doble de píxeles: alas con ocelos, cuerpo y antenas.
+const HALF = ['...a...a...', '..aaa.aaa..', '..acakaca..', '..aabkbaa..', '...abkba...', '...bbkbb...', '...acbca...', '....a.a....', '...........'];
+const FINE = {
+  butterfly: [
+    ['.aa.....aa.', 'aaaak.kaaaa', 'acaaakaaaca', 'aaaabkbaaaa', '.baabkbaab.', '..bbbkbbb..', '..acbkbca..', '..aab.baa..', '...a...a...'],
+    HALF,
+    ['....k.k....', '....aaa....', '....aka....', '....bkb....', '....bkb....', '.....k.....', '....bbb....', '....a.a....', '...........'],
+    HALF,
+  ],
+};
 
 /** Qué puede aparecer con esta estación y hora, con el número al que se tiende. */
 export function ambientMix(look, night) {
@@ -153,38 +166,38 @@ export class AmbientSim {
 }
 
 /** Píxeles RGBA de un fotograma: 'a' el tono, 'b' su sombra, 'c' un halo suave y 'k' oscuro. */
-export function ambientPixels(kind, tint, frame) {
-  const rows = ART[kind].frames[frame];
+export function ambientPixels(kind, tint, frame, big = false) {
+  const fine = big ? FINE[kind] : null;
+  const rows = fine ? fine[frame] : ART[kind].frames[frame];
   const base = hex(ART[kind].tints[tint]);
   const col = { a: base, b: kind === 'firefly' ? [...base.slice(0, 3), 110] : shade(base, 0.78), c: kind === 'firefly' ? [255, 255, 230, 255] : [...base.slice(0, 3), 150], k: [38, 42, 58, 255] };
+  if (fine) col.c = [255, 255, 255, 255];
   const w = rows[0].length;
   const data = new Uint8ClampedArray(w * rows.length * 4);
   rows.forEach((row, y) => [...row].forEach((ch, x) => { if (col[ch]) data.set(col[ch], (y * w + x) * 4); }));
+  if (big && !fine) return { w: w * 2, h: rows.length * 2, data: enlarge(data, w, rows.length) };
   return { w, h: rows.length, data };
 }
 
 /** Dibujo con Pixi: `Sprite` y `Texture` llegan del motor para no cargar Pixi en las pruebas. */
 export class AmbientLife {
-  constructor(layer, { Sprite, Texture }) {
+  constructor(layer, { Sprite, Texture, store }) {
     this.layer = layer;
     this.Sprite = Sprite;
     this.Texture = Texture;
+    this.store = store;
     this.sim = new AmbientSim();
     this.sprites = [];
     this.textures = new Map();
+    this.big = false; // de muy cerca, dibujos con el doble de píxeles
   }
 
   _texture(p) {
-    const key = p.kind + p.tint + '/' + p.frame;
+    const key = p.kind + p.tint + '/' + p.frame + (this.big ? 'x2' : '');
     let t = this.textures.get(key);
     if (!t) {
-      const { w, h, data } = ambientPixels(p.kind, p.tint, p.frame);
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      c.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
-      t = this.Texture.from(c);
-      t.source.scaleMode = 'nearest';
+      const { w, h, data } = ambientPixels(p.kind, p.tint, p.frame, this.big);
+      t = this.store.add(data, w, h);
       this.textures.set(key, t);
     }
     return t;
@@ -201,14 +214,14 @@ export class AmbientLife {
     for (let i = 0; i < this.sprites.length; i++) {
       const s = this.sprites[i];
       const p = list[i];
-      s.visible = !!p;
-      if (!p) continue;
+      if (!p) { hide(s); continue; }
+      show(s);
       const t = this._texture(p);
       if (s.texture !== t) s.texture = t;
-      const k = p.kind === 'pollen' || p.kind === 'speck' ? 0.25 : 0.5; // múltiplos exactos: píxeles nítidos
+      const k = (p.kind === 'pollen' || p.kind === 'speck' ? 0.25 : 0.5) / (this.big ? 2 : 1); // múltiplos exactos: píxeles nítidos
       s.scale.set(k);
       s.alpha = p.alpha;
-      s.position.set(Math.round(p.x * 4) / 4, Math.round(p.y * 4) / 4);
+      s.position.set(Math.round(p.x * 8) / 8, Math.round(p.y * 8) / 8);
     }
   }
 }

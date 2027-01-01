@@ -196,6 +196,7 @@ export function createParkKit(kit, o, c) {
   };
   /** Banco de parque (más pequeño que el de las calles); alongL: el asiento corre a lo largo de l. */
   const bench = (f, l, alongL = true) => prop(f, l, () => {
+    if (kit.near) { kit.near.bench(f, l, alongL, 0.76); return; }
     const seatTop = (u, v, z, x, y) => (snowAt(x, y, 1) ? SNOW.light : WOOD.light);
     const back = hd ? { top: slats(WOOD), left: slats(WOOD, 'z'), right: slats(WOOD, 'z') } : undefined;
     if (alongL) {
@@ -225,10 +226,23 @@ export function createParkKit(kit, o, c) {
     });
   });
   /** Parterre de flores en el suelo, en hileras del color elegido. */
-  const flowerBed = (f0, f1, l0, l1, color, border = true) => fl(f0, f1, l0, l1, (u, v, z, x, y) => {
+  const flowerBed = (f0, f1, l0, l1, color, border = true) => {
+    // que nadie se quede de pie entre las flores
+    const r = Math.min(f1 - f0, l1 - l0) / 2;
+    const n = Math.max(1, Math.round((Math.max(f1 - f0, l1 - l0) - r) / (r * 1.2)));
+    const long = f1 - f0 > l1 - l0;
+    if (kit.blocked) for (let i = 0; i <= n; i++) kit.blocked.push(long ? [f0 + r + ((f1 - f0 - 2 * r) * i) / n, (l0 + l1) / 2, r] : [(f0 + f1) / 2, l0 + r + ((l1 - l0 - 2 * r) * i) / n, r]);
+    paintBed(f0, f1, l0, l1, color, border);
+  };
+  const paintBed = (f0, f1, l0, l1, color, border) => fl(f0, f1, l0, l1, (u, v, z, x, y) => {
     const f = fOf(u, v);
     const l = lOf(u, v);
-    if (border && Math.min(f - f0, f1 - f, l - l0, l1 - l) < 0.035) return hex('#7c5a3a');
+    if (border && Math.min(f - f0, f1 - f, l - l0, l1 - l) < (S >= 8 ? 0.045 : 0.035)) {
+      if (S < 8) return hex('#7c5a3a');
+      const e = Math.min(f - f0, f1 - f, l - l0, l1 - l); // bordillo de piedra con sus juntas
+      const along = Math.min(f - f0, f1 - f) < Math.min(l - l0, l1 - l) ? l : f;
+      return e > 0.037 ? hex('#6f6a60') : ((along * 7) % 1) < 0.05 ? hex('#8a867c') : e < 0.01 ? hex('#e0dccf') : hex('#c7c3b8');
+    }
     if (snowAt(x, y, 1)) return SNOW.light;
     if (S >= 4) return gk.bloom(color, x, y);
     const row = (l * 10) % 1 < 0.55;
@@ -288,7 +302,7 @@ export function createParkKit(kit, o, c) {
       for (const [af, al] of [[-0.9, 0.4], [0.7, -0.85]]) {
         const ff = f + af * rf;
         const ll = l + al * rl;
-        prop(ff, ll, () => { const [x, y] = at(ff, ll); for (let i = 0; i < 3; i++) body.rect(x + i * 2 - 2, y - 3 - (i % 2), 1, 3 + (i % 2), hex('#4d7c3a')); });
+        prop(ff, ll, () => { const [x, y] = at(ff, ll); if (kit.near) { kit.near.reeds(x, y, 4.5); return; } for (let i = 0; i < 3; i++) body.rect(x + i * 2 - 2, y - 3 - (i % 2), 1, 3 + (i % 2), hex('#4d7c3a')); });
       }
     }
     if (!frozen) {
@@ -297,6 +311,7 @@ export function createParkKit(kit, o, c) {
         const ll = l + (hash01(i, 2, seed + 53) - 0.5) * rl;
         prop(ff, ll, () => {
           const [x, y] = at(ff, ll);
+          if (kit.near) { kit.near.duck(x + 0.5, y - 0.6, i % 2 === 1, i % 2 === 0); return; }
           const c1 = i % 2 ? hex('#a16207') : hex('#f8fafc');
           body.rect(x, y - 1, 2, 1, c1);
           body.set(x + 1, y - 2, i % 2 ? hex('#166534') : c1);
@@ -362,9 +377,17 @@ export function createParkKit(kit, o, c) {
     for (const [df, dl] of [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]]) box(f + df - 0.02, f + df + 0.02, l + dl - 0.02, l + dl + 0.02, 0, 9, post);
     box(f - 0.15, f + 0.15, l - 0.15, l + 0.15, 9, 10, ramp('#dc2626'), { top: roofTop(ramp('#dc2626')) });
     const [xa, ya] = at(f + 0.1, l + 0.12, 4.5);
-    const [xb, yb] = at(f + 0.55, l + 0.12, 0.3);
-    body.line(xa, ya, xb, yb, hex('#cbd5e1'));
-    body.line(xa, ya + 1, xb, yb + 1, hex('#94a3b8'));
+    const [xb, yb] = at(f + (S >= 8 ? 0.46 : 0.55), l + 0.12, 0.3);
+    if (S >= 8) { // rampa con fondo y dos barandas
+      const ramp8 = (d) => body.surface([sv(f + 0.1, l + 0.06 + d, 4.5), sv(f + 0.1, l + 0.18 + d, 4.5), sv(f + 0.46, l + 0.18 + d, 0.4), sv(f + 0.46, l + 0.06 + d, 0.4)], (u, v) => {
+        const e = lOf(u, v) - l - 0.06;
+        return e < 0.016 || e > 0.104 ? hex('#7fb4e6') : e < 0.06 ? hex('#eef3f9') : hex('#cbd5e1');
+      });
+      ramp8(0);
+    } else {
+      body.line(xa, ya, xb, yb, hex('#cbd5e1'));
+      body.line(xa, ya + 1, xb, yb + 1, hex('#94a3b8'));
+    }
     const [xc, yc] = at(f - 0.12, l - 0.25, 0);
     for (let k = 0; k < 4; k++) body.rect(xc + k, yc - 2 - k * 2, 2, 1, hex('#facc15'));
   });

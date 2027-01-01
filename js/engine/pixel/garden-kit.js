@@ -46,12 +46,13 @@ export function createGardenKit(kit, o, c, sk) {
       const n = hash01(x, y, seed + 39);
       return bloomOn && n < 0.62 ? tone(color, n < 0.16 ? 3.4 : 2.3, x, y) : tone(leaf, n < 0.8 ? 2 : 1, x, y);
     }
+    if (S >= 8) { x = (x + 0.5) / 2; y = (y + 0.5) / 2; } // la misma mata, con el doble de definición
     const [cw, ch] = [6, 5];
     const row = Math.floor(y / ch);
     const xx = x + (row % 2) * 3;
     const col = Math.floor(xx / cw);
     const n = hash01(col, row, seed + 39);
-    const dx = xx - col * cw - 2.5 - (n - 0.5) * 1.6;
+    const dx = xx - col * cw - (S >= 8 ? 3 : 2.5) - (n - 0.5) * 1.6;
     const dy = y - row * ch - 2 - (hash01(col, row, seed + 40) - 0.5) * 1.4;
     const d = dx * dx + dy * dy * 1.3;
     if (bloomOn && n < 0.9 && d < 5.2) return tone(color, d < 0.7 && n > 0.45 ? 4 : 2.2 - (dx + dy) * 0.42 + (n - 0.5) * 0.7, x, y);

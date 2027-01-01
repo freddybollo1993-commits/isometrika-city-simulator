@@ -210,6 +210,7 @@ export function renderSupermarket(o) {
     for (let f = walkF + 0.15; f < 3.6; f += 0.22) {
       for (let l = 0.2; l < 0.9; l += 0.18) {
         prop(f, l, () => {
+          if (kit.near) { kit.near.pot(f, l, '#b9562f', 1.2); return; }
           const [x, y] = at(f, l);
           body.rect(x - 1, y - 2, 3, 2, ramp('#c2410c').mid);
           const flowers = look.cover > 0.4 && hash01(Math.round(f * 50), Math.round(l * 50), seed + 7) < 0.5;

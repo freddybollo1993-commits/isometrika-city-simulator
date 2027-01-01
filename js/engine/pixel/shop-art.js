@@ -21,6 +21,8 @@ import { drawWildTree } from './trees-hd.js';
 import { parasolTop, foliage, trunk, parkedCar, slats } from './detail-kit.js';
 import { textHit, textWidth } from './lot-kit.js';
 import { createDiorama } from './diorama-kit.js';
+import { createLotKit } from './lot-kit.js';
+import { createDressing } from './dress-kit.js';
 import { addLamp } from './night-glow.js';
 import { toneRamp, toneAt, toneBand } from './hi-bit.js';
 import { drive, inTheWay, noCar, paintDrive } from './parking-plan.js';
@@ -101,6 +103,7 @@ export function renderShop(o) {
   const ground = new PixelCanvas(W, H, ox, oy, S);
   const body = new PixelCanvas(W, H, ox, oy, S);
   const emitters = [];
+  const kit8 = S >= 8 ? createLotKit({ ground, body, front: (o.rotation || 0) % 2 === 0 ? 'u' : 'v', seed: o.seed || 0, look, night, suspended: o.suspended, closed: o.closed }) : null;
 
   // Geometría: el local ocupa el fondo de la parcela; delante queda el frontis y la acera; al lado, el aparcamiento
   const F0 = 0.05;
@@ -281,11 +284,18 @@ export function renderShop(o) {
     const [x, y] = at(f, l);
     const own = Math.floor(hash01(Math.round(l * 100), seed, 45) * 9);
     const diner = (df, who) => { if (dio && busy) dio.person(...at(f + df, l), { sit: true, seed: own + who, ...(who ? { back: true, shirt: '#e8a22c' } : { shirt: '#2f6fd0', mirror: front === 'v' }) }); };
-    box(f - 0.2, f - 0.12, l - 0.05, l + 0.05, 0, 2.5, WOOD);
+    const near = kit8 && kit8.near;
+    if (near) near.sk.contact(f, l, 0.24, 0.26);
+    if (near) near.stool(f - 0.16, l, 0, '#a9743f', -1);
+    else box(f - 0.2, f - 0.12, l - 0.05, l + 0.05, 0, 2.5, WOOD);
     diner(-0.16, 0);
-    box(f - 0.025, f + 0.025, l - 0.025, l + 0.025, 0, 3, WOOD);
-    box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 3, 4, WOOD);
-    box(f + 0.12, f + 0.2, l - 0.05, l + 0.05, 0, 2.5, WOOD);
+    if (near) near.roundTable(f, l);
+    else {
+      box(f - 0.025, f + 0.025, l - 0.025, l + 0.025, 0, 3, WOOD);
+      box(f - 0.08, f + 0.08, l - 0.08, l + 0.08, 3, 4, WOOD);
+    }
+    if (near) near.stool(f + 0.16, l, 0, '#a9743f', 1);
+    else box(f + 0.12, f + 0.2, l - 0.05, l + 0.05, 0, 2.5, WOOD);
     diner(0.16, 1);
     body.rect(x, y - 10, 1, 7, WHITE.dark);
     if (hd) parasolTop(body, (df, dl, z) => sv(f + df, l + dl, z), front, 11.5, 0.23, ramp(color), WHITE);
@@ -625,7 +635,13 @@ export function renderShop(o) {
   box(F0, F1, L0, L0 + 0.05, wallH, wallH + 2, rim, rimFn(rim));
 
   // Azotea: aparato de aire, chimenea de la panadería y terraza (nivel 2)
-  if (tier2) box(F0 + 0.12, F0 + 0.34, L0 + 0.12, L0 + 0.4, wallH, wallH + 4, STEEL);
+  const top8 = kit8 ? createDressing({ kit: kit8, body, ground, front, S, seed, look, night, lit }) : null; // de muy cerca, la azotea tiene sus máquinas
+  if (tier2 && top8) top8.onRoof([top8.roof.chiller(F0 + 0.24, L0 + 0.28, wallH, 1), top8.roof.vent(F0 + 0.18, (L0 + L1) / 2 - 0.1, wallH, 3), top8.roof.hatch(F0 + 0.26, (L0 + L1) / 2 + 0.14, wallH)]);
+  else if (tier2) box(F0 + 0.12, F0 + 0.34, L0 + 0.12, L0 + 0.4, wallH, wallH + 4, STEEL);
+  if (top8 && !tier2) {
+    const { roof, onRoof } = top8;
+    onRoof([roof.chiller(F0 + 0.34, L0 + 0.36, wallH, 1), roof.skylight(F0 + 0.62, (L0 + L1) / 2 + 0.05, wallH, 0.12, 0.2), kind !== 1 && roof.vent(F0 + 0.25, L1 - 0.28, wallH, 3), roof.hatch(F1 - 0.25, L0 + 0.3, wallH)]);
+  }
   if (kind === 1) {
     const cf = F0 + 0.3;
     const cl = L1 - 0.3;
@@ -639,8 +655,13 @@ export function renderShop(o) {
     const deck = ramp('#d6b98c');
     const d = [[F0 + 0.45, L0 + 0.3], [F1 - 0.12, L0 + 0.3], [F1 - 0.12, L1 - 0.12], [F0 + 0.45, L1 - 0.12]];
     body.surface(d.map(([f, l]) => sv(f, l, wallH + 0.2)), (u, v, z, x, y) => (snowAt(x, y, 1.1, 7) ? SNOW.light : y % 3 === 0 ? deck.dark : deck.mid));
-    box(F0 + 0.5, F0 + 0.62, L0 + 0.35, L0 + 0.75, wallH + 0.2, wallH + 2.5, WOOD, { top: () => ramp('#4ba35d').mid });
-    box(F1 - 0.3, F1 - 0.2, L1 - 0.4, L1 - 0.3, wallH + 0.2, wallH + 2.5, WHITE);
+    if (top8) {
+      const z = wallH + 0.2;
+      top8.onRoof([top8.roof.planter(F0 + 0.55, L0 + 0.55, wallH, 0.06, 0.2), [F1 + L1, () => { const m = (F0 + 0.45 + F1 - 0.12) / 2; const n = L1 - 0.42; kit8.near.stool(m - 0.13, n, z, '#a9743f', -1); kit8.near.roundTable(m, n, z); kit8.near.stool(m + 0.13, n, z, '#a9743f', 1); }]]);
+    } else {
+      box(F0 + 0.5, F0 + 0.62, L0 + 0.35, L0 + 0.75, wallH + 0.2, wallH + 2.5, WOOD, { top: () => ramp('#4ba35d').mid });
+      box(F1 - 0.3, F1 - 0.2, L1 - 0.4, L1 - 0.3, wallH + 0.2, wallH + 2.5, WHITE);
+    }
   }
 
   box(F1 - 0.05, F1, L0, L1, wallH, wallH + 2, rim, rimFn(rim));
@@ -672,7 +693,8 @@ export function renderShop(o) {
       if (hd) {
         const L = (front === 'u' ? v : u) * 16;
         const s = Math.abs((((L % 2.2) + 2.2) % 2.2) / 2.2 - 0.5) * 2;
-        if (z < awnZ - 5.5 + (1 - s) * 1.1) return null;
+        const cut = body.S >= 8 ? (1 - Math.sqrt(Math.max(0, 1 - s ** 2))) * 1.3 : (1 - s) * 1.1; // de cerca, ondas redondas
+        if (z < awnZ - 5.5 + cut) return null;
       }
       if (rich) return toneRamp(awnStripe(u, v) ? accent.mid : WHITE.mid)[z > awnZ - 3.8 ? 3 : z < awnZ - 5 ? 0 : 1];
       return awnStripe(u, v) ? accent.mid : WHITE.mid;

@@ -30,11 +30,12 @@ import { setupInitialTown } from './game/initial-town.js';
 import { registerServiceWorker } from './game/install.js';
 
 // Densidad de píxeles máxima del lienzo (ver viewportSize)
-const DPR_BY_DETAIL = { 1: 1.5, 2: 2, 4: 3 }; // con más detalle gráfico se dibuja a más resolución real (píxel de arte nítido)
+const DPR_BY_DETAIL = { 1: 1.5, 2: 2, 4: 3, 8: 3 }; // con más detalle gráfico se dibuja a más resolución real (píxel de arte nítido)
 
 window.addEventListener('error', (e) => recordError(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
 window.addEventListener('unhandledrejection', (e) => recordError(`promesa: ${(e.reason && (e.reason.message || e.reason)) || e.reason}`));
 // Pulsación larga sobre el fantasma para pasar a construcción por área
+const DAY_MS = 5; // ms por fotograma para calcular el día nuevo
 const AREA_PRESS_MS = 450;
 const AREA_PRESS_SLOP_PX = 10;
 
@@ -150,6 +151,9 @@ export class Game {
 
     // El tiempo no corre en el menú de inicio: empieza al entrar en la partida (ui.hideTitleScreen)
 
+    // Lo que toque el jugador se encuentra siempre el día ya cerrado
+    for (const type of ['pointerdown', 'click', 'keydown', 'input', 'change']) window.addEventListener(type, () => this.finishDay(), true);
+
     // Iniciar bucle de renderizado a 60 FPS
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
@@ -181,9 +185,11 @@ export class Game {
       const step = () => {
         this.lastTickTime = performance.now();
         this._lastDayProgress = 0;
-        this.simulation.tick(this.camera);
-        this.activity.day(this.simulation, interval / 1000);
-        this.ui.updateHUD(this.simulation, this.research);
+        this.finishDay(); // por si quedara a medias el anterior
+        this._daySecs = interval / 1000;
+        this._dayOpen = true;
+        this.simulation.beginDay();
+        if (document.hidden) this.finishDay(); // sin fotogramas que lo repartan
       };
       this.simStartTimer = setTimeout(() => {
         this.simStartTimer = null;
@@ -191,6 +197,24 @@ export class Game {
         this.simTimer = setInterval(step, interval);
       }, Math.max(0, (1 - progress) * interval));
     }
+  }
+
+  /** Cierra de una vez el día que se esté calculando por tramos. */
+  finishDay() {
+    if (this._dayOpen) this._runDay(Infinity);
+  }
+
+  /** Un tramo del día nuevo; al completarlo, se anota y se actualiza el marcador. */
+  _runDay(ms) {
+    try {
+      if (!this.simulation.stepDay(ms)) return;
+    } catch (err) { // un fallo del cálculo no debe parar el bucle de dibujo
+      recordError(`día: ${(err && err.message) || err}`);
+      console.error('Error al calcular el día:', err);
+    }
+    this._dayOpen = false;
+    this.activity.day(this.simulation, this._daySecs);
+    this.ui.updateHUD(this.simulation, this.research);
   }
 
   /**
@@ -294,7 +318,7 @@ export class Game {
     return {
       w: window.innerWidth,
       h: window.innerHeight,
-      dpr: Math.min(window.devicePixelRatio || 1, DPR_BY_DETAIL[Preferences.get('detail')] || DPR_BY_DETAIL[4]),
+      dpr: Math.min(window.devicePixelRatio || 1, DPR_BY_DETAIL[Preferences.get('detail')] || DPR_BY_DETAIL[8]),
     };
   }
 
@@ -978,6 +1002,7 @@ export class Game {
     this.storage.economy = this.simulation.economy;
 
     this.activity.newCity();
+    this._dayOpen = false; // el que estuviera a medias era de la ciudad anterior
     this.simulation.setStartingDifficulty(difficulty);
     this.grid.newWorldSeed();
     this.setupInitialTown();
@@ -1022,9 +1047,11 @@ export class Game {
     const step = dt ? dt * 60 : 1;
     this.camera.update(step);
     this.renderer.frameScale = step;
+    this.renderer.frameFrom = now; // lo que puede esperar se reparte según lo que lleve gastado este fotograma
     const dayProgress = this.getDayProgress();
     followSun(this.simulation.day); // en verano oscurece más tarde y en invierno antes
-    const news = this.simulation.advance(dayProgress); // equipos que llegan a su hora
+    if (this._dayOpen) this._runDay(DAY_MS);
+    const news = this.simulation.dayRun ? [] : this.simulation.advance(dayProgress); // equipos que llegan a su hora
     if (news.length && this.ui) {
       this.simulation.recalculateCapacities();
       this.ui.updateHUD(this.simulation, this.research);
@@ -1034,14 +1061,15 @@ export class Game {
     // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
     const beasts = this.renderer.creatures || this.renderer.beasts; // según el motor
     this.traffic.dangers = this.dangers.update(dt, { grid: this.grid, sim: this.simulation, actors: beasts ? beasts.actors.values() : [] });
-    this.traffic.update(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street));
+    this.traffic.frame(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street));
+    this.renderer.trafficTurn = this.traffic.computed; // en estos fotogramas los vecinos descansan
     this.grid.vehicles = this.traffic.vehicles;
     this.grid.junctions = this.traffic.junctions;
     this.audio.update(this, dayProgress);
 
     if (this.ui) {
       this.ui.updateDayProgress(dayProgress);
-      if (!this._diagTick || performance.now() - this._diagTick > 400) {
+      if (!this.simulation.dayRun && (!this._diagTick || performance.now() - this._diagTick > 400)) {
         this._diagTick = performance.now();
         this.ui.updateAdvisor(this.simulation.getCityDiagnostics());
       }

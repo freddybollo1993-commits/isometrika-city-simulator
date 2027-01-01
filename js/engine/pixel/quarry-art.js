@@ -449,7 +449,7 @@ export function renderQuarry(o) {
   const fence = (fa, la, fb, lb) => prop((fa + fb) / 2, (la + lb) / 2, () => {
     body.surface([sv(fa, la, 0), sv(fb, lb, 0), sv(fb, lb, 5), sv(fa, la, 5)], (u, v, z, x, y) => {
       if (z > 4.6) return STEEL.light;
-      const m = hd ? 4 : 3;
+      const m = S >= 8 ? 10 : hd ? 4 : 3;
       return ((x + y) % m === 0 || (x - y + 300) % m === 0) ? (snowAt(x, y, 0.4) ? SNOW.light : STEEL.mid) : null;
     });
     const n = Math.max(1, Math.round(Math.hypot(fb - fa, lb - la) / 0.5));

@@ -51,7 +51,7 @@ function fence(c, fa, la, fb, lb, z = 0) {
     kit.prop((f0 + f1) / 2, (l0 + l1) / 2, () => {
       body.surface([kit.sv(f0, l0, z), kit.sv(f1, l1, z), kit.sv(f1, l1, z + 5), kit.sv(f0, l0, z + 5)], (u, v, zz, x, y) => {
         if (zz > z + 4.6) return STEEL.light;
-        const m = ck.hd ? 4 : 3;
+        const m = body.S >= 8 ? 10 : ck.hd ? 4 : 3;
         return ((x + y) % m === 0 || (x - y + 300) % m === 0) ? (kit.snowAt(x, y, 0.4) ? SNOW.light : STEEL.mid) : null;
       });
       for (const [f, l] of i === 0 ? [[f0, l0], [f1, l1]] : [[f1, l1]]) {

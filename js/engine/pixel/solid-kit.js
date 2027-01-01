@@ -65,9 +65,10 @@ export function createSolidKit(kit, o, c) {
    *   ang: 0 a la derecha, π/2 hacia el espectador · v: luz 0–4 · t: posición horizontal −1…1
    *   cap: tapa superior (rad 0–1) · inner: pared interior vista por la boca abierta.
    */
-  const revolve = (f, l, z0, profile, paint, opts = {}) => {
+  const revolve = (...a) => body.finished(() => turned(...a));
+  const turned = (f, l, z0, profile, paint, opts = {}) => {
     // edificio dañado: tanques y cúpulas apuntan dónde están, para caer con lo que los sostiene
-    if (stage.survey && stage.key !== f + l) return atDepth(f + l, () => revolve(f, l, z0, profile, paint, opts));
+    if (stage.survey && stage.key !== f + l) return atDepth(f + l, () => turned(f, l, z0, profile, paint, opts));
     const [cx, cy] = P(f, l, z0);
     const top = profile[profile.length - 1][0];
     const rAt = (z) => {

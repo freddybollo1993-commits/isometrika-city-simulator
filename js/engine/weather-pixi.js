@@ -3,11 +3,14 @@
 import { Container, Sprite, Texture, Graphics, TilingSprite } from '../vendor/pixi.min.mjs';
 import { WeatherView, weatherArt, zoneShape, eyeRing, BOW_TOP, SMOOTH } from './weather-view.js';
 
+const NEW_ART = 1; // imágenes que se estrenan por fotograma
+
 export class WeatherLayers {
   /** @param {{world, objectLayer, lotLayer, particleLayer, fxLayer, nightSky, lightWorld, screenFx, stage}} r motor */
   constructor(r, stage) {
     this.view = new WeatherView();
     this.objectLayer = r.objectLayer;
+    this.store = r.store; // láminas de imágenes (atlas.js)
     this.tex = new Map();
     this.ground = new Container();
     this.air = new Container();
@@ -33,14 +36,21 @@ export class WeatherLayers {
     let t = this.tex.get(key);
     if (!t) {
       const r = weatherArt(key);
-      const texture = Texture.from(r.toCanvas());
       const name = key.split('|')[0];
-      texture.source.scaleMode = SMOOTH.has(name) ? 'linear' : 'nearest';
-      if (/Sheet|cloud/.test(name)) texture.source.addressMode = 'repeat';
+      const [smooth, repeat] = [SMOOTH.has(name), /Sheet|cloudShade/.test(name)];
+      // charcos, paraguas, nieve…: en la lámina de los edificios, entre los que se dibujan
+      const texture = smooth || repeat || !this.store.on ? this.store.tile(r.data, r.w, r.h, { smooth, repeat }) : this.store.add(r.data, r.w, r.h);
       t = { texture, ox: r.ox, oy: r.oy, S: r.S, w: r.w, h: r.h };
       this.tex.set(key, t);
     }
     return t;
+  }
+
+  /** Lo que estrena el tiempo de cada día, preparado durante la carga. */
+  prepare() {
+    for (let v = 0; v < 4; v++) for (let wave = 0; wave < 3; wave++) this._texture(`puddle|${v}|${wave}`);
+    for (let f = 0; f < 3; f++) this._texture(`splash|${f}`);
+    return ['cloudShade', 'rainSheet|far', 'rainSheet|near', 'rainSheet|storm', 'snowSheet|far', 'snowSheet|near', 'leafSheet', 'vignette|0', 'fogBank|0', 'fogBank|1', 'fogBank|2'].map((k) => this._texture(k).texture);
   }
 
   _tiled(key, parent) {
@@ -88,7 +98,9 @@ export class WeatherLayers {
     for (const s of this.sheets.values()) if (!s.used) s.visible = false;
 
     const n = { ground: 0, object: 0, air: 0, light: 0 };
+    let fresh = 0;
     for (const q of o.sprites) {
+      if (!this.tex.has(q.key) && fresh++ >= NEW_ART) continue; // le toca en el siguiente fotograma
       const t = this._texture(q.key);
       if (q.warm) continue;
       const pool = this.pools[q.layer];
@@ -108,8 +120,13 @@ export class WeatherLayers {
     }
     for (const [name, pool] of Object.entries(this.pools)) for (let i = n[name]; i < pool.length; i++) pool[i].visible = false;
 
-    this.sky.clear();
-    if (o.tint > 0.01) this.sky.rect(0, 0, width, height).fill({ color: o.tintColor, alpha: o.tint });
+    const tint = o.tint > 0.01 ? `${width},${height},${o.tintColor},${o.tint.toFixed(2)}` : '';
+    if (tint !== this.skyKey) { // solo al cambiar: borrar y repintar rehace la lista de dibujo
+      this.skyKey = tint;
+      this.sky.clear();
+      if (tint) this.sky.rect(0, 0, width, height).fill({ color: o.tintColor, alpha: o.tint });
+    }
+    screenFx.touched = o.veil > 0.01 || o.flash > 0.01;
     if (o.veil > 0.01) screenFx.rect(0, 0, width, height).fill({ color: o.veilColor, alpha: o.veil });
     if (o.flash > 0.01) screenFx.rect(0, 0, width, height).fill({ color: 0xe6f0ff, alpha: o.flash });
 

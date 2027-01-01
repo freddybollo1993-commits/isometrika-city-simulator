@@ -9,15 +9,18 @@ import { toneRamp } from './hi-bit.js';
 import { addLamp } from './night-glow.js';
 import { INK, stencil, drawFigure } from './people-art.js';
 import { stage, castActor } from './life-kit.js';
+import { enlarge, cellsToPixels } from './enlarge.js';
 
 export { stencil };
 
 export function createDiorama(ground, body) {
   const S = body.S;
+  const M = S >= 8 ? S / 4 : 1; // las plantillas están medidas para S = 4
   /** Estampa la plantilla con su centro inferior en el punto lógico (x, y). */
-  const stamp = (src, x, y, mirror = false, k = 1) => {
+  const stamp = (src, x, y, mirror = false, k = 0) => {
     let g = src;
-    if (k !== 1) {
+    if (S >= 8) { stampBig(src, x, y, mirror, k); return; }
+    if (k && k !== 1) {
       g = stencil(Math.round(src.w * k), Math.round(src.h * k));
       for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) g.cells[j * g.w + i] = src.cells[Math.floor(j / k) * src.w + Math.floor(i / k)];
     }
@@ -37,12 +40,31 @@ export function createDiorama(ground, body) {
     }
   };
 
+  /** De muy cerca: la plantilla al doble. Con `k` (árboles y paisaje), a esa escala; sin él, a la que toca. */
+  const stampBig = (src, x, y, mirror, k) => {
+    if (!src.plain) src.ink();
+    const big = enlarge(cellsToPixels(src), src.w, src.h);
+    const [bw, bh] = [src.w * 2, src.h * 2];
+    const r = (k || M) / 2;
+    const [w, h] = [Math.round(bw * r), Math.round(bh * r)];
+    const x0 = Math.round(x * S) - (w >> 1);
+    const y0 = Math.round(y * S) - h + 2 * M;
+    const draw = () => {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const n = (Math.min(bh - 1, Math.floor(j / r)) * bw + Math.min(bw - 1, Math.floor(i / r))) * 4;
+        if (big[n + 3]) body.setPhys(x0 + (mirror ? w - 1 - i : i), y0 + j, [big[n], big[n + 1], big[n + 2], big[n + 3]]);
+      }
+    };
+    if (k) draw(); else body.finished(draw);
+  };
+
   /** Oscurece el suelo en un óvalo (relación 2:1) bajo un objeto. */
-  const shadow = (x, y, rx, k = 0.3) => {
+  const shadow = (x, y, r, k = 0.3) => {
+    const rx = r * M;
     const ry = rx / 2;
     for (let j = -ry; j <= ry; j++) for (let i = -rx; i <= rx; i++) {
       if ((i / rx) ** 2 + (j / ry) ** 2 > 1) continue;
-      const px = x * S + i;
+      const px = Math.round(x * S) + i;
       const py = Math.round(y * S + j);
       if (ground.isOpaquePhys(px, py)) ground.setPhys(px, py, mix(ground.getPhys(px, py), INK, k));
     }

@@ -14,6 +14,7 @@ export function createDressing(c) {
   const { kit, body, front, S, seed, look, night, lit } = c;
   const { box, frontBox, at, snowAt, prop } = kit;
   const fine = S >= 4;
+  const hd = kit.near;
   const fOf = (u, v) => (front === 'u' ? u : v);
   const lOf = (u, v) => (front === 'u' ? v : u);
   const frac = (x) => ((x % 1) + 1) % 1;
@@ -102,8 +103,21 @@ export function createDressing(c) {
       body.surface([s(f + hf, l - hl, z + 1.2), s(f + hf, l + hl, z + 1.2), s(f, l + hl, z + 4), s(f, l - hl, z + 4)], pane(1));
       body.surface([s(f - hf, l + hl, z + 1.2), s(f + hf, l + hl, z + 1.2), s(f, l + hl, z + 4)], () => STEEL.mid);
     }],
+    /** Trampilla de acceso con su asa. */
+    hatch: (f, l, z, col = '#9aa5b4') => [f + l, () => {
+      const g = ramp(col);
+      box(f - 0.08, f + 0.08, l - 0.1, l + 0.1, z, z + 1.1, STEEL);
+      box(f - 0.07, f + 0.07, l - 0.09, l + 0.09, z + 1.1, z + 1.5, g, { top: lid(f - 0.07, f + 0.07, l - 0.09, l + 0.09, g, (u, v) => (Math.abs(fOf(u, v) - f - 0.035) < 0.01 && Math.abs(lOf(u, v) - l) < 0.035 ? STEEL.dark : null)) });
+    }],
+    /** Baliza roja baja. */
+    beacon: (f, l, z) => [f + l, () => {
+      box(f - 0.02, f + 0.02, l - 0.02, l + 0.02, z, z + 0.7, STEEL);
+      const [x, y] = at(f, l, z + 0.7);
+      if (hd) hd.blob(body, x, y - 0.5, 0.55, 0.6, night && lit ? '#ff8a80' : '#e5403a', { shine: 0.3 });
+    }],
     /** Tubo de ventilación con caperuza. */
     vent: (f, l, z, h = 4) => [f + l, () => {
+      if (hd) { hd.vent(f, l, z, h); return; }
       const [x, y] = at(f, l, z);
       body.rect(x - 1, y - h, 2, h, STEEL.mid);
       body.rect(x, y - h, 1, h, STEEL.dark);
@@ -111,6 +125,7 @@ export function createDressing(c) {
     }],
     /** Antena parabólica. */
     dish: (f, l, z, r = 3) => [f + l, () => {
+      if (hd) { hd.dish(f, l, z, r); return; }
       const [x, y] = at(f, l, z);
       body.rect(x, y - 4, 1, 4, STEEL.dark);
       body.disk(x, y - 4 - r, r, ramp('#eef2f7'));
@@ -126,6 +141,7 @@ export function createDressing(c) {
         const t = (i + 0.5) / n;
         const [x, y] = at(f - hf + 2 * hf * (hl > hf ? 0.5 : t), l - hl + 2 * hl * (hl > hf ? t : 0.5), z + 2.4);
         if (hash01(i, Math.round(l * 50), seed + 91) > look.cover + 0.35) continue;
+        if (hd) { hd.bush(x, y - 0.6, i % 3 === 1 ? 2.1 : 1.6, rp.mid, i * 7 + Math.round(l * 50), look.cover > 0.5); continue; }
         body.disk(x, y - 1, i % 3 === 1 ? 2 : 1, rp);
         if (look.snow > 0.3) body.set(x, y - 3, SNOW.light);
         else if (look.cover > 0.5) body.set(x + (i % 2), y - 2, hex(['#f472b6', '#facc15', '#ffffff', '#ef4444'][Math.floor(hash01(i, 5, seed + 92) * 4)]));
@@ -174,6 +190,7 @@ export function createDressing(c) {
     drums: (f, l, n = 4, color = '#2f6fd0') => prop(f, l, () => {
       for (let i = 0; i < n; i++) {
         const [x, y] = at(f + (Math.floor(i / 2) - 0.5) * 0.13, l + ((i % 2) - 0.5) * 0.13);
+        if (hd) { hd.drum(f + (Math.floor(i / 2) - 0.5) * 0.14, l + ((i % 2) - 0.5) * 0.14, i % 3 === 2 ? '#d9762c' : color); continue; }
         const rp = ramp(i % 3 === 2 ? '#d9762c' : color);
         for (let k = 0; k < 5; k++) body.rect(x - 1.5, y - 1 - k, 3, 1, k === 2 ? rp.dark : rp.mid);
         for (let k = 0; k < 5; k++) { body.rect(x - 1.5, y - 1 - k, 0.75, 1, rp.light); body.rect(x + 0.75, y - 1 - k, 0.75, 1, rp.dark); }

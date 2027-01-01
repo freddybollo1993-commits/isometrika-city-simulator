@@ -1,2 +1,2 @@
 // Generado por scripts/stamp-version.js antes de cada despliegue (no editar a mano)
-export const APP_BUILD = '20261231-1938';
+export const APP_BUILD = '20270101-0312';

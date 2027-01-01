@@ -249,6 +249,7 @@ export function renderTech(o) {
   });
   for (let i = 0; i < 2; i++) {
     const [x, y] = at((annex[0] + annex[1]) / 2, annex[2] + (i + 1) * (annex[3] - annex[2]) / 3, 8);
+    if (kit.near) { kit.near.vent((annex[0] + annex[1]) / 2, annex[2] + (i + 1) * (annex[3] - annex[2]) / 3, 8, 3); continue; }
     body.disk(x, y - 1, 2, STEEL);
     body.set(x, y - 1, STEEL.dark);
   }
@@ -285,12 +286,18 @@ export function renderTech(o) {
   });
   // Azotea del voladizo: parabólica, antenas y cúpula de observatorio (nivel 3)
   const [dx, dy] = at(B[0] + 0.35, B[2] + 0.35, zB);
-  body.rect(dx, dy - 3, 1, 3, STEEL.dark);
-  body.disk(dx, dy - 5, 3, ramp('#f1f5f9'));
-  body.set(dx + 1, dy - 5, STEEL.dark);
+  if (kit.near) kit.near.dish(B[0] + 0.35, B[2] + 0.35, zB, 3.2);
+  else {
+    body.rect(dx, dy - 3, 1, 3, STEEL.dark);
+    body.disk(dx, dy - 5, 3, ramp('#f1f5f9'));
+    body.set(dx + 1, dy - 5, STEEL.dark);
+  }
   const [ax, ay] = at(B[0] + 0.3, B[3] - 0.2, zB);
-  body.rect(ax, ay - 9, 1, 9, STEEL.dark);
-  body.set(ax, ay - 10, ledOn ? hex('#ef4444') : hex('#b91c1c'));
+  if (kit.near) kit.near.mast(ax, ay, 9.5, ledOn);
+  else {
+    body.rect(ax, ay - 9, 1, 9, STEEL.dark);
+    body.set(ax, ay - 10, ledOn ? hex('#ef4444') : hex('#b91c1c'));
+  }
   if (tier3) {
     const [cx, cy] = at((B[0] + B[1]) / 2 + 0.2, (B[2] + B[3]) / 2, zB);
     body.disk(cx, cy - 3, 5, ramp('#e5e7eb'));

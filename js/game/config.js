@@ -11,10 +11,10 @@ export const CONFIG = {
     TILE_HEIGHT: 16,
     GRID_SIZE: 88, // tamaño máximo con las dos expansiones; al fundar solo se usa el centro
     MIN_ZOOM: 0.4, // límites del gesto continuo; al soltar se acomoda a ZOOM_STEPS
-    MAX_ZOOM: 4,
+    MAX_ZOOM: 8,
     OVERVIEW_ZOOM: 0.5, // vista de conjunto
-    // Escalones nítidos, en píxeles del dispositivo por píxel lógico: con 4 u 8 se ve el arte Ultra entero
-    DEVICE_ZOOM_STEPS: [1, 2, 4, 8],
+    // Escalones nítidos, en píxeles del dispositivo por píxel lógico: con 8 o 16 se ve el arte Máximo entero
+    DEVICE_ZOOM_STEPS: [1, 2, 4, 8, 16],
     ZOOM_SNAP_MS: 180, // duración del acomodo
     ZOOM_SNAP_DELAY_MS: 160, // pausa de la rueda antes de acomodar
     DEFAULT_ZOOM: 1.0,
