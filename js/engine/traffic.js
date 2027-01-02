@@ -16,6 +16,7 @@ import { Parking } from './parking.js';
 import { clock, hasSignals, lightOf, redLeft } from './signals.js';
 import { VEHICLES, WALKERS, WALK_FRAMES, pick, dirOf } from './pixel/vehicle-art.js';
 import { dangerAt, besideShaky } from './dangers.js';
+import { ACTS } from './pixel/people-art.js';
 
 const DIRS = [
   { bit: 1, dx: 0, dy: -1 },
@@ -36,6 +37,7 @@ const KERB = 0.6; // del centro del tramo al bordillo, en casillas
 const HURRY = 1.35; // en la cebra se camina más deprisa
 const FLEE = 2.3; // veces más deprisa que se corre al huir
 const AFRAID = 2.5; // segundos que se sigue corriendo cuando el peligro ya queda lejos
+const GAZE = ['lookup', 'point', 'photo', 'lookup', 'phone', 'watch']; // gestos de quien se para a mirar
 const FED_UP = 7; // segundos parado tras los que deja de esperar: nadie se queda atascado para siempre
 
 /** Sentido de salida de un tramo: seguir o girar; dar la vuelta solo si no hay otra salida. */
@@ -105,6 +107,7 @@ export class Traffic {
   constructor() {
     this.agents = [];
     this.dangers = []; // lo que asusta ahora mismo (dangers.js)
+    this.sights = []; // y lo que hace pararse a mirar
     this._roads = [];
     this._wet = new Set(); // tramos inundados
     this._scanAt = 0;
@@ -259,6 +262,20 @@ export class Traffic {
     if (from && (from.x - a.px) * a.dx + (from.y - a.py) * a.dy > 0.05 && this._turnBack(grid, a)) a.turned = d ? 1.2 : 5;
   }
 
+  /** ¿Se queda mirando algo? Cada cual con su gesto; uno de cada cuatro pasa de largo. */
+  _gaze(a, dt) {
+    const on = !a.run && !a.crossing && a.seed % 4 !== 3 && this.sights.some((s) => Math.hypot(s.x - a.px, s.y - a.py) < s.r);
+    if (!on) {
+      if (a.gaze) { a.gaze = null; a.frame = 0; }
+      return false;
+    }
+    if (!a.gaze) { a.gaze = a.look && a.look.carry ? 'lookup' : GAZE[a.seed % GAZE.length]; a.gazing = a.seed % 8; }
+    if (a.type === 'dog') { a.frame = 0; return true; } // espera quieto
+    a.gazing += dt * ACTS[a.gaze].fps;
+    a.frame = Math.floor(a.gazing) % ACTS[a.gaze].n;
+    return true;
+  }
+
   /** En un cruce: la salida que más aleja del peligro. */
   _away(mask, a, d) {
     const back = DIRS.filter((o) => (mask & o.bit) && !(o.dx === -a.dx && o.dy === -a.dy));
@@ -344,6 +361,7 @@ export class Traffic {
       a.insideFor = 0;
       if (a.nextStop > 0) a.nextStop -= dt;
       if (a.kind === 'walker' && (this.dangers.length || a.scared > 0 || a.shout > 0)) this._fear(a, dt, grid);
+      if (a.kind === 'walker' && (this.sights.length || a.gaze) && a.px !== undefined && this._gaze(a, dt)) continue;
       const turningNow = (a.t > 1 - TURN_R && (a.ndx !== a.dx || a.ndy !== a.dy))
         || (a.t < TURN_R && (a.pdx !== a.dx || a.pdy !== a.dy));
       const before = a.t;
@@ -437,6 +455,7 @@ export class Traffic {
 
   /** Ritmo de un coche (0–1): se para tras el que va delante, en rojo, ante quien cruza y en los cruces ocupados. */
   _pace(a, cars, busy, dt, grid) {
+    if (this.sights.some((s) => s.cars && Math.hypot(s.x - a.px, s.y - a.py) < s.cars)) { a.held = true; return 0; } // el conductor también mira
     let gap = 9;
     let leader = null;
     const near = (o, d) => { if (d < gap) { gap = d; leader = o; } };

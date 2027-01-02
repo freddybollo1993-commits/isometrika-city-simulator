@@ -36,6 +36,8 @@ window.addEventListener('error', (e) => recordError(`${e.message} (${(e.filename
 window.addEventListener('unhandledrejection', (e) => recordError(`promesa: ${(e.reason && (e.reason.message || e.reason)) || e.reason}`));
 // Pulsación larga sobre el fantasma para pasar a construcción por área
 const DAY_MS = 5; // ms por fotograma para calcular el día nuevo
+const SHIP_NEWS = 1; // segundos entre dos repasos del aviso de la nave
+const CURFEW_STREET = 0.12; // gente que queda en la calle con toque de queda
 const AREA_PRESS_MS = 450;
 const AREA_PRESS_SLOP_PX = 10;
 
@@ -1078,10 +1080,19 @@ export class Game {
       this.ui.tellThreats(news);
     }
 
+    const watched = !!this.simulation.aliens.visit;
+    if (this.ui && (watched || this._shipSeen) && (this._shipClock = (this._shipClock || 0) - dt) <= 0) {
+      this._shipClock = SHIP_NEWS;
+      this._shipSeen = watched;
+      this.ui.watchShip(this.simulation);
+    }
+
     // Tráfico animado (coches y peatones), independiente del ritmo de la simulación
     const beasts = this.renderer.creatures || this.renderer.beasts; // según el motor
     this.traffic.dangers = this.dangers.update(dt, { grid: this.grid, sim: this.simulation, actors: beasts ? beasts.actors.values() : [] });
-    this.traffic.frame(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street));
+    this.traffic.sights = this.dangers.sights;
+    const indoors = this.simulation.aliens.curfewNow ? CURFEW_STREET : 1; // toque de queda: casi nadie por la calle
+    this.traffic.frame(this.grid, dt, this.simulation.population, dayProgress, Math.min(1, this.simulation.weather.effects().street) * indoors);
     this.renderer.trafficTurn = this.traffic.computed; // en estos fotogramas los vecinos descansan
     this.grid.vehicles = this.traffic.vehicles;
     this.grid.junctions = this.traffic.junctions;

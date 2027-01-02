@@ -197,3 +197,23 @@ test('la maleta se ve y no se sale de la figura', () => {
     for (let y = 0; y < FIG.H; y++) assert.ok(bag[(y * FIG.W) * 4 + 3] !== 255 && bag[(y * FIG.W + FIG.W - 1) * 4 + 3] !== 255);
   }
 });
+
+test('una nave a la vista: la gente se para a mirar, los coches frenan y al irse todo sigue', () => {
+  const { grid } = town();
+  const t = new Traffic();
+  const go = (secs) => { for (let i = 0; i < secs * 30; i++) t.update(grid, 1 / 30, 400); };
+  go(25);
+  const all = () => t.agents.filter((a) => a.px !== undefined && !a.inside);
+  const walkers = () => all().filter((a) => a.kind === 'walker');
+  assert.ok(walkers().length > 2, `${t.agents.length} en la calle`);
+  assert.ok(walkers().every((a) => !a.gaze));
+  t.sights = [{ x: 42, y: 41, r: 40, cars: 40 }];
+  go(3);
+  assert.ok(walkers().filter((a) => a.gaze).length >= walkers().length * 0.4, 'la mayoría mira');
+  const cars = all().filter((a) => a.kind === 'car').map((a) => [a, a.px, a.py]);
+  go(1);
+  assert.ok(cars.every(([a, x, y]) => Math.hypot(a.px - x, a.py - y) < 0.05), 'coches parados');
+  t.sights = [];
+  go(2);
+  assert.ok(walkers().every((a) => !a.gaze));
+});

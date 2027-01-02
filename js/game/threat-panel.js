@@ -7,6 +7,7 @@
 import { RESPONSE_TEAMS, THREAT_RULES, teamsFor } from './threats.js';
 import { REMAINS } from './remains.js';
 import { span } from './dispatch.js';
+import { alienCard } from './alien-card.js';
 
 import { money, days } from './format.js';
 
@@ -26,7 +27,7 @@ export class ThreatPanel {
     this.el = document.createElement('aside');
     this.el.className = 'threat-panel';
     this.el.setAttribute('role', 'dialog');
-    this.el.setAttribute('aria-label', 'Plan de acción contra criaturas');
+    this.el.setAttribute('aria-label', 'Plan de acción');
     this.el.hidden = true;
     document.body.appendChild(this.el);
     this.el.addEventListener('click', (e) => this._onClick(e));
@@ -36,18 +37,28 @@ export class ThreatPanel {
     return this.game.simulation.threats;
   }
 
+  /** ¿Queda algo que decidir? Criaturas, restos o una nave a la vista. */
+  get busy() {
+    const { threats, remains, aliens } = this.game.simulation;
+    return threats.active.length > 0 || remains.list.length > 0 || !!aliens.status();
+  }
+
   isOpen() {
     return !this.el.hidden;
   }
 
   open(focusId = null) {
-    if (this.ui.crisisPanel) this.ui.crisisPanel.close();
+    if (this.ui.crisisPanel) {
+      this.ui.crisisPanel.close();
+      if (this.ui.crisisPanel.isOpen()) return; // tenía un aviso pendiente: va primero
+    }
     if (this.ui.weatherPanel) this.ui.weatherPanel.close();
     this.el.hidden = false;
     document.body.classList.add('threat-panel-open');
     const first = focusId ? this.threats.find(focusId) : this.threats.active[0];
     const rest = this.game.simulation.remains.list[0];
-    if (first || rest) this._focus(first || rest);
+    const target = first || this.game.simulation.aliens.shipAt() || rest;
+    if (target) this._focus(target);
     this.render();
   }
 
@@ -63,7 +74,7 @@ export class ThreatPanel {
   /** Se llama con cada actualización del HUD (una vez al día) mientras está abierto. */
   refresh() {
     if (!this.isOpen()) return;
-    if (!this.threats.active.length && !this.game.simulation.remains.list.length) {
+    if (!this.busy) {
       this.close();
       return;
     }
@@ -141,14 +152,19 @@ export class ThreatPanel {
       </section>`;
     }).join('');
 
-    this.el.innerHTML = `
+    const { aliens } = this.game.simulation;
+    const visit = aliens.status() ? alienCard(aliens, (cost) => payNote(economy, cost)) : '';
+    const html = `
       <div class="threat-head">
-        <strong>${sys.active.length ? '🚨 Plan de acción' : '🦴 Restos'}</strong>
+        <strong>${sys.active.length ? '🚨 Plan de acción' : visit ? '🛸 Plan de acción' : '🦴 Restos'}</strong>
         <span>Tesoro ${money(funds)}</span>
         <button class="threat-close" data-act="close" aria-label="Cerrar">✕</button>
       </div>
       ${cards ? `<p class="threat-tip">El tiempo sigue corriendo. Elige el equipo según la naturaleza de la criatura: el equivocado solo la debilita un ${THREAT_RULES.WRONG_TEAM_DAMAGE} %.</p>` : ''}
-      ${cards}${this._remains()}`;
+      ${cards}${visit}${this._remains()}`;
+    if (html === this.html) return; // la ficha de la nave se repasa a menudo: no se toca si no ha cambiado
+    this.html = html;
+    this.el.innerHTML = html;
   }
 
   _onClick(e) {
@@ -160,6 +176,10 @@ export class ThreatPanel {
       return;
     }
     const id = Number(btn.dataset.id);
+    if (['curfew', 'hold', 'intercept', 'intercept-open', 'ship'].includes(act)) {
+      this._onAliens(act);
+      return;
+    }
     if (act === 'look' || act === 'remains') {
       this._onRemains(act, id, btn.dataset.how);
       return;
@@ -188,8 +208,29 @@ export class ThreatPanel {
     // El efecto en servicios y empleo se ve en el HUD enseguida
     this.game.simulation.recalculateCapacities();
     this.ui.updateHUD(this.game.simulation, this.game.research);
-    if (this.threats.active.length || this.game.simulation.remains.list.length) this.render();
+    if (this.busy) this.render();
     else this.close();
+  }
+
+  _onAliens(act) {
+    const { aliens } = this.game.simulation;
+    const { audio } = this.game;
+    if (audio && audio.playClick) audio.playClick();
+    if (act === 'ship') {
+      const at = aliens.shipAt();
+      if (at) this._focus(at);
+      return;
+    }
+    const { visit } = aliens;
+    let r;
+    if (act === 'curfew') r = aliens.curfew(!(visit && visit.curfew));
+    else if (act === 'hold') r = aliens.hold(!(visit && visit.team && visit.team.wait));
+    else r = aliens.intercept(act === 'intercept-open');
+    if (!r.ok) this.ui.showToast(`⛔ ${r.reason}`);
+    else if (act === 'curfew') this.ui.showToast(r.on ? '🌙 Toque de queda para la noche en que vuelva la nave.' : '🌙 Toque de queda retirado.');
+    else if (r.trip) this.ui.showToast(`🚀 Equipo antiaéreo en camino desde ${r.trip.place} (${money(r.cost)}): llega en ${span(r.trip.days)}.`);
+    this.ui.updateHUD(this.game.simulation, this.game.research);
+    this.refresh();
   }
 
   _onRemains(act, id, how) {

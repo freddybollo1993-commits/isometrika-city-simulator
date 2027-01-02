@@ -14,6 +14,7 @@ export const SCARE = 5; // casillas a las que se huye de una criatura
 const TWISTER = 7;
 const FLAMES = 2.4;
 const PANIC = 7; // segundos que dura el susto de un derrumbe
+const ABDUCT = 4; // y del rayo de una nave
 const SCAN = 0.5; // segundos entre dos repasos de la ciudad
 const MAX_FALLS = 6;
 
@@ -23,6 +24,8 @@ export const sizeOf = (b) => [b.w || b.size || 1, b.h || b.size || 1];
 export class Dangers {
   constructor() {
     this.list = [];
+    this.sights = []; // lo que la gente se para a mirar: { x, y, r, cars }, con `cars` el alcance al que frenan los coches
+    this.posts = []; // vehículos parados en mitad de la calle (visitors.js)
     this.falls = []; // derrumbes recientes: { id, gx, gy, w, h, x, y, age, cut }; `cut`: calles que corta el rescate
     this.known = new Map(); // casilla → { b, tier }: para saber qué acaba de caer
     this.still = [];
@@ -45,13 +48,24 @@ export class Dangers {
     for (const f of this.falls) f.age += dt;
     this.falls = this.falls.filter((f) => f.age < 90 && f.b.ruined !== false && grid.getTile(f.gx, f.gy).building === f.b);
     if ((this.next -= dt) <= 0) { this.next = SCAN; this._scan(grid, sim); }
-    const list = this.still.slice();
-    for (const a of actors) if (a.alpha > 0.35) list.push({ x: a.x, y: a.y, r: SCARE, kind: 'creature' });
+    const list = [...this.still, ...this.posts];
+    for (const a of actors) if (a.alpha > 0.35 && !/^(saucer|scrap)/.test(a.kind)) list.push({ x: a.x, y: a.y, r: SCARE, kind: 'creature' });
     const t = sim && sim.disasters && tornadoAt(sim.disasters.activeDisaster, sim.now);
     if (t) list.push({ x: t.x, y: t.y, r: TWISTER, kind: 'tornado' });
     for (const f of this.falls) if (f.age < PANIC) list.push({ x: f.x, y: f.y, r: Math.max(f.w, f.h) / 2 + 2.6, kind: 'fall' });
+    this._visit(sim && sim.aliens, sim && sim.now, list);
     this.list = list;
     return list;
+  }
+
+  /** La nave: la noche que explora se la mira; la del rayo, quien está debajo corre y los de lejos miran. */
+  _visit(aliens, now, list) {
+    this.sights = [];
+    const s = aliens && aliens.shipAt(now);
+    if (!s || s.lift > 0.6) return;
+    if (s.falling) { list.push({ x: s.x, y: s.y, r: 6, kind: 'fall' }); return; }
+    if (s.night === 2 && !s.leaving) list.push({ x: s.x, y: s.y, r: ABDUCT, kind: 'ufo' });
+    this.sights.push({ x: s.x, y: s.y, r: s.night === 2 ? 13 : 9, cars: s.night === 2 || s.leaving ? 0 : 4.5 });
   }
 
   /** Lo que cambia despacio: fuego, edificios a punto de caer y los que acaban de hacerlo. */

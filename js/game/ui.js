@@ -23,6 +23,7 @@ import { DIFFICULTIES } from './difficulty.js';
 import { CloudHub } from './cloud-hub.js';
 import { MissionsHub } from './missions-hub.js';
 import { ThreatPanel } from './threat-panel.js';
+import { alienNews } from './alien-card.js';
 import { CrisisPanel } from './crisis-panel.js';
 import { WeatherPanel } from './weather-panel.js';
 import { WEATHERS } from './weather.js';
@@ -1082,7 +1083,7 @@ export class UIManager {
     if (this.weatherPanel) this.weatherPanel.refresh();
     this._showForecast(sim);
     this.checkRecovery(sim);
-    if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats, sim.remains);
+    if (this.collection) this.collection.record(this.game.grid, sim.crisis, sim.threats, sim.remains, sim.aliens);
   }
 
   /** Avisos de equipos que llegan en mitad del día (los del cierre del día los enseña la simulación). */
@@ -1090,6 +1091,12 @@ export class UIManager {
     if (this.game.simulation.quiet) return;
     for (const e of events.filter((q) => ['threat', 'crisis', 'weather'].includes(q.type)).slice(-3)) this.showToast(e.text);
     this.slowFor(events);
+  }
+
+  /** Mientras hay una nave, el aviso y su ficha van al minuto (main.js lo llama cada poco). */
+  watchShip(sim) {
+    this.updateDisasterBanner(sim.disasters, sim);
+    this.threatPanel.refresh();
   }
 
   /** Un aviso serio devuelve el juego a la velocidad normal: a 4x el alcalde no llegaría a decidir. */
@@ -1102,7 +1109,8 @@ export class UIManager {
     // Las criaturas tienen prioridad: la alerta abre el plan de acción (el tiempo sigue corriendo)
     const threats = sim && sim.threats ? sim.threats.active : [];
     const remains = sim && sim.remains ? sim.remains.list : [];
-    const beasts = threats.length > 0 || remains.length > 0;
+    const ufo = sim && sim.aliens ? sim.aliens.status() : null;
+    const beasts = threats.length > 0 || remains.length > 0 || !!ufo;
     const act = beasts || !!(disasters && disasters.current);
     this.elAlertBanner.onclick = beasts ? () => this.threatPanel.open() : act ? () => this.weatherPanel.open() : null;
     this.elAlertBanner.classList.toggle('clickable', act);
@@ -1118,6 +1126,15 @@ export class UIManager {
         <div class="alert-content">
           <strong>¡${t.icon} ${d.name.toUpperCase()}${more}!</strong>
           <span>${state} · Toca para actuar</span>
+        </div>
+      `;
+    } else if (ufo) {
+      this.elAlertBanner.className = `alert-banner ${ufo.phase === 'coming' ? 'warning' : 'danger'} active clickable`;
+      this.elAlertBanner.innerHTML = `
+        <span class="alert-icon">🛸</span>
+        <div class="alert-content">
+          <strong>¡${ufo.name.toUpperCase()}!</strong>
+          <span>${alienNews(ufo)} · Toca para actuar</span>
         </div>
       `;
     } else if (remains.length) {

@@ -8,6 +8,8 @@
  */
 
 import { CREATURES, ACTIONS, K } from './pixel/creature-model.js';
+import { SHIPS } from './pixel/ship-art.js';
+import { ShipActor } from './ship-actor.js';
 
 const KIND = { sea: 'sea', beast: 'bear', mutant: 'mutant', colossus: 'colossus', plague: 'plague' };
 /** Dibujo que le toca a una amenaza: infectada (X), quimera o alfa (A). */
@@ -17,7 +19,7 @@ export function kindOf(t) {
   return base && base + (t.look ? 'X' : t.form === 3 ? 'A' : '');
 }
 /** Dibujo de los restos de una criatura. */
-export const remainsKind = (kind) => (kind === 'chimera' ? 'chimeraR' : `${KIND[kind] || 'bear'}R`);
+export const remainsKind = (kind) => (kind.startsWith('ufo_') ? `${kind.slice(4)}R` : kind === 'chimera' ? 'chimeraR' : `${KIND[kind] || 'bear'}R`);
 const PACE = 0.55; // casillas por segundo de una criatura de escala 1
 const TURN = 0.2; // segundos por cada octavo de vuelta
 const DEEP = 7; // casillas mar adentro donde queda del todo sumergida
@@ -58,11 +60,12 @@ export function standBy(grid, x, y, body, from) {
 export class CreatureActors {
   constructor() {
     this.actors = new Map();
+    this.ship = new ShipActor(); // la nave de los visitantes, si la hay
   }
 
   /**
    * Avanza `dt` segundos.
-   * @param {{grid, threats, crisis, daySeconds:number}} world
+   * @param {{grid, threats, crisis, aliens, now:number, daySeconds:number}} world
    * @returns {object[]} actores visibles: { id, kind, x, y, heading, action, frame, scale, sub, alpha }
    */
   update(dt, world) {
@@ -77,7 +80,7 @@ export class CreatureActors {
         this.actors.set(id, a);
       }
       a.kind = kind; // puede evolucionar
-      a.scale = CREATURES[kind].size[size];
+      a.scale = SHIPS[kind] ? 1 : CREATURES[kind].size[size];
       a.target = { x, y, stand: !!extra.stand };
       a.lurk = !!extra.lurk;
       a.leaving = false;
@@ -129,6 +132,8 @@ export class CreatureActors {
       this._step(a, grid, dt, world.daySeconds || 10);
       out.push(a);
     }
+    const ship = this.ship.update(dt, world.aliens, world.now);
+    if (ship) out.push(ship);
     return out;
   }
 
@@ -158,7 +163,7 @@ export class CreatureActors {
   }
 
   _step(a, grid, dt, daySeconds) {
-    const def = CREATURES[a.kind];
+    const def = CREATURES[a.kind] || SHIPS[a.kind];
     let { x, y } = a.target;
     let face = null;
     if (a.target.stand) {
@@ -234,6 +239,14 @@ export function turnBy(from, to) {
  * En el agua se usan menos fotogramas y menos detalle: la profundidad ya multiplica las imágenes.
  */
 export function creatureJobs(a, night, S) {
+  const ship = SHIPS[a.kind];
+  if (ship) { // una nave, entera o derribada: pocos fotogramas, que se repiten
+    const job = (kind, frame, beam) => ({ key: `k|${kind}|${frame}|${beam ? 1 : 0}|${night ? 1 : 0}|${S}`, params: { kind, frame, beam: !!beam, night, S } });
+    const now = Math.floor(ship.still ? a.clock * 3 : a.frame);
+    const list = Array.from({ length: ship.frames }, (_, i) => job(a.kind, (now + i) % ship.frames, a.beam));
+    if (a.soon) for (let f = 0; f < SHIPS[a.soon].frames; f++) list.push(job(a.soon, f, false));
+    return list;
+  }
   const wet = a.sub > 0;
   const q = wet ? Math.min(S, 2) : S;
   const n = ACTIONS[a.action];

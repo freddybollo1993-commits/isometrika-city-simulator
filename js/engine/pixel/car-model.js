@@ -69,6 +69,8 @@ MODELS.mixer = { machine: 'mixer', span: [-8.6, 8.8, 3], HL: 9.4, HW: 3.4, wheel
 MODELS.logtruck = { machine: 'logs', HL: 9, HW: 3.4, wheels: [], r: 1, top: 7 };
 MODELS.excavator = { machine: 'excavator', span: [-5.2, 4, 3.8], HL: 15, HW: 4.6, wheels: [], r: 1, top: 7 };
 MODELS.apc = { machine: 'apc', HL: 7.8, HW: 3.5, wheels: [], r: 1, top: 9 };
+MODELS.sam = { machine: 'sam', HL: 9, HW: 3.5, wheels: [], r: 1, top: 11 };
+MODELS.samup = { ...MODELS.sam, up: true, top: 17 }; // con los tubos apuntando al cielo
 // Dos ruedas: la moto sale en tres modelos y la bici en dos, según el color; el conductor va aparte
 MODELS.moto = { machine: 'moto', variants: 3, fine: true, span: [-3.3, 3.5, 0.7], HL: 4.2, HW: 1.7, wheels: [], r: 1, top: 6 };
 MODELS.bike = { machine: 'bike', variants: 2, fine: true, span: [-3.2, 3.2, 0.4], HL: 4, HW: 1.5, wheels: [], r: 1, top: 6 };
@@ -258,6 +260,33 @@ function machineSolids(m, o) {
     add('#333a28', tube([6.7, 0, 7.24], [7.5, 0, 7.3], 0.6), null, 0);
     add('#6b7280', tube([-2.4, -1.2, 7.4], [-2.9, -1.2, 9], 0.16), null, 0);
     lamp(7.2, 2.6, 3.2);
+  } else if (m.machine === 'sam') {
+    // camión antiaéreo: cabina blindada, mesa giratoria con cuatro tubos y un radar plano tras la cabina
+    for (const a of [5.9, -3.4, -6.6]) wheels(a, 2.8, 1.65, 1.2, '#5b6472');
+    slab('#3b4250', -8.8, 8, 1.9, 1.8, 3.4, 0.2);
+    slab('paint', 3.6, 8.8, 3.3, 1.9, 5.2, 0.7, (A, C, Z, n) => (n[0] > 0.6 && Math.abs(C) < 1.7 && Z > 2.5 && Z < 4.3 ? (Math.round(Z * 3) % 2 ? hex('#1f2430') : hex('#6b7280')) : null));
+    cabin(4, 7.8, 2.8, 5.2, 8);
+    slab('paint', -8.8, 2.6, 3.3, 3.2, 4.3, 0.3, (A, C, Z, n) => (Math.abs(n[1]) > 0.6 && ((A + C + Z + 60) % 1.8) < 0.9 && Z < 3.9 ? hex('#f0b323') : null)); // franja de peligro
+    for (const c of [-1, 1]) if (m.up) for (const a of [-8, 1.4]) add('#4b5563', tube([a, c * 3, 3.4], [a, c * 4.2, 0.5], 0.4), null, 0); // gatos de apoyo
+    add('#4b5563', (A, C, Z) => Math.max(hypot(A + 3.4, C) - 2.1, Math.abs(Z - 4.9) - 0.7), null, 0.5);
+    const t = m.up ? 0.85 : 0.1; // inclinación de los tubos
+    const [ca, sa] = [Math.cos(t), Math.sin(t)];
+    const at = (a, c, z) => [-6.6 + a * ca - z * sa, c, 6 + a * sa + z * ca];
+    for (const c of [-1, 1]) add('#4b5563', tube([-4, c * 1.5, 5.2], at(5, c * 1.5, 0), 0.42), null, 0.4);
+    for (const c of [-1.35, 1.35]) for (const z of [0.7, 3]) add('paint', (A, C, Z) => {
+      const [x, w] = [A + 6.6, Z - 6];
+      const [l, h] = [x * ca + w * sa, -x * sa + w * ca];
+      return smax(smax(Math.max(-1.6 - l, l - 8.6), Math.abs(C - c) - 1.15, 0.3), Math.abs(h - z) - 1.05, 0.3);
+    }, (A, C, Z) => {
+      const l = (A + 6.6) * ca + (Z - 6) * sa;
+      const h = -(A + 6.6) * sa + (Z - 6) * ca;
+      if (l > 8.35) { const d = hypot(C - c, h - z); return d < 0.42 ? hex('#f6f2e6') : d < 0.85 ? hex('#d6453a') : hex('#1f2430'); } // la ojiva asoma por la boca
+      if (Math.abs(l - 7.4) < 0.3) return hex('#f0b323');
+      return Math.abs(((l + 20) % 2.4) - 1.2) < 0.12 ? -1 : null;
+    });
+    add('#6b7280', tube([2.9, 1.9, 4.2], [2.9, 1.9, 8.6], 0.3), null, 0);
+    add('#aeb9c4', (A, C, Z) => smax(smax(Math.abs(A - 2.9) - 0.35, Math.abs(C - 1.4) - 1.7, 0.2), Math.abs(Z - 9.4) - 1.2, 0.2), (A, C, Z, n) => (Math.abs(n[0]) > 0.6 && (((C + 20) % 0.9) < 0.18 || ((Z + 20) % 0.9) < 0.18) ? -1.1 : null), 1);
+    lamp(8.7, 2.4, 3.4);
   } else if (m.machine === 'heli') {
     // cabina acristalada, cola con su deriva, patines y mástil; el rotor va aparte (squad-art.js)
     add('paint', (A, C, Z) => (hypot((A - 0.6) / 5.4, C / 2.3, (Z - 4.6) / 2.4) - 1) * 2, (A, C, Z, n, h) => {

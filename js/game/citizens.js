@@ -202,7 +202,7 @@ export class CitizenManager {
       const toRemove = currentCount - targetPopulation;
       let removed = 0;
       // Despedir o emigrar primero a los más infelices o sin empleo
-      const sortedCitizens = Array.from(this.citizens.values()).sort(
+      const sortedCitizens = Array.from(this.citizens.values()).filter((c) => !c.away).sort(
         (a, b) => a.happiness - b.happiness
       );
 
@@ -221,6 +221,16 @@ export class CitizenManager {
 
     // 4. Promover educación orgánica periódicamente si hay escuelas
     this._advanceEducation(cityEducation);
+  }
+
+  /** Quita a un vecino del censo y de su casa. Devuelve si estaba. */
+  remove(id) {
+    const c = this.citizens.get(id);
+    if (!c) return false;
+    const home = this.residentialBuildings.get(c.homeBuildingId);
+    const i = home ? home.residents.indexOf(id) : -1;
+    if (i >= 0) home.residents.splice(i, 1);
+    return this.citizens.delete(id);
   }
 
   _findAvailableHome() {
@@ -477,7 +487,8 @@ export class CitizenManager {
     // Los ciudadanos buscan el trabajo con mejor remanente neto (salario - transporte)
     // priorizando proximidad (hasta 7 casillas gratis a pie) y solvencia financiera
     // para nunca generar un déficit de ingresos.
-    const citizensList = Array.from(this.citizens.values());
+    const citizensList = Array.from(this.citizens.values()).filter((c) => !c.away);
+    for (const c of this.citizens.values()) if (c.away) c.currentJob = null; // se los han llevado (aliens.js)
 
     // Reiniciar asignación previa
     citizensList.forEach((c) => {
@@ -737,6 +748,7 @@ export class CitizenManager {
     // =========================================================================
     let turn = 0;
     const travel = (citizen) => {
+      if (citizen.away) return; // abducido: ni trabaja ni gasta
       // Registrar nivel educativo
       if (citizen.educationLevel === 2) eduCounts.superior++;
       else if (citizen.educationLevel === 1) eduCounts.basic++;
@@ -777,6 +789,7 @@ export class CitizenManager {
     const taxRate = (economy && economy.taxRates) ? economy.taxRates.residential : 0.09;
 
     const live = (citizen) => {
+      if (citizen.away) return;
       const salary = citizen.currentJob ? citizen.currentJob.salary : 0;
       const resBuilding = residentialMap.get(citizen.homeBuildingId);
       const building = buildingOf(citizen.homeBuildingId);

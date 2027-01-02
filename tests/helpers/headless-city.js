@@ -30,7 +30,7 @@ export function seedRandom(seed = 12345) {
   };
 }
 
-export function createCity({ seed = 12345, disasters = false, threats = false, crisis = false, weather = disasters } = {}) {
+export function createCity({ seed = 12345, disasters = false, threats = false, crisis = false, aliens = false, weather = disasters } = {}) {
   seedRandom(seed);
   const grid = new Grid();
   const corporations = new CorporationsManager();
@@ -44,6 +44,7 @@ export function createCity({ seed = 12345, disasters = false, threats = false, c
   sim.threats.enabled = threats;
   sim.weather.enabled = weather; // y el tiempo de cada día
   sim.crisis.enabled = crisis; // igual la gran crisis: solo en sus pruebas
+  sim.aliens.enabled = aliens; // y las visitas de platillos
   sim.isPaused = false;
   sim.speed = 1;
 

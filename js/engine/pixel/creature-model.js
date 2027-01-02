@@ -28,13 +28,13 @@ const FOAM = hex('#f4fcff');
 // ---- formas ----
 // Cada una lleva su esfera envolvente (`ball`): de lejos basta con ella.
 const within = (f, ball) => { f.ball = ball; return f; };
-const ell = (cx, cy, cz, rx, ry, rz) => within((a, c, z) => {
+export const ell = (cx, cy, cz, rx, ry, rz) => within((a, c, z) => {
   const x = (a - cx) / rx; const y = (c - cy) / ry; const w = (z - cz) / rz;
   const k0 = Math.sqrt(x * x + y * y + w * w);
   const k1 = Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (w / rz) ** 2);
   return k1 < 1e-6 ? -Math.min(rx, ry, rz) : (k0 * (k0 - 1)) / k1;
 }, [cx, cy, cz, Math.max(rx, ry, rz)]);
-const cap = (p, q, r0, r1 = r0) => {
+export const cap = (p, q, r0, r1 = r0) => {
   const [px, py, pz] = p;
   const dx = q[0] - px; const dy = q[1] - py; const dz = q[2] - pz;
   const l2 = dx * dx + dy * dy + dz * dz || 1;
@@ -43,13 +43,13 @@ const cap = (p, q, r0, r1 = r0) => {
     return Math.sqrt((a - px - dx * h) ** 2 + (c - py - dy * h) ** 2 + (z - pz - dz * h) ** 2) - r0 - (r1 - r0) * h;
   }, [px + dx / 2, py + dy / 2, pz + dz / 2, Math.sqrt(l2) / 2 + Math.max(r0, r1)]);
 };
-const box = (cx, cy, cz, hx, hy, hz, r = 0.6) => within((a, c, z) => {
+export const box = (cx, cy, cz, hx, hy, hz, r = 0.6) => within((a, c, z) => {
   const x = Math.abs(a - cx) - hx + r; const y = Math.abs(c - cy) - hy + r; const w = Math.abs(z - cz) - hz + r;
   return Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(w, 0)) + Math.min(0, Math.max(x, y, w)) - r;
 }, [cx, cy, cz, Math.hypot(hx, hy, hz)]);
 const smin = (a, b, k) => { const h = Math.max(0, k - Math.abs(a - b)); return Math.min(a, b) - (h * h) / (4 * k); };
 /** Une formas con transición suave; `near` evita calcular lo que está lejos. */
-const blend = (k, list) => Object.assign((a, c, z) => {
+export const blend = (k, list) => Object.assign((a, c, z) => {
   let d = Infinity;
   for (let i = 0; i < list.length; i++) {
     const b = list[i].ball;
@@ -60,7 +60,7 @@ const blend = (k, list) => Object.assign((a, c, z) => {
   }
   return d;
 }, { k, list });
-const union = (list) => blend(0, list);
+export const union = (list) => blend(0, list);
 /** Pieza con su esfera envolvente [a, c, z, radio]: de lejos basta la esfera. */
 const part = (id, f, ball) => ({ id, f, ball });
 

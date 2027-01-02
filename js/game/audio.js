@@ -19,11 +19,11 @@ const AHEAD = 0.7; // con cuánto adelanto se programa la música: aguanta los t
 const HUSHED = 0.3; // con una pantalla encima, la ciudad se oye de fondo
 
 /** Volumen de cada toque y aviso. */
-const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, collapse: 0.9, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, salvo: 0.5, earthquake: 0.95, flood: 0.8, heat: 0.4 };
+const TOUCH_VOL = { click: 0.3, open: 0.3, close: 0.3, error: 0.5, build: 0.7, demolish: 0.75, collapse: 0.9, upgrade: 0.5, coin: 0.38, chime: 0.45, mission: 0.6, siren: 0.5, roar: 0.85, salvo: 0.5, earthquake: 0.95, flood: 0.8, heat: 0.4, ufo: 0.34, beam: 0.5, missile: 0.6, blast: 0.85, splash: 0.75 };
 /** Los que apartan la música y el ambiente, y cuántos segundos. */
-const ALERTS = { siren: 3, earthquake: 3, collapse: 2, flood: 3, heat: 2, roar: 2 };
+const ALERTS = { siren: 3, earthquake: 3, collapse: 2, flood: 3, heat: 2, roar: 2, blast: 2, splash: 2 };
 /** Segundos que deben pasar para repetir cada uno: diez avisos a la vez suenan como uno. */
-const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, salvo: 2.6, earthquake: 4, collapse: 1.5 };
+const COOLDOWN = { click: 0.04, error: 0.25, coin: 0.12, siren: 4, roar: 5, salvo: 2.6, earthquake: 4, collapse: 1.5, ufo: 3, beam: 2, missile: 1, blast: 1 };
 
 const volume = (key) => { const v = Preferences.get(key); return Number.isFinite(v) ? v : 1; };
 
@@ -201,9 +201,9 @@ export class AudioManager {
     return life.slots.slice(0, life.shown).filter((q) => q.life).map((q) => ({ act: q.act, x: q.s.x, y: q.s.y, kind: q.life.kind }));
   }
 
-  /** ¿Hay algo que ponga la música en tensión? Una criatura pequeña no basta. */
+  /** ¿Hay algo que ponga la música en tensión? Una criatura pequeña no basta; una nave encima, sí. */
   dangerOf(sim) {
-    return !!((sim.crisis && sim.crisis.isActive) || (sim.disasters && sim.disasters.activeDisaster)
+    return !!((sim.crisis && sim.crisis.isActive) || (sim.disasters && sim.disasters.activeDisaster) || (sim.aliens && sim.aliens.shipAt())
       || (sim.threats && sim.threats.active.some((t) => t.health > 0 && t.size >= 2)));
   }
 

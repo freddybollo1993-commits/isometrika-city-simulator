@@ -86,6 +86,51 @@ export const TOUCH = {
     ring(out, 0.34, 1047, 2, 0.4, r, 'bell', 0.0012);
     return out;
   },
+  ufo(r) { // el zumbido de la nave: dos voces desafinadas que laten, con un silbido ondulante por encima
+    const d = 3.6;
+    const out = blank(d);
+    const e = curve([[0, 0], [0.9, 0.9], [2.6, 1], [d, 0]]);
+    const f = r.in(88, 98);
+    for (const [k, v] of [[1, 0.8], [1.013, 0.7], [2.01, 0.25]]) mix(out, throat(d, r, { f: (t) => f * k * (1 + 0.02 * Math.sin(6.283 * 0.7 * t)), jitter: 0.002, breath: 0, soft: 0.6, amp: (t) => e(t) * (0.72 + 0.28 * Math.sin(6.283 * 5.5 * t)), formants: [[240, 1.4, 1], [620, 2, 0.5]] }), 0, v);
+    mix(out, throat(d, r, { f: (t) => f * 7 * (1 + 0.09 * Math.sin(6.283 * 3.1 * t)), jitter: 0.001, breath: 0.03, soft: 0.9, amp: (t) => e(t) * (0.5 + 0.5 * Math.sin(6.283 * 0.55 * t)), formants: [[700, 3, 1]] }), 0, 0.22);
+    return out;
+  },
+  beam(r) { // se enciende el rayo: un soplo que sube y un acorde de cristal que tiembla
+    const d = 2.8;
+    const out = blank(d);
+    puff(out, 0.01, { dur: 1.6, a: 0.5, f: (t) => 420 + 2100 * t, q: 2.2, vel: 0.8, r });
+    [392, 494, 587, 740, 988].forEach((f, i) => ring(out, 0.08 + i * 0.13, f * r.in(0.996, 1.004), 2, 0.5, r, 'cup', 0.004));
+    for (let i = 0; i < out.length; i++) out[i] *= 0.75 + 0.25 * Math.sin((6.283 * 9 * i) / SR);
+    return out;
+  },
+  missile(r) { // el golpe de salida y el motor que se aleja
+    const d = 2.2;
+    const out = blank(d);
+    strike(out, 0.004, loose(BODIES.drum(72, 0.3), r, 0.03), { vel: 1.2, contact: 0.003, r });
+    puff(out, 0.005, { dur: 0.3, a: 0.002, f: (t) => 1800 * Math.exp(-t * 8) + 300, q: 0.6, vel: 1.2, r });
+    puff(out, 0.1, { dur: 1.9, a: 0.1, f: (t) => 2600 * Math.exp(-t * 1.1) + 300, q: 0.8, vel: 0.9, r });
+    return out;
+  },
+  blast(r) { // explosión en el aire, con su cola de trueno
+    const d = 2.8;
+    const out = blank(d);
+    puff(out, 0.003, { dur: 0.5, a: 0.001, f: (t) => 2400 * Math.exp(-t * 9) + 200, q: 0.5, vel: 1.7, r });
+    strike(out, 0.004, loose(BODIES.drum(52, 0.6), r, 0.03), { vel: 1.6, contact: 0.004, r });
+    const x = filter(noise(d, r, 'brown'), 'low', (t) => 700 * Math.exp(-t * 1.6) + 90, 0.7);
+    const e = curve([[0, 0], [0.05, 1], [0.6, 0.55], [d, 0]]);
+    for (let i = 0; i < x.length; i++) x[i] *= e(i / SR);
+    mix(out, x, 0, 1.5);
+    grains(out, r, { from: 0.35, to: 1.9, rate: (t) => 60 * (2 - t), lo: 900, hi: 3600, len: [0.004, 0.014], vel: 0.5, q: 2.2 });
+    return out;
+  },
+  splash(r) { // la nave cae al mar
+    const d = 2.8;
+    const out = blank(d);
+    strike(out, 0.004, loose(BODIES.drum(64, 0.4), r, 0.03), { vel: 1.1, contact: 0.005, r });
+    const e = curve([[0, 0], [0.06, 1], [0.7, 0.5], [d, 0]]);
+    mix(out, shape(filter(noise(d, r), 'low', (t) => 500 + 3600 * e(t), 0.5), e), 0, 1);
+    return water(out, r, { from: 0.2, to: d - 0.4, rate: (t) => 260 * e(t), lo: 300, hi: 2200, vel: 0.8 });
+  },
   siren(r) { // sirena de manivela, de las de protección civil: sube, aguanta y cae
     const d = 3.6;
     const out = blank(d);

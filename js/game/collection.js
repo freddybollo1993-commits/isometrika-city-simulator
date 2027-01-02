@@ -21,6 +21,9 @@ export const CREATURE_NAMES = {
   seaR: 'Restos marinos', bearR: 'Restos de fauna', mutantR: 'Restos de mutante', colossusR: 'Restos de coloso', plagueR: 'Restos de plaga', chimeraR: 'Restos de quimera',
 };
 
+/** Naves de la galería: se descubren al verlas llegar y al derribarlas. */
+export const SHIP_NAMES = { saucer: 'Platillo', scrap: 'Chatarrero', saucerR: 'Platillo derribado', scrapR: 'Chatarrero derribado' };
+
 export class Collection {
   constructor(storage = typeof localStorage === 'undefined' ? null : localStorage) {
     this.storage = storage;
@@ -48,11 +51,12 @@ export class Collection {
   }
 
   /** Apunta lo que hay terminado en la ciudad y las criaturas a la vista. Devuelve los edificios nuevos. */
-  record(grid, crisis = null, threats = null, remains = null) {
+  record(grid, crisis = null, threats = null, remains = null, aliens = null) {
     const known = this.creatures.size;
     for (const t of (threats && threats.active) || []) this.creatures.add(kindOf(t));
     if (crisis && crisis.creature) this.creatures.add(crisis.form === 3 ? 'seaA' : 'sea');
     for (const r of (remains && remains.list) || []) this.creatures.add(remainsKind(r.kind));
+    if (aliens && aliens.visit && aliens.visit.night) this.creatures.add(aliens.visit.ship);
     const fresh = [];
     for (const row of grid.tiles) {
       for (const tile of row) {

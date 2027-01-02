@@ -14,6 +14,9 @@ export const REMAINS = {
   SHOW: 40, // días que dura una exposición
 };
 
+/** ¿Son los restos de una nave derribada? (aliens.js) */
+export const isShip = (r) => String(r.kind).startsWith('ufo_');
+
 export class RemainsSystem {
   constructor(sim) {
     this.sim = sim;
@@ -61,8 +64,11 @@ export class RemainsSystem {
     const gain = this.offers(r)[how];
     if (gain === undefined) return { ok: false, reason: 'Destino desconocido' };
     if (how === 'show' && this.happiness() >= REMAINS.MAX_JOY) return { ok: false, reason: 'Ya hay exposiciones de sobra: espera a que termine una' };
-    if (how === 'study') this.sim.research.addPoints(gain);
-    if (how === 'sell') this.sim.economy.ledger.transfer('external', 'state', gain, r.title ? 'Venta de restos del temporal' : 'Venta de restos de criaturas');
+    if (how === 'study') {
+      this.sim.research.addPoints(gain);
+      if (isShip(r)) this.sim.aliens.studied++; // se apunta mejor a la siguiente
+    }
+    if (how === 'sell') this.sim.economy.ledger.transfer('external', 'state', gain, isShip(r) ? 'Venta de tecnología extraterrestre' : r.title ? 'Venta de restos del temporal' : 'Venta de restos de criaturas');
     if (how === 'show') this.shows.push({ name: r.name, icon: r.icon, joy: gain, until: this.sim.day + REMAINS.SHOW });
     this.list = this.list.filter((x) => x !== r);
     return { ok: true, how, gain };

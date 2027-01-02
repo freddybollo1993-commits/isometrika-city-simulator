@@ -9,6 +9,7 @@
 import { FIG, figurePixels } from './people-art.js';
 import { renderCarModel } from './car-model.js';
 import { walkerLook } from './vehicle-art.js';
+import { isVisitArt, visitArt, spin } from './visit-art.js';
 
 const FINE = 4;
 
@@ -23,11 +24,12 @@ export const UNIFORMS = {
   police: { shirt: '#f2d64b', pants: '#2a3f74', hat: '#1f2f55', top: 'vest', vest: true },
 };
 
-/** Vecinos: 'civ7' es uno cualquiera de la calle; 'dust2', uno cubierto de polvo. */
+/** Vecinos: 'civ7' es uno cualquiera de la calle; 'dust2', uno cubierto de polvo; 'foil4', un abducido que ha vuelto. */
 function lookOf(p) {
   if (UNIFORMS[p.look]) return { ...UNIFORMS[p.look], seed: p.seed || 0, fem: (p.seed || 0) % 3 === 2 };
   const n = Number(/\d+$/.exec(p.look)[0]);
   const o = walkerLook(['man', 'woman', 'woman', 'man', 'elder'][n % 5], n);
+  if (p.look.startsWith('foil')) return { ...o, hat: '#c3d2de', carry: undefined, pack: undefined };
   return p.look.startsWith('dust') ? { ...o, shirt: '#f3efe6', pants: '#d6d0c4', old: true, carry: undefined } : o;
 }
 
@@ -113,8 +115,8 @@ export function shrink(art, S) {
 
 const cache = new Map();
 
-/** Clave de la imagen de una pieza: { kind: 'man'|'car'|'rotor'|'shade'|'tape', … }. */
-export const squadKey = (p, night, S) => [p.kind, p.look || p.type || '', p.act || p.dir || 0, p.f || 0, p.seed || 0, p.back ? 1 : 0, p.kind === 'car' && night ? 1 : 0, S].join('|');
+/** Clave de la imagen de una pieza: { kind: 'man'|'car'|'rotor'|'shade'|'tape', … } o una de visit-art.js. */
+export const squadKey = (p, night, S) => [p.kind, p.look || p.type || '', p.act || p.dir || 0, p.f || 0, p.seed || 0, p.back ? 1 : 0, p.kind === 'car' && night ? 1 : 0, p.turn || p.tiles || (p.air ? 1 : 0), S].join('|');
 
 /** Píxeles de una pieza a densidad S: { data, w, h, ox, oy, S }, con (ox, oy) su apoyo en píxeles de mundo. */
 export function squadArt(p, night, S) {
@@ -124,8 +126,13 @@ export function squadArt(p, night, S) {
   if (p.kind === 'man') {
     const o = { ...lookOf(p), back: !!p.back };
     e = { data: figurePixels(o, p.act, p.f || 0), w: FIG.W, h: FIG.H, ox: FIG.W / 2 / FINE, oy: FIG.FOOT / FINE, S: FINE };
-  } else if (p.kind === 'car') {
-    const flying = p.type === 'heli';
+    if (p.turn !== undefined) { // en el aire: sin sombra a los pies
+      for (let i = 3; i < e.data.length; i += 4) if (e.data[i] < 255) e.data[i] = 0;
+      e = spin(e, p.turn);
+    }
+  } else if (isVisitArt(p.kind)) e = visitArt(p);
+  else if (p.kind === 'car') {
+    const flying = p.type === 'heli' || !!p.air;
     const c = renderCarModel({ type: p.type, dir: p.dir || 0, color: p.color || '#6b7544', night: !!night, lights: !!night && !flying, S: FINE, scale: p.scale || 1, shadow: !flying });
     e = { data: c.canvas.data, w: c.canvas.pw, h: c.canvas.ph, ox: c.ox, oy: c.oy, S: FINE };
   } else if (p.kind === 'tape') e = tape(p.type === 'u');

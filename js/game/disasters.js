@@ -112,6 +112,10 @@ export class DisasterSystem {
     return list;
   }
 
+  reserved(day) {
+    return this._reserved(day);
+  }
+
   /** ¿Es de la gran crisis ese día, o de la tregua de antes y después? */
   _reserved(day) {
     const { crisis } = this.sim;

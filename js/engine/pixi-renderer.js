@@ -38,7 +38,7 @@ import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
 import { districtMarks } from './district-marks.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
-import { renderCreature } from './pixel/creature-model.js';
+import { renderActor } from './pixel/ship-art.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Squads } from './squads.js';
 import { squadArt, squadKey } from './pixel/squad-art.js';
@@ -46,6 +46,7 @@ import { Renderer } from './renderer.js';
 import { placementTarget, occlusionEnabled, zonePoints, inFrontOf, showsGhost, FADE, HIDDEN_SHARE } from './occlusion.js';
 
 const NO_OFFSET = [0, 0];
+const HULL = 0.3; // luz propia que recoge el casco de una nave de noche
 const LOCKED_TINT = 0x8f9cb4; // vegetación de los terrenos sin comprar
 const BAKE_SCALE = 1.5; // Resolución de las imágenes horneadas (nitidez al hacer zoom)
 // Modo seguro (motor «WebGL 2 seguro»): en algunas GPU Adreno el sombreador de lotes con 16 texturas y
@@ -1598,7 +1599,7 @@ export class PixiRenderer {
     const S = Math.min(CREATURE_S, this.detailS);
     const stopped = sim.isPaused || sim.speed === 0;
     const actors = this.creatures.update(stopped ? 0 : this.frameScale / 60, {
-      grid, threats: sim.threats, crisis: sim.crisis, remains: sim.remains, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
+      grid, threats: sim.threats, crisis: sim.crisis, remains: sim.remains, aliens: sim.aliens, now: sim.now, daySeconds: (game.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
     });
     const alive = new Set();
     let waiting = [...this.pending.keys(), ...this.queue.list.keys()].filter((k) => k.startsWith('k|')).length;
@@ -1630,7 +1631,7 @@ export class PixiRenderer {
         }
       }
       if (!this.workers && !e && this.frame % 4 === 0) {
-        const out = renderCreature(jobs[0].params);
+        const out = renderActor(jobs[0].params);
         const texture = this.store.add(out.canvas.data, out.canvas.pw, out.canvas.ph);
         this._keepCreature(jobs[0].key, { texture, ox: out.ox, oy: out.oy, S: out.S, glow: this._glowTexture(out.glow), glowMargin: out.glow ? out.glow.margin : 0 });
       }
@@ -1638,8 +1639,8 @@ export class PixiRenderer {
       const p = IsoMath.gridToIso(a.x, a.y);
       s.alpha = Math.max(0, a.alpha);
       s.scale.set(1 / s.art.S);
-      s.position.set(Math.round((p.x - s.art.ox) * s.art.S) / s.art.S, Math.round((p.y - s.art.oy) * s.art.S) / s.art.S);
-      const z = (a.x + a.y - 1) * 4 + 0.5;
+      s.position.set(Math.round((p.x - s.art.ox) * s.art.S) / s.art.S, Math.round((p.y - (a.lift || 0) - s.art.oy) * s.art.S) / s.art.S);
+      const z = a.sky ? 9000 + a.sky : (a.x + a.y - 1) * 4 + 0.5;
       rank(s, z);
       // Ojos, lava y esporas lucen de noche por encima de la oscuridad
       const lit = s.art.glow && this.glowLayer.visible;
@@ -1658,6 +1659,15 @@ export class PixiRenderer {
           rank(s.lamp, z + 0.05);
         }
       }
+      // el casco de una nave recoge sus propias luces: de noche no se queda a oscuras
+      if (a.ship && this.glowLayer.visible) {
+        if (!s.shine) { s.shine = new Sprite(s.art.texture); this.glowLayer.addChild(s.shine); }
+        s.shine.texture = s.art.texture;
+        s.shine.scale.copyFrom(s.scale);
+        s.shine.position.copyFrom(s.position);
+        s.shine.alpha = s.alpha * HULL;
+        rank(s.shine, z + 0.04);
+      } else if (s.shine) { s.shine.destroy(); s.shine = null; }
       // el golpe levanta polvo
       if (a.action === 'slam' && a.frame === 5 && s.lastFrame !== 5) {
         for (let i = 0; i < 7; i++) this._spawnParticle(p.x + (Math.random() - 0.5) * 30 * a.scale, p.y + 6 * a.scale + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 0.9, -0.25 - Math.random() * 0.3, 3 + Math.random() * 3, 0.55, 0xb8a98c);
@@ -1669,6 +1679,7 @@ export class PixiRenderer {
     for (const [id, s] of this.creatureSprites) {
       if (alive.has(id)) continue;
       if (s.lamp) s.lamp.destroy();
+      if (s.shine) s.shine.destroy();
       s.destroy();
       this.creatureSprites.delete(id);
     }
@@ -1705,10 +1716,11 @@ export class PixiRenderer {
 
   /** Equipos de asalto, limpieza y cuarentena: figuras, vehículos, trazadoras y humo (squads.js). */
   _drawSquads(grid, sim, stopped, night, S) {
-    const { units, dots, floor, bang } = this.squads.update(stopped ? 0 : Math.min(0.1, this.frameScale / 60), {
+    const { units, dots, floor, bang, sounds } = this.squads.update(stopped ? 0 : Math.min(0.1, this.frameScale / 60), {
       grid, crisis: sim.crisis, threats: sim.threats, actors: this.creatures.actors, now: sim.now, daySeconds: (window.gameInstance.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
-      dangers: window.gameInstance.dangers, bad: sim.weather.effects().street < 0.5,
+      dangers: window.gameInstance.dangers, bad: sim.weather.effects().street < 0.5, aliens: sim.aliens, night,
     });
+    const dark = this.glowLayer.visible;
     const alive = new Set();
     let made = 0;
     for (const u of units) {
@@ -1716,9 +1728,10 @@ export class PixiRenderer {
       let s = this.squadSprites.get(u.id);
       if (!s) {
         s = new Sprite(Texture.EMPTY);
-        (u.ground ? this.hazardLayer : this.objectLayer).addChild(s);
         this.squadSprites.set(u.id, s);
       }
+      const layer = u.light && dark ? this.glowLayer : u.ground ? this.hazardLayer : this.objectLayer; // las luces, por encima de la oscuridad
+      if (s.parent !== layer) layer.addChild(s);
       const key = squadKey(u.art, night, S);
       let e = this.squadTex.get(key);
       if (!e && made < 2) { // pocas imágenes nuevas por fotograma; mientras, sigue la anterior
@@ -1735,10 +1748,19 @@ export class PixiRenderer {
       s.alpha = u.alpha;
       s.scale.set(flip / d, 1 / d);
       s.position.set(Math.round((p.x - ox * flip) * d) / d, Math.round((p.y - (u.lift || 0) - oy) * d) / d);
-      rank(s, u.sky ? 9000 + u.sky : (u.x + u.y - 0.125) * 4);
+      rank(s, u.sky ? 9000 + u.sky : u.light && u.ground ? (u.x + u.y - 2) * 4 : (u.x + u.y - 0.125) * 4);
+      if (u.lit && dark) { // lo que alumbra el rayo: la misma figura sumada a la noche
+        if (!s.shine) this.glowLayer.addChild(s.shine = new Sprite(s.texture));
+        s.shine.texture = s.texture;
+        s.shine.scale.copyFrom(s.scale);
+        s.shine.position.copyFrom(s.position);
+        s.shine.alpha = u.lit * u.alpha;
+        rank(s.shine, (u.x + u.y) * 4 + 1);
+      } else if (s.shine) { s.shine.destroy(); s.shine = null; }
     }
     for (const [id, s] of this.squadSprites) {
       if (alive.has(id)) continue;
+      if (s.shine) s.shine.destroy();
       s.destroy();
       this.squadSprites.delete(id);
     }
@@ -1766,6 +1788,7 @@ export class PixiRenderer {
     const v = this.view;
     const audio = window.gameInstance && window.gameInstance.audio;
     if (bang && audio && audio.playSalvo && v && bang.x > v.x0 && bang.x < v.x1 && bang.y > v.y0 && bang.y < v.y1) audio.playSalvo();
+    if (audio && v) for (const q of sounds) if (q.x > v.x0 && q.x < v.x1 && q.y > v.y0 && q.y < v.y1) audio.play(q.name);
   }
 
   /** Hojas, copos, mariposas, luciérnagas, pájaros y destellos de ventana, solo de cerca. */

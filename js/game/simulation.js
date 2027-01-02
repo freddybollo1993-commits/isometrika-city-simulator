@@ -19,6 +19,7 @@ import { CrisisSystem } from './crisis.js';
 import { RecoverySystem } from './recovery.js';
 import { RepairSystem, REPAIR } from './repairs.js';
 import { RemainsSystem } from './remains.js';
+import { AlienSystem } from './aliens.js';
 import { WeatherSystem } from './weather.js';
 import { money } from './format.js';
 import { jobsAdvice } from './jobs.js';
@@ -95,6 +96,7 @@ export class Simulation {
     this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
     this.crisis = new CrisisSystem(this); // la gran crisis anunciada
     this.remains = new RemainsSystem(this); // lo que dejan las criaturas vencidas
+    this.aliens = new AlienSystem(this); // platillos que se llevan vecinos
     this.repairs = new RepairSystem(this); // quién arregla lo que se rompe, el seguro y las pérdidas
     this.recovery = new RecoverySystem(this); // salida de una ciudad en quiebra o abandonada
     this.quiet = false; // avanzando días de prueba: sin avisos en pantalla
@@ -665,7 +667,7 @@ export class Simulation {
   /** Avanza dentro del día (0…1): los equipos en camino llegan a su hora. Devuelve los avisos. */
   advance(progress) {
     this.dayClock = progress;
-    return [...this.crisis.arrivals(), ...this.threats.arrivals(), ...this.disasters.advance()];
+    return [...this.crisis.arrivals(), ...this.threats.arrivals(), ...this.aliens.arrivals(), ...this.disasters.advance()];
   }
 
   tick(camera) {
@@ -724,6 +726,7 @@ export class Simulation {
     }
     // El tiempo de hoy y los fenómenos fuertes, antes de contar nada
     this.events.push(...this.disasters.update());
+    this.events.push(...this.aliens.update(this.day)); // antes del censo: quién falta y quién vuelve
     const sky = this.weather.effects();
     let storage = 0;
     const newPhase = this.region.advance(this.day);
@@ -919,7 +922,7 @@ export class Simulation {
             privateActiveWorkers += activeW;
             privateCapacity += maxW;
             const rev = (levelData.revenue || def.revenuePerJob || 44.0);
-            const outdoor = OPEN_AIR.has(def.id) ? sky.street : sky.shops; // con lluvia nadie se sienta en la terraza
+            const outdoor = (OPEN_AIR.has(def.id) ? sky.street : sky.shops) * this.aliens.shops; // con lluvia nadie se sienta en la terraza
             const cut = this.repairs.cutOff(gx, gy, b.size || def.size || 1) ? REPAIR.SHOP_ROAD : 1; // con la calle rota delante entra menos gente
             const storeRevenue = activeW * rev * opEff * supplyMod * priceIndex * outdoor * cut * this.districts.salesFactor(gx, gy);
             totalCommercialRevenue += storeRevenue;
@@ -1167,7 +1170,7 @@ export class Simulation {
     const shows = this.remains.happiness();
     if (shows > 0) addHappiness('🦴', 'Exposición de restos', shows);
 
-    for (const m of [...this.weather.moods(), ...this.disasters.happiness()]) addHappiness(m.icon, m.label, m.value);
+    for (const m of [...this.weather.moods(), ...this.disasters.happiness(), ...this.aliens.moods()]) addHappiness(m.icon, m.label, m.value);
 
     if (damagedCount > 0) {
       addHappiness('🏚️', 'Edificios dañados', -Math.min(12, damagedCount));
@@ -1296,7 +1299,7 @@ export class Simulation {
         logisticsCapacity,
         priceIndex,
         cycle: this.region.phase,
-        tourism: this.season.tourism * sky.tourism,
+        tourism: this.season.tourism * sky.tourism * this.aliens.tourism,
         householdCitizens: Array.from(this.citizens.citizens.values()),
         stateStartFunds,
         corpStartFunds,
@@ -1439,6 +1442,7 @@ export class Simulation {
       threats: this.threats.serialize(),
       crisis: this.crisis.serialize(),
       remains: this.remains.serialize(),
+      aliens: this.aliens.serialize(),
       disasters: this.disasters.serialize(),
       battery: Math.round(this.battery || 0),
       repairs: this.repairs.serialize(),
@@ -1482,6 +1486,7 @@ export class Simulation {
     this.threats.deserialize(data.threats);
     this.crisis.deserialize(data.crisis);
     this.remains.deserialize(data.remains);
+    this.aliens.deserialize(data.aliens);
     this.disasters.deserialize(data.disasters);
     this.repairs.deserialize(data.repairs);
     this.battery = data.battery || 0;

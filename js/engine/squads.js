@@ -13,6 +13,7 @@ import { cordonRadius } from './pixel/threat-art.js';
 import { standBy, BODY as GIRTH } from './creatures.js';
 import { roadPath, along } from './convoy.js';
 import { Rescue } from './rescue.js';
+import { Visitors } from './visitors.js';
 
 const TEAM = {
   assault: { look: 'soldier', act: 'aim', men: 9, cars: ['apc', 'apc'], color: '#7d8a52', heli: true, fire: 'gun' },
@@ -36,7 +37,7 @@ const iso = (x, y) => ({ x: (x - y) * 16, y: (x + y) * 8 });
 const ease = (t) => 1 - (1 - t) ** 3;
 
 // --- efectos en píxeles -----------------------------------------------------
-const CELL = 0.5; // lado de un píxel de efecto, en píxeles de mundo
+export const CELL = 0.5; // lado de un píxel de efecto, en píxeles de mundo
 const snap = (v) => Math.round(v / CELL) * CELL;
 const MAX_PUFFS = 120;
 const SMOKE = [0xd8dce0, 0xb9c0c8, 0x9aa3ad];
@@ -151,7 +152,7 @@ const tiltOf = (from, to) => {
   return a < 0.32 ? 0 : a < 0.9 ? 1 : 2;
 };
 /** Explosión: núcleo claro, anillo de fuego que se abre y humo oscuro que sube. `k`: tamaño. */
-function blast(x, y, k, puffs) {
+export function blast(x, y, k, puffs) {
   puffs.push({ x, y, vx: 0, vy: 0, r: 12 * k, life: 0.34, ramp: RING, glow: true, ring: true });
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + Math.random();
@@ -396,17 +397,18 @@ export class Squads {
     this.shots = []; // trazadoras en vuelo
     this.puffs = []; // humo, chispas y espuma
     this.rescue = new Rescue(); // policía, bomberos y curiosos tras un derrumbe
+    this.visitors = new Visitors(); // la nave, su rayo, el camión antiaéreo y lo que dejan detrás
     this.convoys = new Map(); // equipos de camino: { path, plan, at, ends }
   }
 
   /**
    * Avanza `dt` segundos.
    * @param {{grid, crisis, threats, actors: Map}} world `actors`: criaturas en pantalla (creatures.js)
-   * @returns {{units: object[], dots: object[], floor: object[], bang: object|null}}
+   * @returns {{units: object[], dots: object[], floor: object[], bang: object|null, sounds: object[]}}
    *   `dots` y `floor` (lo que va pegado al suelo): { x, y, w, h, color, alpha, glow }
    */
-  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40, dangers = null, bad = false }) {
-    const out = { units: [], dots: [], floor: [], puffs: [], shots: [], bang: null };
+  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40, dangers = null, bad = false, aliens = null, night = false }) {
+    const out = { units: [], dots: [], floor: [], puffs: [], shots: [], bang: null, sounds: [] };
     const live = new Set();
     const coming = new Set();
     /** Convoy por la calle hasta que da la hora de llegada. */
@@ -478,6 +480,7 @@ export class Squads {
       q.step(dt, q.actor, out);
       for (let i = from; i < out.units.length; i++) out.units[i].id = `${id}:${out.units[i].id}`;
     }
+    this.visitors.update(dt, { grid, aliens, now, daySeconds, night, bad, dangers }, out);
     this._fly(dt, out);
     if (dangers) out.units.push(...this.rescue.update(dt, { grid, falls: dangers.falls, list: dangers.list, bad }));
     return out;

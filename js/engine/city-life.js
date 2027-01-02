@@ -23,6 +23,7 @@ import { damageTier } from './pixel/effects-art.js';
 
 const WALK = 0.42; // casillas por segundo
 const RUN = 0.95;
+const STARE = ['lookup', 'lookup', 'point', 'photo', 'phone', 'watch'];
 const HASTE = 0.55; // a paso ligero, con las maletas
 const EXIT = 16; // segundos que tiene la gente para salir de un edificio que se rompe
 const NEW_FIGURES = 5; // figuras nuevas por fotograma, para que no haya tirón al llegar a una zona llena
@@ -580,6 +581,10 @@ export class LotLife {
 
   _decide(p) {
     if (this.alarm) { this._flee(p); return; }
+    if (this.sight && !p.fixed && !p.locker && this.random() < 0.8) { // hay algo que ver en el cielo
+      this._act(p, this._pick(STARE), 1.6 + this.random() * 2);
+      return;
+    }
     const c = this.cast;
     if (p.home) { this._goHome(p); return; }
     if (p.locker) { this._lock(p); return; }
@@ -1324,6 +1329,7 @@ export class CityLife {
         const gv = (by / 8 - bx / 16) / 2 + life.h / 2;
         const scare = threats.find((t) => !t.soft && Math.hypot(t.x - gu, t.y - gv) < t.r + life.w / 2);
         lot.setAlarm(!!scare, scare && scare.kind);
+        lot.sight = !!(street && street.traffic && street.traffic.sights || []).some((t) => Math.hypot(t.x - gu, t.y - gv) < t.r);
         lot.gx = gu - life.w / 2;
         lot.gy = gv - life.h / 2;
         this._callIn(lot);

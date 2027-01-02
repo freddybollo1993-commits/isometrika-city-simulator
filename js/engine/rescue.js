@@ -29,7 +29,7 @@ const GAWK = ['watch', 'point', 'photo', 'phone', 'shrug', 'listen'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** ¿Se puede poner alguien en esta casilla? */
-const free = (grid, x, y) => {
+export const free = (grid, x, y) => {
   const t = grid.getTile(Math.floor(x), Math.floor(y));
   return !!t && t.terrain !== 'water' && !t.flooded && (!t.building || t.building.id === 'road');
 };
@@ -66,7 +66,7 @@ export function rubbleSpots(grid, { gx, gy, w, h }, count) {
 }
 
 /** Lleva un sitio de la calzada a la acera de su tramo. */
-const toKerb = (grid, s) => {
+export const toKerb = (grid, s) => {
   const [x, y] = [Math.floor(s.x), Math.floor(s.y)];
   let t = grid.getTile(x, y);
   if (!t || !t.building || t.building.id !== 'road') return s;

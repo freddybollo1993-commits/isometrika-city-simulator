@@ -7,8 +7,9 @@
 
 import { CONFIG, DESIGNS } from './config.js';
 import { CRISIS } from './crisis-config.js';
-import { collectionIds, CREATURE_NAMES } from './collection.js';
+import { collectionIds, CREATURE_NAMES, SHIP_NAMES } from './collection.js';
 import { renderCreature, ACTIONS, CREATURES } from '../engine/pixel/creature-model.js';
+import { renderShip, SHIPS } from '../engine/pixel/ship-art.js';
 import { pixelJob, renderPixelJob, seasonState } from '../engine/pixel/pixel-buildings.js';
 import { VEHICLES, WALKERS, WALK_FRAMES, renderVehicle } from '../engine/pixel/vehicle-art.js';
 import { renderPortrait } from '../engine/pixel/walker-portrait.js';
@@ -39,7 +40,7 @@ export class CollectionHub {
   }
 
   open() {
-    this.collection.record(this.game.grid, this.game.simulation.crisis, this.game.simulation.threats, this.game.simulation.remains);
+    this.collection.record(this.game.grid, this.game.simulation.crisis, this.game.simulation.threats, this.game.simulation.remains, this.game.simulation.aliens);
     this.item = null;
     this.el.hidden = false;
     this._grid();
@@ -59,7 +60,7 @@ export class CollectionHub {
     const buildings = collectionIds().map((id) => ({ type: 'building', id, name: CONFIG.BUILDINGS[id].name, locked: !this.collection.has(id) }));
     const vehicles = Object.keys(VEHICLES).map((id) => ({ type: 'vehicle', id, name: VEHICLE_NAMES[id] || id }));
     const walkers = Object.keys(WALKERS).map((id) => ({ type: 'walker', id, name: WALKER_NAMES[id] || id }));
-    const creatures = Object.entries(CREATURE_NAMES).map(([id, name]) => ({ type: 'creature', id, name, locked: !this.collection.hasCreature(id) }));
+    const creatures = Object.entries({ ...CREATURE_NAMES, ...SHIP_NAMES }).map(([id, name]) => ({ type: 'creature', id, name, locked: !this.collection.hasCreature(id) }));
     return { Edificios: buildings, Criaturas: creatures, Vehículos: vehicles, Vecinos: walkers };
   }
 
@@ -82,6 +83,16 @@ export class CollectionHub {
       ctx.drawImage(ground, 0, 0);
       ctx.drawImage(out.body.toCanvas(), 0, 0);
       return canvas;
+    }
+    const ship = SHIPS[item.id];
+    if (item.type === 'creature' && ship) { // una nave: gira sus luces, no anda
+      const density = view.action === 'idle' ? S : Math.min(S, 2);
+      const key = [item.id, view.frame % ship.frames, view.night, density].join('|');
+      if (!this.poses.has(key)) {
+        if (this.poses.size > 60) this.poses.clear();
+        this.poses.set(key, renderShip({ kind: item.id, frame: view.frame % ship.frames, night: view.night, S: density }).canvas.toCanvas());
+      }
+      return this.poses.get(key);
     }
     if (item.type === 'creature') {
       const density = view.action === 'idle' ? S : Math.min(S, 2); // en movimiento, menos densidad: van muchos fotogramas
@@ -159,6 +170,7 @@ export class CollectionHub {
 
   /** Giros que de verdad se ven distintos (el arte de muchos edificios repite dos a dos). */
   _rotations(item, view) {
+    if (SHIPS[item.id]) return [0]; // las naves vuelan siempre de la misma cara
     if (item.type === 'creature') return [0, 1, 2, 3, 4, 5, 6, 7];
     const seen = new Map();
     for (let r = 0; r < 4; r++) {
@@ -190,7 +202,7 @@ export class CollectionHub {
       this.rotations.length > 1 ? `<button class="col-btn" data-act="turn">${this._turnLabel()}</button>` : '',
       this.rotations.length > 1 ? `<button class="col-btn" data-act="spin">${view.spin ? '⏸ Parar' : '▶ Girar solo'}</button>` : '',
       item.type === 'walker' ? '' : `<button class="col-btn" data-act="night">${view.night ? '☀️ Día' : '🌙 Noche'}</button>`,
-      item.type === 'creature' && !CREATURES[item.id].still ? `<button class="col-btn" data-act="action">🐾 ${ACTION_NAMES[view.action]}</button>` : '',
+      item.type === 'creature' && CREATURES[item.id] && !CREATURES[item.id].still ? `<button class="col-btn" data-act="action">🐾 ${ACTION_NAMES[view.action]}</button>` : '',
       levels > 1 ? `<button class="col-btn" data-act="level">⬆️ Nivel ${view.level}/${levels}</button>` : '',
       designs && designs.length > 1 ? `<button class="col-btn" data-act="variant">🎨 ${designs[view.variant].name}</button>` : '',
       def ? `<button class="col-btn" data-act="lot">🌳 Entorno ${view.lot + 1}/4</button>` : '',

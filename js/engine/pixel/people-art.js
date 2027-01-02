@@ -281,6 +281,8 @@ export const ACTS = {
   shrug: { n: 6, fps: 5, at: (f) => (f < 4 ? { L: [-10, 2], R: [10, 2], sink: -1, head: [1, 0], mouth: f === 1 } : { L: [-7, 5], R: [7, 5] }) },
   stoop: { n: 8, fps: 5, at: (f) => ({ crouch: pick(f, [1, 3, 4, 4, 4, 4, 3, 1]), L: [1, 9], R: [6, 9], head: [1, 1] }) }, // se ata el zapato o recoge algo
   lookup: { n: 8, fps: 3, at: (f) => ({ head: [f > 3 ? 1 : 0, -1], R: f > 1 && f < 6 ? [10, -5] : [7, 5], L: [-7, 5], mouth: f === 3 || f === 4 }) },
+  float: { n: 8, fps: 7, at: (f) => ({ L: [-9, pick(f, [-4, -6, -7, -6, -3, 0, 1, -1])], R: [9, pick(f, [0, 1, -1, -4, -6, -7, -6, -3])], legs: [pick(f, [[-3, 0], [-4, 1], [-3, 2], [-1, 1], [1, 0], [2, 0], [1, 1], [-1, 1]]), pick(f, [[2, 2], [1, 1], [-1, 0], [0, 0], [2, 0], [4, 1], [5, 2], [4, 2]])], head: [0, -1], mouth: f % 4 < 3 }) }, // sin suelo bajo los pies
+  dizzy: { n: 12, fps: 6, at: (f) => ({ head: [pick(f, [-1, -1, 0, 1, 1, 1, 1, 0, -1, -1, 0, 0]), f % 6 === 2 ? 1 : 0], L: [-8, pick(f, [2, 1, 2, 3, 4, 4, 3, 2, 1, 1, 2, 3])], R: f > 7 ? [3, -4] : [8, pick(f, [4, 4, 3, 2, 1, 1, 2, 3])], sink: f % 6 > 3 ? 1 : 0, blink: f % 6 < 2, mouth: f === 4 || f === 9 }) },
   // sentados
   sitLaugh: { n: 6, fps: 8, sit: true, at: (f) => ({ ...ACTS.laugh.at(f) }) },
   sitYawn: { n: 8, fps: 4, sit: true, at: (f) => ({ ...ACTS.yawn.at(f), dy: 0 }) },
@@ -378,13 +380,15 @@ const KIDS = [['short', 'side', 'curly', 'quiff', 'afro'], ['bob', 'pony', 'long
 const NAPE = ['..hhhhh..', '.hHHHhhk.', 'hHHHhhhhk', 'hHHhhhhhk', 'hHhhhhhhk', 'hhhhhhhkk', 'hhhhhhhkk', '.hhhhhkk.', '...sdd...'];
 
 /** Qué sombrero es cada color de los repartos: casco, paja, gorra de plato, gorro de lana o visera. */
-const HATS = { '#4d5a34': 'helmet', '#f6c62c': 'helmet', '#f3f5f8': 'helmet', '#facc15': 'helmet', '#3f8fd0': 'helmet', '#c8372d': 'helmet', '#e2c079': 'straw', '#d9b36a': 'straw', '#1f2f55': 'plate', '#c0392b': 'wool' };
+const FOIL = ['#4d5866', '#6e7b8b', '#93a4b5', '#b8c7d9', '#f4f8ff'].map(hex);
+const HATS = { '#4d5a34': 'helmet', '#f6c62c': 'helmet', '#f3f5f8': 'helmet', '#facc15': 'helmet', '#3f8fd0': 'helmet', '#c8372d': 'helmet', '#e2c079': 'straw', '#d9b36a': 'straw', '#1f2f55': 'plate', '#c0392b': 'wool', '#c3d2de': 'foil' };
 const HAT_ART = {
   // 1–4 rampa, b banda, * insignia
   helmet: [-3, ['...3443...', '..344322..', '.34432221.', '.34332221.', '1333222211', '.......111']],
   straw: [-3, ['....333....', '...34322...', '...33221...', '...bbbbb...', '34433322211', '..1111111..']],
   plate: [-2, ['.334432221.', '33332222111', '..bb*bbbb..', '..11111111.', '......bbbb.']],
   wool: [-3, ['....44....', '..334432..', '.33432221.', '.34343212.', '.b3b3b2b1.', '..........']],
+  foil: [-4, ['.....4421', '....432..', '..34321..', '..432321.', '.34231321', '.2111111.']], // papel de aluminio arrugado
   cap: [-2, ['..33432..', '.3443221.', '33432221.', '333222211..', '.....11111.']],
 };
 
@@ -667,7 +671,7 @@ export function drawFigure(o = {}, act = 'stand', f = 0, width = FIG.W) {
     if (p.mask) { g.block(hx - 3, y0 + 2, 8, 7, C.dark); g.rect(hx - 1, y0 + 4, 5, 2, C.screen); g.set(hx, y0 + 4, C.paper); }
   }
   if (hatKind) {
-    const t = toneRamp(hex(o.hat));
+    const t = hatKind === 'foil' ? FOIL : toneRamp(hex(o.hat));
     const [from, art] = HAT_ART[hatKind];
     const flip = o.back ? art.map((l) => (hatKind === 'cap' || hatKind === 'helmet' ? l.replace(/1+(\.*)$/, (m) => '.'.repeat(m.length)) : hatKind === 'plate' && /^\.+b/.test(l) && !l.includes('*') ? '' : l.replace('*', 'b'))) : art;
     stamp(flip, from + 1, { 1: t[1], 2: t[2], 3: t[3], 4: t[4], b: hatKind === 'wool' ? t[0] : hatKind === 'plate' ? hex('#10182e') : hex('#7a4a2a'), '*': hex('#f6c62c') });

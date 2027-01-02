@@ -12,7 +12,7 @@ import { renderVehicle, renderWalker } from './vehicle-art.js';
 import { FIG, figurePixels } from './people-art.js';
 import { enlarge } from './enlarge.js';
 import { litPixels } from '../street-light.js';
-import { renderCreature } from './creature-model.js';
+import { renderActor } from './ship-art.js';
 import { paintGrassChunk } from './ground-hd.js';
 import { nightGlow } from './night-glow.js';
 import { contentBox } from './fine-kit.js';
@@ -100,7 +100,7 @@ function bake({ id, kind, params, trim }, send) {
       return;
     }
     if (kind === 'creature') {
-      const c = renderCreature(params);
+      const c = renderActor(params);
       const agent = layer(c.canvas);
       light(c.glow, trim);
       send({ id, agent, glow: c.glow, ox: c.ox, oy: c.oy, S: c.S }, c.glow ? [agent.buf, c.glow.data.buffer] : [agent.buf]);

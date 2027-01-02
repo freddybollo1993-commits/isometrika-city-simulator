@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20270101-1754';
+const BUILD = '20270102-0757';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -118,6 +118,7 @@ const PRECACHE = [
   '/js/engine/pixel/scenery-art.js',
   '/js/engine/pixel/school-art.js',
   '/js/engine/pixel/shield-art.js',
+  '/js/engine/pixel/ship-art.js',
   '/js/engine/pixel/shop-art.js',
   '/js/engine/pixel/shop-kit.js',
   '/js/engine/pixel/shop-mesh.js',
@@ -139,6 +140,7 @@ const PRECACHE = [
   '/js/engine/pixel/university-art.js',
   '/js/engine/pixel/utility-art.js',
   '/js/engine/pixel/vehicle-art.js',
+  '/js/engine/pixel/visit-art.js',
   '/js/engine/pixel/walker-portrait.js',
   '/js/engine/pixel/water-mesh.js',
   '/js/engine/pixel/weather-art.js',
@@ -148,6 +150,7 @@ const PRECACHE = [
   '/js/engine/renderer.js',
   '/js/engine/rescue.js',
   '/js/engine/road-access.js',
+  '/js/engine/ship-actor.js',
   '/js/engine/signals.js',
   '/js/engine/squads.js',
   '/js/engine/street-light.js',
@@ -156,11 +159,14 @@ const PRECACHE = [
   '/js/engine/threat-markers.js',
   '/js/engine/title-scene.js',
   '/js/engine/traffic.js',
+  '/js/engine/visitors.js',
   '/js/engine/weather-canvas.js',
   '/js/engine/weather-pixi.js',
   '/js/engine/weather-view.js',
   '/js/engine/wreck-life.js',
   '/js/game/activity.js',
+  '/js/game/alien-card.js',
+  '/js/game/aliens.js',
   '/js/game/area-planner.js',
   '/js/game/audio.js',
   '/js/game/build-catalog.js',
