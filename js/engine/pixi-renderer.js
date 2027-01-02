@@ -19,7 +19,7 @@ import { rank, settleRanks, hide, show, enter, takeSpare } from './depth.js';
 import { CONFIG, variantAt } from '../game/config.js';
 import { nightGlow } from './pixel/night-glow.js';
 import { LIGHTS, polesOf, lightOf, footOf, glowAt, signalPost, signalLine, lineOf, covered, signalGlow } from './signals.js';
-import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, plainTwin, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { wildOffset, isNight, shutNow, PIXEL_ART_IDS, DETAIL_LEVELS, defaultDetail, seasonState, skyTint, pixelKey, plainTwin, pixelJob, renderPixelJob, detailFor, wildTree, wildTreeKey, hoodLotKey, hoodLotJob, wildTreeJob } from './pixel/pixel-buildings.js';
 import { sways } from './pixel/landscape.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
@@ -28,6 +28,7 @@ import { AmbientLife } from './ambient-life.js';
 import { WeatherLayers } from './weather-pixi.js';
 import { WreckLife } from './wreck-life.js';
 import { CityLife } from './city-life.js';
+import { cutByLot } from './lot-cut.js';
 import { StreetLight } from './street-light.js';
 import { MIST_HEX, OUTER_TREES, outsideTile } from './pixel/outskirts.js';
 import { agentKey, renderAgent, vehicleParams, walkerParams } from './pixel/vehicle-art.js';
@@ -37,6 +38,8 @@ import { recordError, noteGpuLoss, setEngineResult, setCurrentEngine } from '../
 import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
 import { districtMarks } from './district-marks.js';
+import { markHood } from './hood-look.js';
+import { HoodPlan } from './hood-plan.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderActor } from './pixel/ship-art.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
@@ -242,6 +245,8 @@ export class PixiRenderer {
     this.creatures = new CreatureActors();
     this.creatureSprites = new Map();
     this.squads = new Squads(); // equipos que responden a las criaturas
+    this.hoodPlan = new HoodPlan(); // qué se ve en los solares de cada barrio
+    this.inView = (x, y) => { const v = this.view; const p = IsoMath.gridToIso(x, y); return !!v && p.x > v.x0 && p.x < v.x1 && p.y > v.y0 && p.y < v.y1; };
     this.squadSprites = new Map();
     this.squadTex = new Map();
     this.squadFloor = new Graphics(); // mangueras tendidas
@@ -865,19 +870,28 @@ export class PixiRenderer {
 
   /** Árbol suelto del mapa en pixel art (comparte caché y trabajadores con los edificios). */
   _treeEntry(gx, gy, deco) {
-    const sig = wildTreeKey(gx, gy, deco, this.seasonKey, this.detailS);
+    const [S, look] = [this.detailS, this.qLook];
+    return this._pieceEntry(wildTreeKey(gx, gy, deco, this.seasonKey, S), () => wildTreeJob(gx, gy, deco, look, S));
+  }
+
+  /** Lo que se ve en un solar de un barrio (hood-plan.js). */
+  _lotEntry(spot, night) {
+    const [S, look] = [this.detailS, this.qLook];
+    return this._pieceEntry(hoodLotKey(spot, this.seasonKey, S, night), () => hoodLotJob(spot, look, S, night));
+  }
+
+  /** Pieza suelta de una casilla sin edificio. */
+  _pieceEntry(sig, make) {
     let entry = this.textureCache.get(sig);
     if (!entry) {
       if (this.workers && !this.badSigs.has(sig)) {
-        const [S, look] = [this.detailS, this.qLook];
-        this._ask(sig, () => (this.textureCache.has(sig) ? null : wildTreeJob(gx, gy, deco, look, S)));
+        this._ask(sig, () => (this.textureCache.has(sig) ? null : make()));
         return { sig, entry: null };
       }
-      const job = wildTreeJob(gx, gy, deco, this.qLook, this.detailS);
       if (this.bakedThisFrame > 0 && performance.now() > this.bakeDeadline) return { sig, entry: null };
       this.bakedThisFrame++;
-      const out = renderPixelJob(job);
-      entry = this._makePixelEntry({ body: out.body, ground: out.ground }, out.ox, out.oy, out.S, []);
+      const out = renderPixelJob(make());
+      entry = this._makePixelEntry({ body: out.body, ground: out.ground }, out.ox, out.oy, out.S, out.emitters || [], [], null, out.glow);
       entry.bytes = this._entryBytes(entry);
       this.cacheBytes += entry.bytes;
       this.textureCache.set(sig, entry);
@@ -1048,6 +1062,7 @@ export class PixiRenderer {
     let fresh = false;
 
     const zoomS = this.detailS;
+    this.hoodPlan.update(sim, grid);
     const nightNow = isNight(dayProgress) && this.detailMax > 1; // en calidad Normal, sin este repaso
     const { resolution } = this.app.renderer;
     this.glowMix.resolution = resolution >= 2 ? resolution / 2 : resolution; // la luz es blanda: a media resolución no se nota y cuesta la cuarta parte
@@ -1078,6 +1093,7 @@ export class PixiRenderer {
           const def = CONFIG.BUILDINGS[tile.building.id];
           if (!def) continue;
           key = `b${gx},${gy}`;
+          if (near) markHood(sim, tile.building, def, gx, gy);
           if (tile.building.construction) sites.push({ b: tile.building, gx, gy });
           const existing = this.objects.get(key);
           this._hurry(near, existing, gx, gy, tile.building.w || tile.building.size || 1);
@@ -1113,7 +1129,15 @@ export class PixiRenderer {
           }
           texture = entry.texture;
         } else {
-          continue;
+          const spot = this.hoodPlan.at(gx, gy, tile);
+          if (!spot) continue;
+          key = `h${gx},${gy}`;
+          const now = this.objects.get(key);
+          if (!near) { if (now) seen.add(key); continue; } // fuera de la vista no hace falta
+          this._hurry(near, now, gx, gy);
+          ({ sig, entry } = this._lotEntry(spot, isNight(dayProgress)));
+          if (!entry) { if (now) seen.add(key); continue; } // es adorno: la carga no lo espera
+          texture = entry.texture;
         }
 
         seen.add(key);
@@ -1718,7 +1742,7 @@ export class PixiRenderer {
   _drawSquads(grid, sim, stopped, night, S) {
     const { units, dots, floor, bang, sounds } = this.squads.update(stopped ? 0 : Math.min(0.1, this.frameScale / 60), {
       grid, crisis: sim.crisis, threats: sim.threats, actors: this.creatures.actors, now: sim.now, daySeconds: (window.gameInstance.currentTickInterval || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000,
-      dangers: window.gameInstance.dangers, bad: sim.weather.effects().street < 0.5, aliens: sim.aliens, night,
+      dangers: window.gameInstance.dangers, bad: sim.weather.effects().street < 0.5, aliens: sim.aliens, night, hood: { plan: this.hoodPlan, districts: sim.districts, seen: this.inView },
     });
     const dark = this.glowLayer.visible;
     const alive = new Set();
@@ -1911,19 +1935,22 @@ export class PixiRenderer {
         h.position.set(a.x - e.ox - e.glowMargin, a.y - e.oy - e.glowMargin);
         rank(h, a.z === undefined ? (a.px + a.py) * 4 - 0.4 : a.z + 0.02);
       } else if (s.halo) hide(s.halo);
-      if (s.texture !== e.texture) s.texture = e.texture;
       s.scale.set(1 / e.S);
       s.position.set(Math.round((a.x - e.ox) * e.S) / e.S, Math.round((a.y - e.oy) * e.S) / e.S);
+      const cut = a.kind === 'car' && a.lot && a.z !== undefined ? this._lotCut(s, a, e) : null; // lo que tiene delante en su parcela
+      const texture = cut ? s.cutTex : e.texture;
+      if (s.texture !== texture) s.texture = texture;
       const z = a.z === undefined ? (a.px + a.py) * 4 - 0.5 : a.z;
       rank(s, z); // justo antes de un edificio de la misma profundidad; en su parcela, delante
       s.alpha = a.alpha === undefined ? 1 : a.alpha;
       if (a.kind === 'walker') this.heads.push({ x: a.x, y: a.y, z: z / 4, seed: a.seed, alpha: s.alpha, flip: a.seed % 2 === 0 });
       if (!this.streetLight.on || !e.px) StreetLight.off(s.light);
-      else if (s.lightOf === a && s.lightArt === e && (this.frame + s.number) % lightTurn) StreetLight.follow(s.light, s, a.x, a.y);
+      else if (s.lightOf === a && s.lightArt === (cut || e) && (this.frame + s.number) % lightTurn) StreetLight.follow(s.light, s, a.x, a.y);
       else {
         s.lightOf = a;
-        s.lightArt = e;
-        this.streetLight.cast(s, e, () => e.px, { x: a.x, y: a.y, z, size: a.kind === 'car' ? 1.7 : 1, self: a }, s.light);
+        s.lightArt = cut || e;
+        if (cut) (s.cutArt = s.cutArt || {}).loose = cut;
+        this.streetLight.cast(s, cut ? s.cutArt : e, () => e.px, { x: a.x, y: a.y, z, size: a.kind === 'car' ? 1.7 : 1, self: a }, s.light);
       }
     });
     for (const [a, s] of own) {
@@ -1932,9 +1959,42 @@ export class PixiRenderer {
       if (s.halo) hide(s.halo);
       StreetLight.off(s.light);
       s.lightOf = null;
+      this._dropCut(s);
       own.delete(a);
       free.push(s);
     }
+  }
+
+  /**
+   * Coche dentro de una parcela: su imagen sin lo que le tapa el edificio (lot-cut.js), en la textura propia del sprite.
+   * Devuelve { px, w, h } o null si se ve entero. Solo se rehace cuando se mueve o cambia algo.
+   */
+  _lotCut(s, a, e) {
+    const obj = this.objects.get(`b${a.lot.gx},${a.lot.gy}`);
+    const life = obj && obj.entry && obj.sprite && obj.entry.life;
+    if (!life || !life.dep || !e.px) return null;
+    const X = s.x + e.ox - (obj.sprite.x - obj.entry.offX);
+    const Y = s.y + e.oy - (obj.sprite.y - obj.entry.offY);
+    const was = s.cut;
+    if (was && was.e === e && was.life === life && was.X === X && was.Y === Y && was.dir === a.dir) return was.loose;
+    const px = cutByLot(e, { X, Y, dir: a.dir }, life);
+    const { w, h } = e.px;
+    s.cut = { e, life, X, Y, dir: a.dir, loose: px && { px, w, h } };
+    if (!px) return null;
+    if (s.cutTex && (s.cutTex.width !== w || s.cutTex.height !== h)) { s.texture = Texture.EMPTY; this.store.drop(s.cutTex); s.cutTex = null; }
+    if (s.cutTex) this.store.write(s.cutTex, px); else s.cutTex = this.store.add(px, w, h, 'small', { fixed: true });
+    return s.cut.loose;
+  }
+
+  /** El coche se fue: suelta las imágenes recortadas de su sprite. */
+  _dropCut(s) {
+    if (s.cutTex) { s.texture = Texture.EMPTY; this.store.drop(s.cutTex); }
+    const lit = s.cutArt;
+    if (lit) {
+      if (s.light.lit && (s.light.lit.texture === lit.tex || s.light.lit.texture === lit.old)) s.light.lit.texture = Texture.EMPTY;
+      for (const t of [lit.tex, lit.old]) if (t) this.store.drop(t);
+    }
+    s.cutTex = s.cut = s.cutArt = null;
   }
 
   _keepAgent(key, e) {

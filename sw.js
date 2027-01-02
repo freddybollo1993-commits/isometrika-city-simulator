@@ -7,7 +7,7 @@
  */
 
 // <precache> (lo rellena scripts/stamp-version.js: no editar a mano)
-const BUILD = '20270102-0757';
+const BUILD = '20270102-1146';
 const PRECACHE = [
   '/',
   '/css/finance-hud.css',
@@ -42,7 +42,11 @@ const PRECACHE = [
   '/js/engine/depth.js',
   '/js/engine/district-marks.js',
   '/js/engine/figure-desk.js',
+  '/js/engine/hood-life.js',
+  '/js/engine/hood-look.js',
+  '/js/engine/hood-plan.js',
   '/js/engine/iso.js',
+  '/js/engine/lot-cut.js',
   '/js/engine/occlusion.js',
   '/js/engine/parking.js',
   '/js/engine/pixel/agro-art.js',
@@ -79,6 +83,11 @@ const PRECACHE = [
   '/js/engine/pixel/garden-kit.js',
   '/js/engine/pixel/ground-hd.js',
   '/js/engine/pixel/hi-bit.js',
+  '/js/engine/pixel/hood-art.js',
+  '/js/engine/pixel/hood-folk.js',
+  '/js/engine/pixel/hood-kit.js',
+  '/js/engine/pixel/hood-lots.js',
+  '/js/engine/pixel/hood-props.js',
   '/js/engine/pixel/hospital-art.js',
   '/js/engine/pixel/house-art.js',
   '/js/engine/pixel/house-mesh.js',

@@ -69,8 +69,8 @@ function openAir(c, kind, ware) {
   for (const l of [0.72, 1.72]) { m.box(2.58, 2.64, l - 0.03, l + 0.03, 0, 0.72, pm); m.box(2.56, 2.66, l - 0.05, l + 0.05, 0, 0.08, A.stone('#b9b2a4')); m.ball([2.61, l, 0.76], 0.036, m.mat('#e0b040', null, { gloss: 0.8 }), 6); }
   K.sign('f', 2.6, 1.22, 0.55, 0.98, 0.17, 'MERCADO', { bg: ['#7a3322', '#22543f', '#274d85'][kind], rim: '#f2c14e', ink: '#fff4dc', glow: true, d: 0.035 });
   for (const f of [0.16, 0.9, 1.62]) { for (const l of [0.16, 2.0]) { m.tube([f, l, 0], [f, l, 0.78], 0.01, 0.009, A.iron, 5); } K.bulbs([f, 0.16, 0.77], [f, 2.0, 0.77], 0.12); }
-  for (const [f, l, k] of [[0.3, 0.9, 11], [1.02, 1.7, 12], [1.76, 0.9, 13]]) person(f, l, { seed: k, shirt: '#f4f1e6', apron: '#3f7a52' });
-  person(0.9, 0.7, { seed: 2, shirt: '#7c5cc4', carry: 'bag', back: true }); person(1.64, 1.4, { seed: 5, shirt: '#d9542c', back: true });
+  for (const [f, l, k] of [[0.52, 2.08, 11], [1.27, 2.1, 12], [2.14, 2.06, 13]]) person(f, l, { seed: k, shirt: '#f4f1e6', apron: '#3f7a52' });
+  person(1.5, 2.22, { seed: 2, shirt: '#7c5cc4', carry: 'bag', back: true }); person(0.78, 2.24, { seed: 5, shirt: '#d9542c', back: true });
   K.chest(2.16, 0.98, 0, 'fruit', 0.13); K.chest(1.5, 0.18, 0, null, 0.13); K.chest(1.5, 0.18, 0.08, 'greens', 0.13);
 }
 

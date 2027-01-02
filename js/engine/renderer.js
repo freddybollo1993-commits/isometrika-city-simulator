@@ -15,10 +15,12 @@ import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderActor } from './pixel/ship-art.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
 import { Squads } from './squads.js';
+import { markHood } from './hood-look.js';
+import { HoodPlan } from './hood-plan.js';
 import { squadArt, squadKey } from './pixel/squad-art.js';
 import { Preferences } from '../game/preferences.js';
 import { nightGlow } from './pixel/night-glow.js';
-import { wildOffset, isNight, shutNow, DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob } from './pixel/pixel-buildings.js';
+import { wildOffset, isNight, shutNow, DETAIL_LEVELS, defaultDetail, isPixelBuilding, seasonState, skyTint, pixelKey, pixelJob, renderPixelJob, detailFor, wildTreeKey, wildTreeJob, hoodLotKey, hoodLotJob } from './pixel/pixel-buildings.js';
 import { waterGlints, glintFrame } from './pixel/terrain-art.js';
 import { TerrainBaker } from './terrain-baker.js';
 import { MIST_HEX } from './pixel/outskirts.js';
@@ -74,6 +76,11 @@ export class Renderer {
   /** Árbol suelto del mapa en pixel art (sin suelo propio: el terreno ya está debajo). */
   _treeEntry(gx, gy, deco) {
     return this._pixelCached(wildTreeKey(gx, gy, deco, this.season.key, this.detailS), `t${gx},${gy}`, () => wildTreeJob(gx, gy, deco, this.season.look, this.detailS));
+  }
+
+  /** Lo que se ve en un solar de un barrio (hood-plan.js). */
+  _lotEntry(spot, night) {
+    return this._pixelCached(hoodLotKey(spot, this.season.key, this.detailS, night), `h${spot.gx},${spot.gy}`, () => hoodLotJob(spot, this.season.look, this.detailS, night));
   }
 
   _pixelCached(sig, cell, job) {
@@ -208,10 +215,12 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     const drawables = [];
+    this.hoodPlan = this.hoodPlan || new HoodPlan();
+    this.hoodPlan.update(sim, grid);
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
         const tile = grid.tiles[gy][gx];
-        if ((tile.building && tile.building.isRoot) || (!tile.building && tile.deco) || tile.flooded || tile.onFire) {
+        if ((tile.building && tile.building.isRoot) || (!tile.building && tile.deco) || tile.flooded || tile.onFire || this.hoodPlan.at(gx, gy, tile)) {
           const size = tile.building && tile.building.isRoot ? (tile.building.size || 1) : 1;
           drawables.push({ gx, gy, depth: gx + gy + size - 1 });
         }
@@ -251,6 +260,7 @@ export class Renderer {
       if (!b || !b.isRoot) continue;
       const def = CONFIG.BUILDINGS[b.id];
       if (!isPixelBuilding(b, def)) continue;
+      markHood(sim, b, def, gx, gy);
       const e = this._pixelEntry(b, def, gx, gy, dayProgress);
       if (!e) continue;
       const iso = IsoMath.gridToIso(gx, gy);
@@ -342,6 +352,12 @@ export class Renderer {
             const [jx, jy] = wildOffset(gx, gy);
             ctx.drawImage(te.ground, iso.x + jx - te.ox, iso.y + jy - te.oy, te.W, te.H);
             ctx.drawImage(te.body, iso.x + jx - te.ox, iso.y + jy - te.oy, te.W, te.H);
+          }
+        } else if (this.hoodPlan.at(gx, gy, tile)) {
+          const e = this._lotEntry(this.hoodPlan.at(gx, gy, tile), night);
+          if (e) {
+            addGlow(e, iso.x, iso.y);
+            for (const c of [e.ground, e.body]) ctx.drawImage(c, iso.x - e.ox, iso.y - e.oy, e.W, e.H);
           }
         }
 
@@ -2121,7 +2137,7 @@ export class Renderer {
       drawables.push({ depth: a.sky ? 9000 + a.sky : a.x + a.y - 0.875, halo: hull ? [halo, hull].filter(Boolean) : halo, image: { canvas: e.canvas, x: Math.round(p.x - e.ox), y: Math.round(p.y - e.oy), W: e.W, H: e.H, alpha: Math.max(0, a.alpha) } });
     }
     this.squads = this.squads || new Squads();
-    const squad = this.squads.update(stopped ? 0 : Math.min(0.1, (this.frameScale || 1) / 60), { grid, crisis: sim.crisis, threats: sim.threats, actors: this.beasts.actors, dangers: game && game.dangers, bad: sim.weather.effects().street < 0.5, aliens: sim.aliens, night, now: sim.now, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
+    const squad = this.squads.update(stopped ? 0 : Math.min(0.1, (this.frameScale || 1) / 60), { grid, crisis: sim.crisis, threats: sim.threats, actors: this.beasts.actors, dangers: game && game.dangers, bad: sim.weather.effects().street < 0.5, aliens: sim.aliens, night, hood: { plan: this.hoodPlan, districts: sim.districts }, now: sim.now, daySeconds: ((game && game.currentTickInterval) || CONFIG.SIMULATION.TICK_INTERVAL_MS) / 1000 });
     this.squadDots = squad.dots;
     this.squadFloor = squad.floor;
     for (const u of squad.units) {

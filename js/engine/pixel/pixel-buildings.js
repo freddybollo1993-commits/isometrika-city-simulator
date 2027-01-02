@@ -45,6 +45,9 @@ import { renderSite, siteStageOf, SITE_FAMILY } from './site-art.js';
 import { applyDamage, damageTier } from './effects-art.js';
 import { wreck, shrink } from './wreck-art.js';
 import { close as hiBit } from './hi-bit.js';
+import { dressHood, dressed } from './hood-art.js';
+import { renderHoodLot } from './hood-lots.js';
+import { HOOD } from '../hood-look.js';
 import { refine, FINE } from './fine-kit.js';
 import { nightGlow, sleepWindows } from './night-glow.js';
 
@@ -120,7 +123,8 @@ export function pixelKey(building, seasonKey, S) {
   const dmg = damageTier(building);
   const damage = dmg || building.burnt ? `:d${dmg}${building.burnt ? 'q' : ''}` : ''; // daños y hollín
   const alone = vacantNow(building) ? ':v' : '';
-  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}${alone}`;
+  const hood = building[HOOD] ? `:h${building[HOOD]}` : ''; // lo que se nota del barrio (hood-look.js)
+  return `px${lotOf(building)}:${seasonKey}:${wear >= 75 ? 2 : wear >= 50 ? 1 : 0}:s${S}${road}${cuts}${way}${site}${damage}${alone}${hood}`;
 }
 
 /**
@@ -129,7 +133,7 @@ export function pixelKey(building, seasonKey, S) {
  */
 export function plainTwin(building, def, gx, gy) {
   if (!PIXEL_ART_IDS.has(building.id) || OWN_PLACE.has(building.id) || building.construction || building.damage || building.burnt || vacantNow(building) || damageTier(building)) return building;
-  return { ...building, gx: 0, gy: 0, lot: 0, wear: 0, access: undefined, cuts: '', variant: building.variant !== undefined ? building.variant : variantAt(def, gx, gy) };
+  return { ...building, gx: 0, gy: 0, lot: 0, wear: 0, access: undefined, cuts: '', [HOOD]: '', variant: building.variant !== undefined ? building.variant : variantAt(def, gx, gy) };
 }
 const OWN_PLACE = new Set(['recreation_zone', 'service_barrier']); // su dibujo depende de dónde están
 
@@ -196,11 +200,12 @@ export function pixelJob(building, def, dayProgress, look, S) {
     closes: closing(def.id, variant), // hora a la que echa la persiana, si la tiene
     shut: shut && !building.closed && !building.suspended, // fuera de horario: persianas y luces apagadas, sin cinta
     suspended: !!building.suspended,
-    vacant: vacantNow(building),
+    vacant: vacantNow(building) || (building[HOOD] || '')[0] === 'a', // en un barrio abandonado no queda nadie
     season: look,
     seed: Math.floor(hash01(building.gx || 0, building.gy || 0, 5) * 1e6),
     damage: damageTier(building), // grietas, ventanas rotas y derrumbe (effects-art.js)
     burnt: !!building.burnt, // hollín tras un incendio
+    hood: building[HOOD] || '', // lo que se nota del barrio (hood-look.js)
     plan: planOf(building, def),
     access: building.access, // 'f' de frente, 'a'/'b' por el costado, 'n' sin calle; sin él, con los coches dibujados
   };
@@ -288,9 +293,14 @@ export function pixelJob(building, def, dayProgress, look, S) {
   };
 }
 
+/** Solar de barrio (hood-plan.js): firma y trabajo de la pieza `spot` = { piece, v }. */
+export const hoodLotKey = (spot, seasonKey, S, night) => `lot${spot.piece}.${spot.v}|${seasonKey}|s${S}${night ? 'n' : ''}`;
+export const hoodLotJob = (spot, look, S, night) => ({ kind: 'hoodlot', params: { S, piece: spot.piece, v: spot.v, season: look, night } });
+
 /** Dibuja un trabajo y le aplica los daños del edificio (las carreteras y las obras no los llevan). */
 export function renderPixelJob(job) {
   const p = job.params;
+  if (job.kind === 'hoodlot') return renderHoodLot(p);
   // las familias con volumen de verdad se dibujan como poco a densidad 2 (dañadas, a 4) y de más lejos se reducen
   const least = p.damage ? 4 : 2;
   if (MESHED.has(job.kind) && job.kind !== 'road' && p.S < least) return shrink(renderPixelJob({ kind: job.kind, params: { ...p, S: least, live: null } }), p.S);
@@ -324,7 +334,7 @@ export function renderPixelJob(job) {
       dimClosed(out, job.kind, !!p.night, p.size || 2, (p.rotation || 0) % 2 === 0 ? 'u' : 'v');
       if (out.life) closedSign(out);
     }
-    if (p.night && p.shut) out.glow = nightGlow([out.body, out.ground]); // el piloto rojo de los locales cerrados
+    if (p.night && p.shut && !(p.hood || '').includes('x')) out.glow = nightGlow([out.body, out.ground]); // el piloto rojo de los locales cerrados
     return out;
   } finally {
     hiBit.on = smooth;
@@ -352,12 +362,22 @@ const ASLEEP = { house: 0.3, tower: 0.42, social: 0.4, office: 0.45 };
 function withDamage(job) {
   const p = job.params || {};
   const fresh = !stage.survey; // al salir se deja como estaba
-  if (fresh) stage.survey = !!p.damage && BREAKS(job.kind);
+  const hood = p.hood && dressed(job.kind);
+  if (fresh) stage.survey = (!!p.damage && BREAKS(job.kind)) || !!hood;
   let out;
   try { out = drawArt(job); } finally { if (fresh) stage.survey = false; }
   const hurt = job.kind !== 'road' && job.kind !== 'site' && (p.damage || p.burnt);
   const fine = out.S >= FINE;
-  if (out.mesh) return finishMesh(out, hurt ? p : { ...p, damage: 0, burnt: 0 });
+  if (out.mesh) {
+    if (hood) { // antes que las luces: una ventana tapiada no alumbra
+      dressHood(out, p, job.kind);
+      if (out.comp) {
+        out.comp.data.fill(0);
+        for (const layer of [out.ground, out.body]) out.comp.draw(layer);
+      }
+    }
+    return finishMesh(out, hurt ? p : { ...p, damage: 0, burnt: 0 });
+  }
   const panes = hurt || (fine && !UNLIT.has(job.kind)) ? paneMask(out.body, !!p.night) : null; // antes de la luz, que cambia los colores
   if (p.night && p.vacant) sleepWindows(out.body, 1, () => 0); // vacío: todo a oscuras
   else if (p.night && ASLEEP[job.kind] && !p.closed) sleepWindows(out.body, ASLEEP[job.kind], (n) => hash01(n, plot.gx * 7 + plot.gy * 13, 77));
@@ -379,6 +399,7 @@ function finishMesh(out, p) {
   if (p.night && !p.shut && (p.damage || 0) < 2) out.glow = nightGlow([out.body, out.ground]);
   if (out.S >= FINE) refine(out, p, { geo: null });
   const { geo, casters, dep, paneMap } = out.body;
+  out.body.cover = out.body.zbuf; // qué tapa a cada vecino (life-kit.js)
   out.body.zbuf = null;
   if (p.damage && !geo) return applyDamage(out, p, paneMap || paneMask(out.body, !!p.night)); // pararrayos y baterías: se queman, no se derrumban
   if (p.burnt) applyDamage(out, { ...p, damage: 0 }, paneMap);

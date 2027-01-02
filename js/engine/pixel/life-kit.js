@@ -54,7 +54,7 @@ function frontMask(body, a) {
     const py = y0 + j;
     if (px < 0 || py < 0 || px >= body.pw || py >= body.ph) continue;
     const n = py * body.pw + px;
-    if (body.data[n * 4 + 3] && (body.tick[n] >= a.tick || (body.zbuf && body.zbuf[n] > a.key + 0.04))) {
+    if (body.data[n * 4 + 3] && (body.tick[n] >= a.tick || (body.cover && body.cover[n] > a.key + 0.04))) {
       const k = j * W + i;
       bits[k >> 3] |= 1 << (k & 7);
       any++;

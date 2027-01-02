@@ -8,6 +8,8 @@ import { refreshAccess } from '../js/engine/road-access.js';
 import { readCuts } from '../js/engine/pixel/road-art.js';
 import { parkingPlan, wayIn, hasPlan } from '../js/engine/pixel/parking-plan.js';
 import { smoothPath, alongPath } from '../js/engine/parking.js';
+import { cutByLot } from '../js/engine/lot-cut.js';
+import { renderAgent } from '../js/engine/pixel/vehicle-art.js';
 import { pixelJob, renderPixelJob, seasonState, planOf } from '../js/engine/pixel/pixel-buildings.js';
 
 /** Solar llano con una calle a lo largo de u (y = 20) o de v (x = 20) y una rotonda de manzana para dar vueltas. */
@@ -162,4 +164,20 @@ test('ocupantes: bajan del coche, entran, vuelven y el coche se va con ellos', (
   assert.equal(car.state, 'out');
   assert.ok(!lot.people.some((p) => p.agent === riders[0]), 'ya no queda nadie en la parcela');
   assert.ok(t > 3, 'no se va antes de tiempo');
+});
+
+test('aparcamiento: un coche queda detrás de los contenedores que tiene delante, y entero donde nada le tapa', () => {
+  const def = CONFIG.BUILDINGS.industrial_mass;
+  const job = pixelJob({ id: def.id, size: 5, w: 5, h: 5, level: 1, rotation: 0, variant: 0, access: 'f' }, def, 0.4, seasonState(200).look, 4, { gx: 0, gy: 0 });
+  Object.assign(job.params, { lot: 1, live: { w: 5, h: 5 } });
+  const { life } = renderPixelJob(job);
+  const seen = (px) => { let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i]) n++; return n; };
+  const look = (u, v, dir) => {
+    const o = renderAgent({ kind: 'car', type: 'taxi', color: '#f2c230', dir, state: 'parked' }, false, seasonState(200).look, 4);
+    const e = { px: { data: o.canvas.data, w: o.canvas.pw, h: o.canvas.ph }, ox: o.ox, oy: o.oy, S: o.S };
+    const cut = cutByLot(e, { X: (u - v) * 16, Y: (u + v) * 8, dir }, life);
+    return cut ? seen(cut) / seen(e.px.data) : 1;
+  };
+  assert.ok(look(4, 0.7, 1) < 0.75, 'en el pasillo, tras los contenedores: ' + look(4, 0.7, 1));
+  assert.ok(look(4.95, 2.35, 2) > 0.97, 'en la puerta se ve entero: ' + look(4.95, 2.35, 2));
 });

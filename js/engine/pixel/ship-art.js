@@ -323,15 +323,22 @@ const BLOCK = 4;
  */
 export function renderShip({ kind, frame = 0, beam = false, night = false, S }) {
   const def = SHIPS[kind];
-  const sc = def.scale;
-  const g = def.build(frame / def.frames);
+  return renderSolid(def.build(frame / def.frames), def, { beam, night, S });
+}
+
+/**
+ * Pinta un modelo de piezas macizas: { parts, material, glass?, glassPaint?, W, H, OY, top }.
+ * @param {{heading?:number, scale?:number, glow?:number[], still?:boolean}} def `still`: posado en el suelo
+ */
+export function renderSolid(g, def, { beam = false, night = false, S }) {
+  const sc = def.scale || 1;
   const W = Math.ceil((g.W * sc) / 2) * 2;
   const H = Math.ceil(g.H * sc);
   const OX = W / 2;
   const OY = Math.round(g.OY * sc);
   const pc = new PixelCanvas(W, H, OX, OY, S);
   const { pw, ph } = pc;
-  const ang = (def.heading * Math.PI) / 4;
+  const ang = ((def.heading || 0) * Math.PI) / 4;
   const [ca, sa] = [Math.cos(ang), Math.sin(ang)];
   const turned = (v) => [v[0] * ca + v[1] * sa, -v[0] * sa + v[1] * ca, v[2]];
   const sun = turned(SUN);

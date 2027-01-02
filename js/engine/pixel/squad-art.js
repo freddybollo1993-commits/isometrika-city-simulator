@@ -10,6 +10,7 @@ import { FIG, figurePixels } from './people-art.js';
 import { renderCarModel } from './car-model.js';
 import { walkerLook } from './vehicle-art.js';
 import { isVisitArt, visitArt, spin } from './visit-art.js';
+import { asThief, asPainter } from './hood-folk.js';
 
 const FINE = 4;
 
@@ -22,12 +23,16 @@ export const UNIFORMS = {
   chem: { shirt: '#f08a3c', pants: '#c9641f', hat: '#f6c62c', pack: '#475569', top: 'shirt' },
   fireman: { shirt: '#c8372d', pants: '#2b3242', hat: '#f6c62c', pack: '#475569', top: 'shirt' },
   police: { shirt: '#f2d64b', pants: '#2a3f74', hat: '#1f2f55', top: 'vest', vest: true },
+  thief: { shirt: '#e8e6df', pants: '#2b3044', hat: '#c0392b', top: 'tee' }, // de tebeo; el resto, en hood-folk.js
+  thiefpeek: { shirt: '#e8e6df', pants: '#2b3044', hat: '#c0392b', top: 'tee' }, // sin el saco todavía
+  painter: { shirt: '#f0ead8', pants: '#4a8fd0', top: 'shirt' },
 };
 
-/** Vecinos: 'civ7' es uno cualquiera de la calle; 'dust2', uno cubierto de polvo; 'foil4', un abducido que ha vuelto. */
+/** Vecinos: 'civ7' es uno cualquiera de la calle; 'dust2', uno cubierto de polvo; 'foil4', un abducido que ha vuelto; 'kid3', un niño. */
 function lookOf(p) {
-  if (UNIFORMS[p.look]) return { ...UNIFORMS[p.look], seed: p.seed || 0, fem: (p.seed || 0) % 3 === 2 };
+  if (UNIFORMS[p.look]) return { ...UNIFORMS[p.look], seed: p.seed || 0, fem: (p.seed || 0) % 3 === 2 && !p.look.startsWith('thief') };
   const n = Number(/\d+$/.exec(p.look)[0]);
+  if (p.look.startsWith('kid')) return { ...walkerLook('child', n), pack: undefined };
   const o = walkerLook(['man', 'woman', 'woman', 'man', 'elder'][n % 5], n);
   if (p.look.startsWith('foil')) return { ...o, hat: '#c3d2de', carry: undefined, pack: undefined };
   return p.look.startsWith('dust') ? { ...o, shirt: '#f3efe6', pants: '#d6d0c4', old: true, carry: undefined } : o;
@@ -126,6 +131,8 @@ export function squadArt(p, night, S) {
   if (p.kind === 'man') {
     const o = { ...lookOf(p), back: !!p.back };
     e = { data: figurePixels(o, p.act, p.f || 0), w: FIG.W, h: FIG.H, ox: FIG.W / 2 / FINE, oy: FIG.FOOT / FINE, S: FINE };
+    if (p.look.startsWith('thief')) e = asThief(e, p.look === 'thief', !!p.back);
+    if (p.look === 'painter' && p.act === 'wave') e = asPainter(e, p.seed || 0);
     if (p.turn !== undefined) { // en el aire: sin sombra a los pies
       for (let i = 3; i < e.data.length; i += 4) if (e.data[i] < 255) e.data[i] = 0;
       e = spin(e, p.turn);

@@ -25,6 +25,7 @@ import { openLot } from './lot-mesh.js';
 import { createShopKit } from './shop-kit.js';
 import { createGreens } from './park-mesh.js';
 import { shrink } from './wreck-art.js';
+import { dressStreet, streetWear, snapLamp, killTree, soilStreet } from './hood-lots.js';
 
 const TOP = 26; // farolas y semáforos
 const BOT = 14; // canto y pilas de los puentes
@@ -147,7 +148,7 @@ export function renderRoad(o) {
   const { ground, body, snowAt } = c0;
   const pave = c0.tiles('#cfd6dd', 0.25, 0.25, { vary: 0.35, k: 0 });
   const sh = roadShape(mask);
-  const wear = o.wear || 0;
+  const wear = streetWear(o.hood, o.wear); // en un barrio que decae, el firme también
   const worn = wear >= 75 ? 2 : wear >= 50 ? 1 : 0;
   const fade = worn === 2 ? 0.55 : worn === 1 ? 0.3 : 0;
   const snow = look.snow || 0;
@@ -336,7 +337,7 @@ export function renderRoad(o) {
     }
   }
 
-  return furnish(o, c0, { sh, mask, lot, S, seed, bridge, inCut, worn });
+  return soilStreet(furnish(o, c0, { sh, mask, lot, S, seed, bridge, inCut, worn }), o.hood, lot);
 }
 
 /** Mobiliario de la calle: farolas, árboles en su alcorque, bancos, buzones, bocas de riego, barandillas y vallas. */
@@ -348,6 +349,7 @@ function furnish(o, c, { sh, mask, lot, S, seed, bridge, inCut }) {
   const { box, tube, ball, mat, path, turn } = m;
   const steel = A.metal('#3b4658', 0.5);
   const flip = lot % 2 === 1;
+  const hood = o.hood || ''; // lo que se nota del barrio (hood-look.js)
   const onDeck = (u, v) => !!(bridge & 15) && deckAt(bridge, Math.min(1, Math.floor(u)), Math.min(1, Math.floor(v)));
   const clearAt = (u, v, r) => !inCut(u, v, r) && !inCut(u - r, v, 0) && !inCut(u + r, v, 0) && !inCut(u, v - r, 0) && !inCut(u, v + r, 0);
 
@@ -355,7 +357,7 @@ function furnish(o, c, { sh, mask, lot, S, seed, bridge, inCut }) {
   const pit = (u, v, kind) => { // árbol en su alcorque, con reja de hierro
     if (o.closed) return;
     fl(u - 0.1, u + 0.1, v - 0.085, v + 0.085, (f, l, x, y) => { if (snowAt(x, y, 0.8)) return SNOW.light; const e = Math.max(Math.abs(f - u) / 0.1, Math.abs(l - v) / 0.085); return e > 0.86 ? hex('#8a919c') : hypotOf(f - u, l - v) < 0.035 ? hex('#5d4230') : frac(Math.max(Math.abs(f - u), Math.abs(l - v)) * 34) < 0.5 ? hex('#3b424d') : hex('#6d5038'); });
-    A.tree(u, v, 0.66, kind);
+    if (hood === 'a') killTree(c, u, v, lot); else A.tree(u, v, 0.66, kind);
   };
   const hydrant = (u, v) => { const r = mat('#d93a2b', null, { gloss: 0.4 }); tube([u, v, 0], [u, v, 0.016], 0.03, 0.03, r, 8); tube([u, v, 0.016], [u, v, 0.1], 0.02, 0.02, r, 8); ball([u, v, 0.102], [0.024, 0.024, 0.02], r, 6, [0, Math.PI / 2]); tube([u, v, 0.12], [u, v, 0.135], 0.008, 0.008, mat('#f2c230'), 5); tube([u - 0.034, v, 0.07], [u + 0.034, v, 0.07], 0.01, 0.01, r, 6); tube([u, v, 0.06], [u, v + 0.034, 0.06], 0.013, 0.013, mat('#f2c230'), 7); };
   const mailbox = (u, v, a) => turn([u, v, 0], a, () => { const q = mat('#f2b52f', null, { gloss: 0.4 }); tube([0, 0, 0], [0, 0, 0.19], 0.04, 0.04, q, 12); tube([0, 0, 0.03], [0, 0, 0.045], 0.043, 0.043, mat('#2f5f9a'), 12); tube([0, 0, 0.19], [0, 0, 0.2], 0.047, 0.047, q, 12); ball([0, 0, 0.2], [0.044, 0.044, 0.024], q, 7, [0, Math.PI / 2]); box(0.036, 0.046, -0.022, 0.022, 0.145, 0.158, mat('#22303f')); });
@@ -365,7 +367,8 @@ function furnish(o, c, { sh, mask, lot, S, seed, bridge, inCut }) {
   const sign = (u, v, a, kind) => turn([u, v, 0], a, () => { tube([0, 0, 0], [0, 0, 0.56], 0.008, 0.008, A.metal('#aeb8c4', 0.7), 5); const z = 0.5; if (kind === 'stop') { const P = Array.from({ length: 8 }, (_, i) => { const t = ((i + 0.5) / 8) * 2 * Math.PI; return [0.012, Math.cos(t) * 0.066, z + Math.sin(t) * 0.066]; }); m.poly(P, mat('#d9302b', (p) => { const r = hypotOf(p.a, p.b - z); if (r > 0.053 || (Math.abs(p.b - z) < 0.012 && Math.abs(p.a) < 0.04)) p.r = ramp7('#ffffff'); }), P.map((p) => [p[1], p[2]]), [1, 0, 0]); } else box(0.008, 0.014, -0.05, 0.05, z - 0.05, z + 0.05, mat('#2563c0'), { f: mat('#2563c0', (p) => { const [x, y] = [-p.a, p.b - z]; if (Math.max(Math.abs(x), Math.abs(y)) > 0.042 || (Math.abs(x + 0.014) < 0.008 && Math.abs(y) < 0.028) || (hypotOf(x - 0.002, y - 0.011) < 0.021 && hypotOf(x - 0.002, y - 0.011) > 0.009 && x > -0.01)) p.r = ramp7('#ffffff'); }) }); });
   const bench = (u, v, a) => turn([u, v, 0], a, () => A.bench(0, 0, 'l', '#9a6236'));
   const box2 = (u, v) => { K.planter(u - 0.13, u + 0.13, v - 0.045, v + 0.045, 0.08, A.concrete('#b9b4a8'), {}); };
-  const lampAt = (u, v, dir) => K.streetLamp(u, v, 0.94, dir, true);
+  const snapped = (hood === 'a' && lot !== 3) || (hood === 'm' && lot % 2 === 0); // farolas que nadie arregla
+  const lampAt = (u, v, dir) => (snapped ? snapLamp(c, u, v) : K.streetLamp(u, v, 0.94, dir, true));
 
   // ---- reparto por lados libres (peatones por el medio de la acera: todo va pegado al bordillo) ----
   // lado: [fijo en u o en v, valor, giro hacia la calzada, sentido del brazo de la farola]
@@ -401,6 +404,7 @@ function furnish(o, c, { sh, mask, lot, S, seed, bridge, inCut }) {
       (s) => { place(s, 0.55, 0.14, bench); place(s, 1.5, 0.05, hydrant); place(s, 0.9, 0.05, meter); },
     ],
   };
+  if (sh.straight && lot === 1 && ['p', 'k', '2', 'm', 'a'].includes(hood)) sets.back[1] = (s) => lampOn(s, 1.78); // esa acera es de la parada
   const lone = (s, t) => { lampOn(s, t); };
   if (!sh.exits) { // placita: un corro de bolardos y jardineras
     lone(sides[0], 0.3);
@@ -416,6 +420,11 @@ function furnish(o, c, { sh, mask, lot, S, seed, bridge, inCut }) {
     if (clearAt(cu, cv, 0.05)) lampAt(cu, cv, [sh.E ? 0.7 : -0.7, sh.S ? 0.7 : -0.7]);
     sides.forEach((s, i) => { const t = (s.name === 'N' || s.name === 'S') === true ? (sh.E ? 1.3 : 0.7) : (sh.S ? 1.3 : 0.7); if (s.back) place(s, t, 0.12, (u, v) => (lot % 2 === i % 2 ? pit(u, v, KIND) : bench(u, v, s.turn))); else place(s, t, 0.05, i % 2 ? hydrant : (u, v) => G.bin(u, v)); });
   } else if (sh.exits === 3) { const s = sides[0]; lone(s, 1); if (s.back) { place(s, 0.6, 0.12, (u, v) => pit(u, v, KIND)); place(s, 1.45, 0.14, bench); } else { place(s, 0.6, 0.06, mailbox); place(s, 1.45, 0.05, (u, v) => G.bin(u, v)); } }
+
+  if (hood && !o.closed) {
+    const safe = (u, v, r) => !onDeck(u, v) && clearAt(u, v, r);
+    dressStreet(c, { hood, lot, S, sides, straight: sh.straight, clearAt: safe, night: o.night, snow: (o.season && o.season.snow) || 0 });
+  }
 
   if (sh.exits >= 3) {
     if (o.night) for (const [a, b] of [[0.5, 0.5], [1.5, 1.5], [1, 1]]) m.lamp([a, b, 0.6], 1, 1.6, 0.5); // alumbrado del cruce

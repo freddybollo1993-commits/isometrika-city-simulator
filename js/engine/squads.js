@@ -14,6 +14,7 @@ import { standBy, BODY as GIRTH } from './creatures.js';
 import { roadPath, along } from './convoy.js';
 import { Rescue } from './rescue.js';
 import { Visitors } from './visitors.js';
+import { HoodLife } from './hood-life.js';
 
 const TEAM = {
   assault: { look: 'soldier', act: 'aim', men: 9, cars: ['apc', 'apc'], color: '#7d8a52', heli: true, fire: 'gun' },
@@ -398,6 +399,7 @@ export class Squads {
     this.puffs = []; // humo, chispas y espuma
     this.rescue = new Rescue(); // policía, bomberos y curiosos tras un derrumbe
     this.visitors = new Visitors(); // la nave, su rayo, el camión antiaéreo y lo que dejan detrás
+    this.hoodLife = new HoodLife(); // quién anda por los solares de cada barrio
     this.convoys = new Map(); // equipos de camino: { path, plan, at, ends }
   }
 
@@ -407,7 +409,7 @@ export class Squads {
    * @returns {{units: object[], dots: object[], floor: object[], bang: object|null, sounds: object[]}}
    *   `dots` y `floor` (lo que va pegado al suelo): { x, y, w, h, color, alpha, glow }
    */
-  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40, dangers = null, bad = false, aliens = null, night = false }) {
+  update(dt, { grid, crisis, threats, actors, now = 0, daySeconds = 40, dangers = null, bad = false, aliens = null, night = false, hood = null }) {
     const out = { units: [], dots: [], floor: [], puffs: [], shots: [], bang: null, sounds: [] };
     const live = new Set();
     const coming = new Set();
@@ -481,6 +483,7 @@ export class Squads {
       for (let i = from; i < out.units.length; i++) out.units[i].id = `${id}:${out.units[i].id}`;
     }
     this.visitors.update(dt, { grid, aliens, now, daySeconds, night, bad, dangers }, out);
+    if (hood) this.hoodLife.update(dt, { grid, night, bad, ...hood }, out);
     this._fly(dt, out);
     if (dangers) out.units.push(...this.rescue.update(dt, { grid, falls: dangers.falls, list: dangers.list, bad }));
     return out;
