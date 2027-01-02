@@ -453,6 +453,13 @@ export class Game {
       const { gx, gy } = this.hoverTile;
       const tile = this.grid.getTile(gx, gy);
 
+      // CASO 0: MAPA DE BARRIOS: el toque elige un barrio
+      if (this.ui.districtMap.isOpen) {
+        this.audio.playClick();
+        this.ui.districtMap.pick(gx, gy);
+        return;
+      }
+
       // CASO 1: HERRAMIENTA DE DEMOLICIÓN ACTIVA
       if (this.selectedTool === 'demolish') {
         if (tile && tile.building) this.askDemolish(gx, gy);
@@ -1102,6 +1109,7 @@ export class Game {
         );
         this._renderFails = 0;
         this._lastRenderAt = performance.now();
+        if (this.ui) this.ui.districtMap.place();
       } catch (err) {
         // Un fallo de dibujo no debe parar el juego (antes dejaba el mapa en blanco para siempre)
         this._renderFails = (this._renderFails || 0) + 1;

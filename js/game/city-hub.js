@@ -8,6 +8,8 @@ import { FullscreenHub, toneOf, days } from './fullscreen-hub.js';
 import { CONFIG } from './config.js';
 import { WEATHERS } from './weather.js';
 import { effectList } from './weather-panel.js';
+import { STATES, COMBOS } from './districts.js';
+import { remedyOf, arrow } from './district-map.js';
 
 const MIGRATION_TEXT = {
   growing: 'Llegan nuevos vecinos.',
@@ -40,6 +42,8 @@ const FIXES = {
   'Edificios dañados': { do: 'upkeep', label: 'Reparar' },
   'Edificios deteriorados': { do: 'upkeep', label: 'Reparar' },
   'Calles en mal estado': { do: 'upkeep', label: 'Reparar' },
+  Barrios: { do: 'tab', id: 'districts', label: 'Ver' },
+  'Barrios sin control': { do: 'tab', id: 'districts', label: 'Ver' },
 };
 
 const pts = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
@@ -50,6 +54,7 @@ export class CityHub extends FullscreenHub {
       title: 'CIUDAD',
       sections: [
         { id: 'demands', icon: '📢', name: 'Prioridades', badge: () => (this.game.simulation.demands.status || []).filter((d) => d.problem).length },
+        { id: 'districts', icon: '🏘️', name: 'Barrios', badge: () => this.game.simulation.districts.list.filter((d) => STATES[d.state].tone !== 'pos').length },
         { id: 'wellbeing', icon: '😊', name: 'Bienestar' },
         { id: 'people', icon: '👥', name: 'Gente y empleo' },
         { id: 'services', icon: '⚡', name: 'Luz, agua y comida' },
@@ -59,12 +64,18 @@ export class CityHub extends FullscreenHub {
   }
 
   renderSection(s) {
-    const fn = { demands: this._demands, wellbeing: this._wellbeing, people: this._people, services: this._services }[s.id];
+    const fn = { demands: this._demands, districts: this._districts, wellbeing: this._wellbeing, people: this._people, services: this._services }[s.id];
     return fn.call(this, s, this.game.simulation);
   }
 
-  onAction(action) {
+  onAction(action, btn) {
     if (action === 'upkeep') this.ui.managementHub.open('inspector');
+    if (action === 'see' || action === 'fix') {
+      const { area, id } = btn.dataset;
+      this.close();
+      if (action === 'see') this.ui.districtMap.open(area);
+      else this.ui.districtMap.fix(area, id);
+    }
   }
 
   _demands(s, sim) {
@@ -120,6 +131,40 @@ export class CityHub extends FullscreenHub {
       icon: f.icon, title: f.label, value: pts(f.value), ratio: Math.abs(f.value) / max, tone: f.value < 0 ? 'neg' : 'pos',
       actions: f.value < 0 && FIXES[f.label] ? [FIXES[f.label]] : [],
     }));
+  }
+
+  _districts(s, sim) {
+    const list = sim.districts.list;
+    const bad = list.filter((d) => STATES[d.state].tone !== 'pos');
+    const worst = list[0];
+    const folk = list.reduce((n, d) => n + d.residents, 0) || 1;
+    const avg = Math.round(list.reduce((n, d) => n + d.score * d.residents, 0) / folk);
+    const row = (d) => {
+      const why = d.reasons.find((r) => r.value < 0);
+      const fix = remedyOf(why, sim);
+      return this.row({
+        icon: STATES[d.state].icon, title: `${d.name} · ${STATES[d.state].name.toLowerCase()}`,
+        sub: `${d.residents} vecinos${d.combos.length ? ` · ${d.combos.map((c) => COMBOS[c].name.toLowerCase()).join(', ')}` : ''}${why ? ` · ${why.label}` : ''}`,
+        ratio: d.score / 100, value: `${Math.round(d.score)}${arrow(d)}`, tone: STATES[d.state].tone,
+        actions: [
+          ...(fix && STATES[d.state].tone !== 'pos' ? [fix.upkeep ? { do: 'upkeep', label: fix.label } : { do: 'fix', id: fix.build, area: d.id, label: fix.label }] : []),
+          { do: 'see', area: d.id, label: 'Mapa', alt: 'alt', title: `Ver ${d.name} en el mapa` },
+        ],
+      });
+    };
+    return this.section(s, {
+      value: bad.length || (list.length ? '✓' : '—'),
+      meta: bad.length ? (bad.length === 1 ? 'barrio en apuros' : 'barrios en apuros') : list.length ? `Nota media: ${avg} de 100` : 'Aún no hay barrios',
+      tone: bad.some((d) => STATES[d.state].tone === 'neg') ? 'neg' : bad.length ? 'warn' : 'pos',
+      tip: bad.length ? `Empieza por ${worst.name}. ${STATES[worst.state].text}` : 'Las casas quieren escuela, policía, parque, tiendas y empleo cerca.',
+    }, [
+      ...(list.length ? [this.group('Del peor al mejor'), ...list.map(row)] : []),
+      this.group('Lo que se junta en un barrio'),
+      ...Object.entries(COMBOS).map(([id, c]) => this.row({
+        icon: c.icon, title: `${c.name}: ${c.needs.charAt(0).toLowerCase()}${c.needs.slice(1)}`, sub: c.text,
+        value: list.filter((d) => d.combos.includes(id)).length || '', tone: c.good ? 'pos' : 'neg',
+      })),
+    ]);
   }
 
   _wellbeing(s, sim) {

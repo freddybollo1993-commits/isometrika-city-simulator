@@ -22,6 +22,8 @@ const CATEGORY_COLOR = {
 
 import { money, days } from './format.js';
 import { hoursText } from './hours.js';
+import { STATES } from './districts.js';
+import { arrow } from './district-map.js';
 
 export class BuildingCard {
   constructor(game, ui, icons) {
@@ -101,6 +103,8 @@ export class BuildingCard {
       chips.push(`<i class="warn">🏗️ En obras ${pct}% · ${left < 1 ? 'menos de 1 día' : days(Math.ceil(left))}</i>`);
     } else if (building.closed) chips.push(`<i class="neg">${building.closed.kind === 'permanent' ? '🚫 Clausura definitiva' : '🔒 Clausurado'}</i>`);
     else if (building.ruined) chips.push('<i class="neg">🧱 En ruinas: hay que rehacerlo</i>');
+    else if (building.boarded) chips.push('<i class="neg">🏚️ Tapiada: el barrio está abandonado</i>');
+    else if (building.shuttered) chips.push('<i class="neg">🔒 Cerrado por los robos del barrio</i>');
     else if (building.evicted) chips.push('<i class="neg">🚪 Vacía hasta repararla</i>');
     else if (building.shut) chips.push('<i class="neg">🔒 Cerrado por daños</i>');
     else if (building.suspended) chips.push('<i class="warn">⏸ En ahorro</i>');
@@ -179,6 +183,8 @@ export class BuildingCard {
         tiles.push(this._tile('🌾', 'Abastecimiento', ok ? 'Granja conectada' : 'Sin granja', ok ? 'pos' : 'neg'));
       }
     }
+    const area = ['residential', 'commercial'].includes(def.category) && sim.districts.at(gx, gy);
+    if (area) tiles.push(this._tile(STATES[area.state].icon, area.name, `${STATES[area.state].name} · ${Math.round(area.score)}${arrow(area)}`, STATES[area.state].tone));
     tiles.push(this._tile('🧾', 'Mantenimiento', `−${money(upkeep)}/d`, 'neg'));
 
     // Conservación: desgaste y plazo del preventivo (fiscalización)

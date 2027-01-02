@@ -77,6 +77,7 @@ export class DemandSystem {
     this.status = []; // última evaluación, para la interfaz
     this.happiness = {}; // demandId → puntos de felicidad que aporta hoy
     this.overdueCount = 0;
+    this.homeAccess = new Map(); // "gx,gy" de cada vivienda → { demandId: 0–1 } cuánto le llega de cada servicio (barrios)
     this._reach = {}; // demandId → edificios al alcance de cada vivienda (no se guarda)
   }
 
@@ -106,7 +107,7 @@ export class DemandSystem {
         const cy = gy + ((b.h || size) - 1) / 2;
         if (def.category === 'residential') {
           const n = b.residents ? b.residents.length : 0;
-          if (n > 0 && !b.closed) homes.push({ cx, cy, n });
+          if (!b.closed) homes.push({ cx, cy, n, id: `${gx},${gy}` }); // las vacías no cargan, pero se sabe qué tienen cerca
           continue;
         }
         const svc = serviceOf(b.id);
@@ -117,6 +118,8 @@ export class DemandSystem {
         const ld = (def.levels && def.levels[level]) || def;
         providers[svc.demandId].push({
           b, def, cx, cy, level,
+          // con media plantilla atiende bien; por debajo, los vecinos notan que falta gente
+          staff: Math.min(1, (b.operationalEfficiency === undefined ? 1 : b.operationalEfficiency) * 2),
           radius: b.zone ? b.zone.radius : (ld.radius || def.radius || DEFAULT_RADIUS),
           cap: Math.round((b.zone ? b.zone.serves : svc.spec.serves[level - 1]) * wearFactor(b)),
           happiness: svc.spec.happiness ? svc.spec.happiness[level - 1] : 0,
@@ -128,6 +131,7 @@ export class DemandSystem {
     // Los vecinos de cada vivienda van al edificio más cercano con sitio y, si no caben, se
     // reparten entre los siguientes; los que sobran cargan al más cercano (que queda saturado)
     const covered = {};
+    this.homeAccess = new Map(homes.map((h) => [h.id, {}]));
     for (const [id, list] of Object.entries(providers)) {
       covered[id] = 0;
       if (!list.length) continue;
@@ -148,7 +152,7 @@ export class DemandSystem {
           found.sort((a, b) => a.dist - b.dist);
           reach.homes.set(key, (near = found.map((x) => x.i)));
         }
-        if (!near.length) continue;
+        if (!near.length || !h.n) continue;
         let left = h.n;
         for (const i of near) {
           const p = list[i];
@@ -159,6 +163,12 @@ export class DemandSystem {
         }
         list[near[0]].served += left;
         covered[id] += h.n;
+      }
+      for (const h of homes) {
+        const near = reach.homes.get(h.cy * 4096 + h.cx);
+        if (!near.length) continue;
+        const p = list[near[0]]; // solo se satura cuando tampoco caben en los demás
+        this.homeAccess.get(h.id)[id] = Math.min(1, p.served > 0 ? p.cap / p.served : 1) * p.staff;
       }
     }
 

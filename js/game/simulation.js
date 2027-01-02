@@ -22,6 +22,7 @@ import { RemainsSystem } from './remains.js';
 import { WeatherSystem } from './weather.js';
 import { money } from './format.js';
 import { jobsAdvice } from './jobs.js';
+import { DistrictSystem, STATES } from './districts.js';
 import { levelDataOf } from './config.js';
 
 /** Datos del último día cerrado que enseñan las pantallas. */
@@ -88,6 +89,8 @@ export class Simulation {
     this.difficultyId = 'normal';
     this.maintenance = new MaintenanceSystem(this);
     this.demands = new DemandSystem(this);
+    this.districts = new DistrictSystem(this); // barrios: mejoran o decaen según lo que tienen cerca
+    this.citizens.districts = this.districts;
     this.missions = new MissionSystem(this);
     this.threats = new ThreatSystem(this); // criaturas que escapan o entran en la ciudad
     this.crisis = new CrisisSystem(this); // la gran crisis anunciada
@@ -178,7 +181,7 @@ export class Simulation {
             totalWaterSupply += (levelData.waterSupply || 0) * opEff * sky.water;
           } else if (levelData.storage) storage += levelData.storage * opEff;
         } else if (def.category === 'residential') {
-          if (!b.closed && !b.construction && !b.ruined && !b.evicted) totalHousing += (levelData.capacity || 0);
+          if (!b.closed && !b.construction && !b.ruined && !b.evicted) totalHousing += this.districts.room(gx, gy, levelData.capacity || 0);
         } else if (def.category === 'commercial') {
           if (!isSuspended) commercialJobs += (levelData.jobs || 0);
         } else if (def.category === 'farm') {
@@ -421,6 +424,18 @@ export class Simulation {
         label: 'No llegan vecinos',
         text: `Felicidad al ${Math.round(this.happiness)} % (hace falta más del 50 %). Lo que más pesa: ${why}. ${fix.hint}`,
         solveTool: fix.solveTool,
+      };
+    }
+
+    const area = this.districts.advice();
+    if (area && area.district.state !== 'stable') {
+      const { district: d, why } = area;
+      return {
+        icon: STATES[d.state].icon,
+        level: d.state === 'decline' ? 'warning' : 'danger',
+        label: `${d.name}: ${STATES[d.state].name.toLowerCase()}`,
+        text: `${why ? `${why.label}. ` : ''}Toca para ver cómo recuperar el barrio.`,
+        action: 'districts',
       };
     }
 
@@ -724,6 +739,7 @@ export class Simulation {
     this.citizens.wageIndex = this.region.wageIndex;
 
     // 1. SISTEMA DE CIUDADANOS AUTÓNOMOS, ESTUDIOS Y PUGNA SALARIAL (PÚBLICO VS PRIVADO)
+    this.events.push(...this.districts.update(this.day)); // antes del censo: mudanzas y casas tapiadas
     this.citizens.syncWithGrid(this.grid, this.population, this.education);
     yield;
     yield* this.citizens.matchingJobs(this.grid, this.economy);
@@ -731,6 +747,7 @@ export class Simulation {
 
     // Cobertura de servicios por vivienda y exigencias ciudadanas
     this.events.push(...this.demands.update(this.day));
+    this.districts.assess(this.day);
     yield;
 
     const isPioneerPhase = this.population < 20;
@@ -866,7 +883,7 @@ export class Simulation {
         // VIVIENDAS (una clausurada no aloja a nadie)
         if (def.category === 'residential' && !b.closed && !b.construction && !b.ruined && !b.evicted) {
           const cap = (levelData.capacity || def.capacity || 4);
-          totalHousing += cap;
+          totalHousing += this.districts.room(gx, gy, cap);
           const taxRate = (levelData.tax || def.taxPerCapita || 2.2);
           const maxLevelBonus = (level === 3 && def.id === 'residential_high') ? 1.25 : 1.0;
           baseResTax += cap * taxRate * healthFactor * maxLevelBonus;
@@ -904,7 +921,7 @@ export class Simulation {
             const rev = (levelData.revenue || def.revenuePerJob || 44.0);
             const outdoor = OPEN_AIR.has(def.id) ? sky.street : sky.shops; // con lluvia nadie se sienta en la terraza
             const cut = this.repairs.cutOff(gx, gy, b.size || def.size || 1) ? REPAIR.SHOP_ROAD : 1; // con la calle rota delante entra menos gente
-            const storeRevenue = activeW * rev * opEff * supplyMod * priceIndex * outdoor * cut;
+            const storeRevenue = activeW * rev * opEff * supplyMod * priceIndex * outdoor * cut * this.districts.salesFactor(gx, gy);
             totalCommercialRevenue += storeRevenue;
             baseCommTax += storeRevenue;
 
@@ -1159,6 +1176,8 @@ export class Simulation {
     for (const [id, value] of Object.entries(this.demands.happiness)) {
       if (id !== 'leisure') addHappiness(SERVICE_DEMANDS[id].icon, SERVICE_DEMANDS[id].name, value);
     }
+    const areas = this.districts.happiness();
+    if (Math.abs(areas) >= 0.5) addHappiness('🏘️', 'Barrios', areas);
     const demandPenalty = this.demands.overduePenalty();
     if (demandPenalty > 0) addHappiness('📢', 'Exigencias sin atender', -demandPenalty);
 
@@ -1223,6 +1242,9 @@ export class Simulation {
     addSecurity('💼', 'Paro', -this.unemploymentRate * 0.5);
     addSecurity('🎓', 'Educación', Math.min(15, this.education * 0.18));
     addSecurity('🏥', 'Hospitales', Math.min(15, hospitalCoverage * 0.35));
+
+    const unsafe = this.districts.insecurity();
+    if (unsafe > 0.5) addSecurity('🏘️', 'Barrios sin control', -unsafe);
 
     // Sin agua potable los hidrantes pierden presión y la seguridad decae
     if (this.hasWaterShortage) {
@@ -1412,6 +1434,7 @@ export class Simulation {
       difficultyId: this.difficultyId,
       maintenance: this.maintenance.serialize(),
       demands: this.demands.serialize(),
+      districts: this.districts.serialize(),
       missions: this.missions.serialize(),
       threats: this.threats.serialize(),
       crisis: this.crisis.serialize(),
@@ -1454,6 +1477,7 @@ export class Simulation {
     this.difficultyId = difficultyOf(data.difficultyId).id;
     this.maintenance.deserialize(data.maintenance);
     this.demands.deserialize(data.demands);
+    this.districts.deserialize(data.districts);
     this.missions.deserialize(data.missions);
     this.threats.deserialize(data.threats);
     this.crisis.deserialize(data.crisis);

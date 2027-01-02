@@ -9,6 +9,7 @@ import { CONFIG, variantAt, buildingHeight, designOf } from '../game/config.js';
 import { placementFades, showsGhost, FADE } from './occlusion.js';
 import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
+import { districtMarks } from './district-marks.js';
 import { WeatherCanvas } from './weather-canvas.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderCreature } from './pixel/creature-model.js';
@@ -196,6 +197,16 @@ export class Renderer {
     // 1. Terreno completo primero; luego edificios y árboles ordenados por la profundidad de su
     // centro (así un edificio grande no queda tapado por el suelo de sus propias casillas)
     this._drawTerrain(ctx, camera);
+    const marks = districtMarks(window.gameInstance); // mapa de barrios abierto
+    for (const m of marks) {
+      ctx.beginPath();
+      m.pts.forEach((v, i) => { if (i % 2 === 0) ctx.lineTo(v, m.pts[i + 1]); });
+      ctx.closePath();
+      ctx.globalAlpha = m.selected ? 0.62 : 0.42;
+      ctx.fillStyle = m.color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     const drawables = [];
     for (let gy = 0; gy < grid.size; gy++) {
       for (let gx = 0; gx < grid.size; gx++) {
@@ -350,6 +361,21 @@ export class Renderer {
       ctx.fillRect(q.x, q.y, q.w, q.h);
     }
     this.updateAndRenderParticles(ctx);
+
+    // Mapa de barrios: un velo del mismo color y su borde, que se ven aunque haya muchos edificios
+    for (const m of marks) {
+      ctx.beginPath();
+      m.pts.forEach((v, i) => { if (i % 2 === 0) ctx.lineTo(v, m.pts[i + 1]); });
+      ctx.closePath();
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = m.color;
+      ctx.fill();
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = m.selected ? 4 : 2;
+      ctx.strokeStyle = m.selected ? '#ffffff' : m.color;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
 
     // 4 bis. Tramo de costa por el que saldrá la gran criatura
     const zone = landingZone(sim && sim.crisis, this.animationTick);

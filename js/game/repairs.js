@@ -128,8 +128,8 @@ export class RepairSystem {
 
   /** Qué edificios vuelven a abrir según lo que les queda de daño. */
   settle(b, damage) {
-    if (b.shut && damage < REPAIR.OPEN) delete b.shut;
-    if (b.evicted && damage < REPAIR.BACK) delete b.evicted;
+    if (b.shut && !b.shuttered && damage < REPAIR.OPEN) delete b.shut; // los tapiados por su barrio los reabre districts.js
+    if (b.evicted && !b.boarded && damage < REPAIR.BACK) delete b.evicted;
   }
 
   /** Un fenómeno ha golpeado un edificio: cierra el negocio o se van los vecinos. */

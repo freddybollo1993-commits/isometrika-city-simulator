@@ -13,6 +13,7 @@ import { ManagementHub } from './management-hub.js';
 import { hourOf, isDark } from './hours.js';
 import { FinanceHub } from './finance-hub.js';
 import { CityHub } from './city-hub.js';
+import { DistrictMap } from './district-map.js';
 import { SettingsHub } from './settings-hub.js';
 import { BuildCatalog } from './build-catalog.js';
 import { setPortrait, setIcon } from '../engine/portraits.js';
@@ -98,6 +99,8 @@ export class UIManager {
     this.managementHub = new ManagementHub(game, this, BUILDING_ICONS);
     this.financeHub = new FinanceHub(game, this);
     this.cityHub = new CityHub(game, this);
+    this.districtMap = new DistrictMap(game, this);
+    document.getElementById('btn-districts').addEventListener('click', () => { game.audio.playClick(); this.districtMap.toggle(); });
     this.settingsHub = new SettingsHub(game, this);
     this.cloudHub = new CloudHub(game, this);
     this.catalog = new BuildCatalog(game, this, BUILDING_ICONS);
@@ -703,6 +706,10 @@ export class UIManager {
       this.managementHub.open('inspector');
       return;
     }
+    if (diag.action === 'districts') {
+      this.cityHub.open('districts');
+      return;
+    }
     if (diag.action === 'economy') {
       this.closeStatsDropdown();
       this.openModal('economy');
@@ -1008,6 +1015,7 @@ export class UIManager {
     if (this.financeHud) this.financeHud.refresh();
     if (this.catalog) this.catalog.refresh();
     if (this.buildingCard) this.buildingCard.refresh();
+    if (this.districtMap) this.districtMap.refresh();
     this.updateSmartDock();
     this.updateInspectionBadge();
     if (this.updateMissionsBadge) this.updateMissionsBadge();
@@ -1333,6 +1341,7 @@ export class UIManager {
   }
 
   closeModals() {
+    if (this.districtMap) this.districtMap.close();
     this.elModals.forEach((m) => m.classList.remove('active'));
     if (this.elModalOverlay) this.elModalOverlay.classList.remove('active');
     this.activeModal = null;

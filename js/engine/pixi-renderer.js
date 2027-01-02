@@ -36,6 +36,7 @@ import { Preferences } from '../game/preferences.js';
 import { recordError, noteGpuLoss, setEngineResult, setCurrentEngine } from '../game/diagnostics.js';
 import { IsoMath } from './iso.js';
 import { landingZone } from './threat-markers.js';
+import { districtMarks } from './district-marks.js';
 import { CreatureActors, creatureJobs } from './creatures.js';
 import { renderCreature } from './pixel/creature-model.js';
 import { threatPieces, threatPiece } from './pixel/threat-art.js';
@@ -231,7 +232,9 @@ export class PixiRenderer {
     this.fxLayer = new Container(); // llamas de los incendios
     this.hazardLayer = new Container(); // lodo de las zonas contaminadas, sobre el suelo y bajo los edificios
     this.zoneMark = new Graphics(); // tramo de costa amenazado, bajo los diques
-    this.hazardLayer.addChild(this.zoneMark);
+    this.districtMark = new Graphics(); // mapa de barrios: el suelo con el color de su estado
+    this.districtLines = new Graphics(); // y por encima: un velo del mismo color y su borde, que se ven aunque haya muchos edificios
+    this.hazardLayer.addChild(this.districtMark, this.zoneMark);
     this.oozeSprites = [];
     this.fenceSprites = []; // vallas y diques: en objectLayer, ordenados con los edificios
     this.pieceTex = new Map();
@@ -278,7 +281,7 @@ export class PixiRenderer {
     this.cityLife.desk = this.streetLight.desk = this.desk || null;
     this.streetLayers = [shade, lit];
     for (const layer of [shade, lit, this.glowLayer]) layer.lane = 1; // su orden se repasa aparte (depth.js)
-    this.lightWorld.addChild(shade, this.glowLayer, lit, this.squadLines, this.ambientLayer); // disparos, luciérnagas y copos, por encima de la oscuridad
+    this.lightWorld.addChild(shade, this.glowLayer, lit, this.squadLines, this.districtLines, this.ambientLayer); // disparos, luciérnagas y copos, por encima de la oscuridad
     this.app.stage.addChild(this.world, this.nightSky, this.lightWorld, this.screenFx);
     this.weather = new WeatherLayers(this, this.app.stage);
     this.heads = []; // quien anda por la calle, para darle un paraguas
@@ -1396,6 +1399,7 @@ export class PixiRenderer {
       if (p > 0) g.rect(r.x, r.y, r.w * p, r.h).fill({ color: 0xf59e0b });
     }
     const zone = landingZone(game && game.simulation && game.simulation.crisis, this.animationTick);
+    this._drawDistricts(game);
     wipe(this.zoneMark);
     if (zone) this.zoneMark.poly(zone.pts).fill({ color: 0xef4444, alpha: zone.alpha });
 
@@ -1423,6 +1427,19 @@ export class PixiRenderer {
       if (Math.random() < 0.35 * this.frameScale) this._spawnParticle(x + (Math.random() - 0.5) * 10, y - lift - 26, (Math.random() - 0.5) * 0.4, -0.7 - Math.random() * 0.4, 4 + Math.random() * 2, 0.75, 0x2b2b30);
       if (Math.random() < 0.2 * this.frameScale) this._spawnParticle(x + (Math.random() - 0.5) * 8, y - lift - 20, (Math.random() - 0.5) * 0.6, -1 - Math.random() * 0.6, 1.2, 0.9, 0xfb923c);
     });
+  }
+
+  /** Color de cada barrio con su mapa abierto: solo se repinta si cambia. */
+  _drawDistricts(game) {
+    const marks = districtMarks(game);
+    const key = marks.map((m) => `${m.id}${m.color}${m.selected ? '*' : ''}${m.pts[0]},${m.pts[5]}`).join('|');
+    if (key === (this.districtKey || '')) return;
+    this.districtKey = key;
+    wipe(this.districtMark);
+    for (const m of marks) this.districtMark.poly(m.pts).fill({ color: m.color, alpha: m.selected ? 0.62 : 0.42 });
+    wipe(this.districtLines);
+    for (const m of marks) this.districtLines.poly(m.pts).fill({ color: m.color, alpha: 0.2 });
+    for (const m of marks) this.districtLines.poly(m.pts).stroke({ color: m.selected ? 0xffffff : m.color, width: m.selected ? 4 : 2, alpha: 0.95, alignment: 1 });
   }
 
   /** Señal que late y balizas que parpadean en los edificios a punto de caer: se ven de lejos y de noche. */

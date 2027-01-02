@@ -79,6 +79,7 @@ export class CitizenManager {
     this.citizens = new Map(); // id -> Citizen
     this.residentialBuildings = new Map(); // 'bldg_gx_gy' -> ResidentialBuilding
     this.nextCitizenId = 1;
+    this.districts = null; // barrios (los pone la simulación)
 
     // Política de salarios base inicial
     this.publicWageBase = 20; // Salario diario base ofrecido por la Alcaldía (calibrado a 20)
@@ -223,12 +224,14 @@ export class CitizenManager {
   }
 
   _findAvailableHome() {
+    let spare = null;
     for (const home of this.residentialBuildings.values()) {
-      if (home.residents.length < home.getMaxCapacity()) {
-        return home;
-      }
+      if (home.residents.length >= home.getMaxCapacity()) continue;
+      const appeal = this.districts ? this.districts.appeal(home.x, home.y) : 1;
+      if (appeal === 2) return home; // primero, los barrios prósperos
+      if (appeal === 1 && !spare) spare = home;
     }
-    return null;
+    return spare;
   }
 
   _advanceEducation(cityEducation) {
@@ -238,13 +241,14 @@ export class CitizenManager {
         const home = this.residentialBuildings.get(citizen.homeBuildingId);
         const nearSchool = home && this.grid && this.grid.isTileCoveredBySchool(home.x, home.y);
         const nearUni = home && this.grid && this.grid.isTileCoveredByUniversity(home.x, home.y);
+        const study = home && this.districts ? this.districts.studyFactor(home.x, home.y) : 1;
 
         if (citizen.educationLevel === 0) {
           // De Sin Estudios (0) a Técnico / Básico (1)
           // La Academia o Centro Técnico en el vecindario capacita directamente con facilidad (umbral 12)
           const threshold = nearSchool ? 12 : 25;
           const chance = nearSchool ? 0.35 : 0.10;
-          if (cityEducation >= threshold && Math.random() < chance) {
+          if (cityEducation >= threshold && Math.random() < chance * study) {
             citizen.educationLevel = 1;
           }
         } else if (citizen.educationLevel === 1) {
@@ -252,7 +256,7 @@ export class CitizenManager {
           // Requiere cobertura de Universidad Metropolitana o educación global elevada
           const threshold = nearUni ? 35 : 65;
           const chance = nearUni ? 0.28 : 0.08;
-          if (cityEducation >= threshold && Math.random() < chance) {
+          if (cityEducation >= threshold && Math.random() < chance * study) {
             citizen.educationLevel = 2;
           }
         }
@@ -779,7 +783,8 @@ export class CitizenManager {
       const baseRent = resBuilding
         ? resBuilding.getRent()
         : (building && typeof building.getRent === 'function' ? building.getRent() : 6);
-      const rent = Math.round(baseRent * this.priceIndex * 100) / 100;
+      const area = resBuilding && this.districts;
+      const rent = Math.round(baseRent * (area ? this.districts.rentFactor(resBuilding.x, resBuilding.y) : 1) * this.priceIndex * 100) / 100;
       // Punto 3: Micro-flujo espacial de comida al comercio más cercano
       const food = Math.round(5 * this.priceIndex * 100) / 100; // Alimentación básica a precios actuales
       const foodVenue = (grid && typeof grid.findNearestFoodVenue === 'function' && resBuilding)
@@ -850,6 +855,8 @@ export class CitizenManager {
         if (gastroBonus > 0) citizenHappy += Math.min(15, gastroBonus);
       }
 
+      if (area) citizenHappy += this.districts.moodAt(resBuilding.x, resBuilding.y);
+
       if (remaining >= 3) citizenHappy += 15;
       else if (remaining < 0) citizenHappy -= 25;
 
@@ -863,7 +870,7 @@ export class CitizenManager {
       if (resBuilding) {
         const occFactor = Math.max(1, resBuilding.residents.length * 0.35);
         if (remaining >= 2) {
-          resBuilding.upgradeProgress += (remaining * 0.10) / occFactor;
+          resBuilding.upgradeProgress += ((remaining * 0.10) / occFactor) * (area ? this.districts.growthFactor(resBuilding.x, resBuilding.y) : 1);
         } else if (remaining < 0) {
           resBuilding.upgradeProgress -= 1.2 / occFactor; // Penalización por estrés financiero suavizada a -1.2
           inFinancialStressCount++;
